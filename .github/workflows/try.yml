@@ -1,0 +1,15 @@
+name: try
+on: workflow_dispatch
+permissions: {contents: read, actions: read}
+jobs:
+  t:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy: {fail-fast: false, matrix: {include: [{os: macos-26-intel, art: Karly-mac-intel}, {os: macos-26, art: Karly-mac-apple}, {os: macos-15-intel, art: Karly-mac-intel}]}}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: "${{ matrix.art }}", path: a, run-id: "51955577907", github-token: "${{ github.token }}"}
+      - run: |
+          mkdir t; ditto -x -k a/*.zip t; mkdir u; ditto t/*/"Karly Music Player.app" u/"Karly Music Player.app"
+          PYTHONUTF8=1 /usr/bin/python3 .github/dbg26.py u/"Karly Music Player.app" --with-discord
