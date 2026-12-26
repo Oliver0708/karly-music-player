@@ -4,13 +4,24 @@ permissions: {contents: read, actions: read}
 jobs:
   t:
     runs-on: macos-26-intel
-    timeout-minutes: 14
-    strategy: {fail-fast: false, matrix: {what: [dbg, check, check2]}}
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {n: [1, 2]}}
+    env: {PYTHONUTF8: "1"}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with: {name: Karly-mac-intel, path: a, run-id: "51955577907", github-token: "${{ github.token }}"}
-      - run: |
+      - name: released build
+        run: |
           mkdir t; ditto -x -k a/*.zip t; mkdir u; ditto t/*/"Karly Music Player.app" u/"Karly Music Player.app"
-          export PYTHONUTF8=1
-          if [ ${{ matrix.what }} = dbg ]; then /usr/bin/python3 .github/dbg26.py u/"Karly Music Player.app" --with-discord; else /usr/bin/python3 packaging/check_autostart.py u/"Karly Music Player.app"; fi
+          /usr/bin/python3 .github/dbg26.py u/"Karly Music Player.app"
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - uses: actions/cache/restore@v6
+        with: {path: ff, key: "ffmpeg-macos-15-intel-${{ hashFiles('packaging/build_ffmpeg_mac.sh') }}", fail-on-cache-miss: true}
+      - name: patched build
+        run: |
+          python packaging/set_release.py "$GITHUB_REPOSITORY"; bash packaging/build_mac.sh --ffmpeg "$PWD/ff" > b.txt 2>&1 || (tail -40 b.txt; exit 1)
+          mkdir t2 v; ditto -x -k packaging/dist/*.zip t2; ditto t2/*/"Karly Music Player.app" v/"Karly Music Player.app"
+          /usr/bin/python3 .github/dbg26.py v/"Karly Music Player.app"
+          /usr/bin/python3 packaging/check_autostart.py v/"Karly Music Player.app"

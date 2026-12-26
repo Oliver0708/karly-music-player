@@ -109,9 +109,7 @@ def attach(w, quiet: bool, quit_: Callable[[], None]) -> Callable[[], None]:
         w.events.before_show += lambda: _tray(w, show, quit_)
         threading.Thread(target=_listen, args=(w, show), daemon=True).start()
     if MAC:
-        _dock(quiet)                              # 앱이 delegate를 정하기 전에
-        if quiet:
-            w.events.shown += lambda: _minimize(w)
+        _dock(quiet)                              # 앱이 delegate를 정하기 전에. quiet면 창은 숨은 채로 두고(window_args), 독의 아이콘을 누르면 나옴
     return show
 
 
@@ -163,11 +161,6 @@ def _dock(quiet: bool) -> None:
             def activateIgnoringOtherApps_(self, _):
                 view.app = real
         view.app = Still()
-
-
-@soft
-def _minimize(w) -> None:
-    w.minimize()
 
 
 @soft
