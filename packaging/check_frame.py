@@ -157,7 +157,7 @@ def menus():
 def picture(name):
     if shot:
         out = str(Path(shot).absolute()).replace(".png", f"-{name}.png")
-        subprocess.run(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds;"
+        subprocess.run(["powershell", "-NoProfile", "-Command", "Add-Type -Name D -Namespace K '[DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware();';$null=[K.D]::SetProcessDPIAware();Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds;"
                         f"$m=New-Object Drawing.Bitmap $b.Width,$b.Height;[Drawing.Graphics]::FromImage($m).CopyFromScreen(0,0,0,0,$m.Size);$m.Save('{out}')"], timeout=60)
 
 

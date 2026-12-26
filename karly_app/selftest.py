@@ -268,8 +268,11 @@ def tray(w, mini, icon, core) -> bool:
             r = (ctypes.c_long * 4)()
             d = ID(ctypes.sizeof(ID), int(part("window").Handle.ToInt64()), int(part("id")))
             got = ctypes.windll.shell32.Shell_NotifyIconGetRect(ctypes.byref(d), r)
-            u.SetCursorPos((r[0] + r[2]) // 2, (r[1] + r[3]) // 2); time.sleep(0.5); press(2, 4)
-            step("진짜 아이콘을 누름", got == 0 and wait(lambda: mini.up, 4), f"{got} {list(r)}", must=False)
+            u.SetCursorPos((r[0] + r[2]) // 2, (r[1] + r[3]) // 2); time.sleep(0.5); press(2, 4); seen = [list(r)]
+            if not wait(lambda: mini.up, 3):        # 접혀 있으면 받은 자리가 ^ 버튼이라, 그것이 펼쳐진 뒤에 다시 물음
+                got = ctypes.windll.shell32.Shell_NotifyIconGetRect(ctypes.byref(d), r); seen.append(list(r))
+                shot("tray-hidden"); u.SetCursorPos((r[0] + r[2]) // 2, (r[1] + r[3]) // 2); time.sleep(0.5); press(2, 4)
+            step("진짜 아이콘을 누름", got == 0 and wait(lambda: mini.up, 4), f"{got} {seen}", must=False)
             shot("tray-icon"); ui(mini.hide)
         except Exception as e:
             step("진짜 아이콘을 누름", False, f"{type(e).__name__} {e}", must=False)

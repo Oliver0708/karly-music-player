@@ -37,18 +37,3 @@ jobs:
           for f in sorted(glob.glob("screen*.png")):
               b = io.BytesIO(); Image.open(f).convert("RGB").save(b, "JPEG", quality=80); print("@@", f[:-3] + "jpg"); print(base64.b64encode(b.getvalue()).decode()); print("@@ end")
           P
-  snd:
-    runs-on: macos-15-intel
-    timeout-minutes: 10
-    env: {PYTHONUTF8: "1"}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with: {python-version: "3.13"}
-      - uses: actions/cache/restore@v6
-        with: {path: ff, key: "ffmpeg-macos-15-intel-${{ hashFiles('packaging/build_ffmpeg_mac.sh') }}"}
-      - run: |
-          pip install -q -r requirements.txt; export PATH="$PWD/ff:$PATH"
-          python packaging/check_sound.py || bad=1
-          python tests/run.py speaker quit fade sound speed output leave tray || bad=1
-          [ -z "$bad" ]
