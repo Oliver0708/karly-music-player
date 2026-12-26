@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 MAC = sys.platform == "darwin"
+sys.stdout.reconfigure(encoding="utf-8")                  # 윈도우의 기본 글자표로는 한글을 못 적음
 app = Path(sys.argv[1]).absolute()
 NAME, LABEL = "Karly Music Player", "com.karly.player.discord"
 exe = app / "Contents/MacOS" / NAME if MAC else app / f"{NAME}.exe"
