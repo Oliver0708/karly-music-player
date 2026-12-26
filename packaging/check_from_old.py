@@ -2,10 +2,10 @@
   python packaging/check_from_old.py "옛 앱" "새 zip" 태그      옛 앱: Mac은 .app, 윈도우는 설치 폴더
 이 컴퓨터 안에 가짜 GitHub을 켜서, 새 버전을 공개한 뒤와 같은 답을 줌(파일 이름, 크기, sha256, 받을 주소, 파일을 두는 곳으로 넘기기까지).
 옛 앱은 손대지 않은 그대로이고, 가짜 GitHub을 믿도록 인증서 하나만 더해 줌. 끝나면 되돌림."""
+import ctypes
 import hashlib
 import http.server
 import json
-import mmap
 import os
 import re
 import shutil
@@ -121,20 +121,7 @@ def main() -> int:
         return sh("powershell", "-NoProfile", "-Command", f"Get-CimInstance Win32_Process -Filter \"Name='{NAME}.exe'\" | Where-Object {{ $_.CommandLine -notlike '*--watch-discord*' }} | ForEach-Object {{ $_.ProcessId }}").split()
 
     def address():
-        """앱 창이 연 주소. 여기로 화면의 버튼과 같은 부탁을 보냄."""
-        if MAC:
-            # Mac의 창은 안의 주소를 밖에 안 알려 줌: 시험용 컴퓨터라, 돌고 있는 앱의 메모리에서 찾음
-            core = d / "core"
-            r = subprocess.run(["sudo", "gcore", "-o", str(core), pids()[0]], capture_output=True, text=True, timeout=120)
-            if not core.exists():
-                print("  gcore:", r.returncode, (r.stdout + r.stderr)[-300:], flush=True)
-                return ""
-            subprocess.run(["sudo", "chown", str(os.getuid()), str(core)])
-            with open(core, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
-                got = re.search(rb"http://127\.0\.0\.1:\d+/\?k=[\w-]{32}", m)
-                found = got[0].decode() if got else ""
-            core.unlink()
-            return found
+        """윈도우: 앱 창이 연 주소. 여기로 화면의 버튼과 같은 부탁을 보냄."""
         return sh("powershell", "-NoProfile", "-Command", f"""
             Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
             $w = $A::RootElement.FindFirst($T::Children, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, '{NAME}')))
@@ -143,12 +130,33 @@ def main() -> int:
 
     def peek():
         """주소를 못 읽었을 때: 창에서 보이는 것들."""
-        if MAC:
-            return sh("osascript", "-e", f'tell application "System Events" to tell process "{NAME}" to get role of entire contents of window 1')
         return sh("powershell", "-NoProfile", "-Command", """
             Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
             foreach ($w in $A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition)) { "[$($w.Current.Name)]"
                 foreach ($d in $w.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Select-Object -First 40) { "  $($d.Current.ControlType.ProgrammaticName) $($d.Current.Name)" } }""")
+
+    def mouse(x, y):
+        """Mac: 진짜 마우스처럼 한 번 누름."""
+        class P(ctypes.Structure):
+            _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+        q = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+        q.CGEventCreateMouseEvent.restype = ctypes.c_void_p
+        q.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, P, ctypes.c_uint32]
+        q.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+        for kind in (5, 1, 2):                               # 옮기기, 누르기, 떼기
+            q.CGEventPost(0, q.CGEventCreateMouseEvent(None, kind, P(x, y), 0))
+            time.sleep(0.1)
+
+    def press():
+        """Mac의 창은 안의 주소를 밖에 안 알려 줌. 왼쪽 메뉴의 맨 아래부터 조금씩 올라가며 눌러서, 업데이트 버튼이 눌려 받기 시작하는지 봄."""
+        box = sh("osascript", "-e", f'tell application "System Events" to tell process "{NAME}"', "-e", "set frontmost to true", "-e", "get {position, size} of window 1", "-e", "end tell")
+        x, y, _, h = (int(n) for n in re.findall(r"-?\d+", box))
+        for up in range(14, 200, 12):
+            mouse(x + 90, y + h - up)
+            if wait(lambda: any("/releases/download/" in a for a in asked), 1.5):
+                print(f"  창 {box}, 아래에서 {up}번째 점을 눌러 받기 시작", flush=True)
+                return True
+        return False
 
     def wait(what, seconds):
         end = time.time() + seconds
@@ -193,23 +201,31 @@ def main() -> int:
         old = subprocess.Popen([str(exe)], cwd=str(app.parent))
         check("옛 앱이 켜짐", bool(wait(lambda: "화면이 떴어요" in text(), 90)), text()[-1500:])
         print("  옛 앱:", next((x.split(" INFO ")[-1] for x in text().splitlines() if "시작 (" in x), "?"), flush=True)
-        url = wait(address, 40)
-        if not check("앱 창의 주소를 읽음", bool(url), peek()[:3000]):
-            return 1
-        base, key = url.split("/?k=")
+        if MAC:
+            time.sleep(6)                                    # 새 버전을 물어보고 버튼이 켜질 때까지
+            check("새 버전이 있는지 물어봄", any(a.endswith("/releases/latest") for a in asked), str(asked))
+            start = time.time()
+            if not check("버튼을 눌러 받기 시작함", press(), f"물은 곳 {asked}"):
+                subprocess.run(["screencapture", "-x", "-t", "jpg", "press.jpg"])
+                return 1
+        else:
+            url = wait(address, 40)
+            if not check("앱 창의 주소를 읽음", bool(url), peek()[:3000]):
+                return 1
+            base, key = url.split("/?k=")
 
-        def ask(method):
-            r = urllib.request.Request(f"{base}/api/{method}", b"{}", {"X-Karly-Key": key, "Content-Type": "application/json"})
-            return json.load(urllib.request.urlopen(r, timeout=30))
+            def ask(method):
+                r = urllib.request.Request(f"{base}/api/{method}", b"{}", {"X-Karly-Key": key, "Content-Type": "application/json"})
+                return json.load(urllib.request.urlopen(r, timeout=30))
 
-        def state():
-            s = ask("snapshot")
-            return (s.get("value") or s)["update"]
-        ready = wait(lambda: state().get("available"), 30)
-        now = state()
-        check("새 버전을 찾아 버튼이 켜짐", bool(ready) and now["latest"] == tag.lstrip("v") and now.get("auto"), json.dumps(now, ensure_ascii=False) + " " + str(asked))
-        start = time.time()
-        check("버튼을 누름", ask("update_now").get("ok"))
+            def state():
+                s = ask("snapshot")
+                return (s.get("value") or s)["update"]
+            ready = wait(lambda: state().get("available"), 30)
+            now = state()
+            check("새 버전을 찾아 버튼이 켜짐", bool(ready) and now["latest"] == tag.lstrip("v") and now.get("auto"), json.dumps(now, ensure_ascii=False) + " " + str(asked))
+            start = time.time()
+            check("버튼을 누름", ask("update_now").get("ok"))
         done = wait(lambda: f"업데이트를 마쳤어요: {tag.lstrip('v')}" in text() and not left() and old.poll() is not None, 240)
         took = round(time.time() - start)
         check(f"받아서 바꾸고 새 앱이 켜짐({took}초)", bool(done) and len(pids()) >= 1, f"끝난 값 {old.poll()}, 켜진 앱 {pids()}, 남은 것 {left()}, 물은 곳 {asked}")
