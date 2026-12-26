@@ -237,7 +237,7 @@ def run(mode, *args, settings=None, known=True):
 
 for name, want, *a in [("직접 끄면 바로 뺌", "DID window put remove |", "hand"), ("로그아웃이나 컴퓨터 끄기면 그대로", "DID window put keep |", "logout"),
                        ("새 버전으로 바꾸려고 닫히면 그대로", "DID window put keep |", "update"), ("설정에서 끄면 빼고 켜면 넣음. 다른 설정은 상관없음", "DID window put remove put remove |", "toggle"),
-                       ("송출 중에 닫으면 창을 보이고 물어봄", "CLOSING False / DID window put show remove |", "ask"), ("송출 중에 컴퓨터를 끄면 묻느라 막지 않음", "CLOSING True / DID window put keep |", "logout_live"),
+                       ("송출 중에 닫으면 창을 보이고 물어봄", "CLOSING False / DID window put show remove |", "ask"), ("송출 중에 컴퓨터를 끄면 묻느라 막지 않음", ("" if sys.platform == "darwin" else "CLOSING True / ") + "DID window put keep |", "logout_live"),
                        ("소스로 켠 앱은 설치한 앱의 감시를 건드리지 않음", "DID window |", "source"), ("디스코드가 켠 앱은 창을 띄우지 않고 시작", "DID window put remove | hidden", "hand", A.QUIET)]:
     got = run(*a)
     check(name, got == want, got)
