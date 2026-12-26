@@ -15,7 +15,7 @@ if ($FfmpegDir) { $add += @("--add-binary", "$FfmpegDir\ffmpeg.exe;karly_app\bin
   $lic = Join-Path (Split-Path $FfmpegDir) "LICENSE"; if (Test-Path $lic) { $add += @("--add-data", "$lic;karly_app\bin") }      # GPL 글도 같이
   Write-Host "ffmpeg는 GPL이라 소스 안내(THIRD_PARTY.md)를 zip에 같이 넣어요." }
 Push-Location $Here; $env:PYINSTALLER_CONFIG_DIR = "$Here\build\cache"      # 묶기 도구가 %LOCALAPPDATA%에 캐시를 남기지 않게
-& "$Here\.buildenv\Scripts\pyinstaller" --noconfirm --windowed --name "Karly Music Player" --distpath "$Here\dist" `
+& "$Here\.buildenv\Scripts\pyinstaller" --noconfirm --windowed --name "Karly Music Player" --icon "$Root\karly_app\ui\icon-violet.ico" --distpath "$Here\dist" `
   --workpath "$Here\build\pyi" --specpath "$Here\build" --paths "$Root" --collect-submodules yt_dlp @add "$Here\launch.py"
 $rc = $LASTEXITCODE; Pop-Location
 if ($rc -ne 0) { throw "pyinstaller 실패" }

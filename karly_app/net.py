@@ -1,6 +1,8 @@
 """칼리 접속구 주소와 암호화(지문 고정), 바깥 서비스에 짧게 묻기."""
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import urllib.parse
 import urllib.request
@@ -37,6 +39,25 @@ def same_gate(old_url: str, old_pin: str, new_url: str, new_pin: str) -> bool:
         return old_pin == new_pin and old_url.startswith("wss://") == new_url.startswith("wss://")
     a, b = urllib.parse.urlparse(old_url), urllib.parse.urlparse(new_url)
     return (a.scheme, a.netloc) == (b.scheme, b.netloc)
+
+
+def gate_id(url: str, pin: str) -> tuple[str, str]:
+    """지금 이어진 접속구의 표시: (종류, 값). 접속구도 자기 값을 스스로 만들므로 종류만 알려 줌."""
+    u = urllib.parse.urlparse(url)
+    host = (u.hostname or "").lower().rstrip(".")
+    if u.scheme == "wss" and pin:
+        return "pin", pin.replace(":", "").strip().lower()
+    if u.scheme == "ws" and host in ("127.0.0.1", "localhost", "::1"):
+        return "local", ""
+    return "host", host
+
+
+def login_proof(seed: str, kind: str, name: str) -> tuple[str, str]:
+    """디스코드 로그인의 확인값과 그 요약(PKCE, RFC 7636 S256). 접속구의 표시를 넣어 만들어 그 접속구에서만 쓸 수 있음."""
+    def b64(raw: bytes) -> str:
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+    proof = b64(hashlib.sha256(f"karly-login-1\n{kind}\n{name}\n{seed}".encode()).digest())
+    return proof, b64(hashlib.sha256(proof.encode()).digest())
 
 
 def http_base(url: str) -> str:

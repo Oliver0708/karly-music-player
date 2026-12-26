@@ -42,6 +42,17 @@ def counting():
     p.path.unlink(missing_ok=True); p.path.with_suffix(".broken").unlink()
 
 
+def other_store():
+    """0.1.8이 다른 스토어에서 못 찾은 곡: 업데이트 뒤 한 번만 다시 물어봄."""
+    path = paths.data_dir() / "plays.json"; now = int(time.time()); row = lambda i, g, n=0, **k: {"url": Y(i), "title": f"곡 {i}", "n": n, "last": now, "g": g, "g_at": now, **k}
+    path.write_text(json.dumps({"songs": [row(1, "", 4), row(2, ""), row(3, "K-Pop", 2), row(4, None), row(5, "", out=True)]}), encoding="utf-8")
+    p = Plays([{"url": Y(9), "title": "x"}]); check("옛 파일: 못 찾은 곡만 다시 물어봄", p.public()["finding"] == 3 and p.rows["v0000000003"]["g"] == "K-Pop" and len(p.rows) == 5 and p.public()["top"][0]["n"] == 4 and p.unknown()["title"] == "곡 1")
+    asked = []
+    while (s := p.unknown()): asked.append(s["title"]); p.learned(s["url"], "")
+    check("한 바퀴만 물어봄", sorted(asked) == ["곡 1", "곡 2", "곡 4"], asked); q = Plays(); check("다시 켜도 또 묻지 않음", q.unknown() is None and q.public()["finding"] == 0 and json.loads(path.read_text(encoding="utf-8"))["store"] == "US")
+    p = Plays(); p.path.write_text(json.dumps({"songs": [row(1, "")]}), encoding="utf-8"); Plays(); check("켜기만 하고 꺼도 적혀 있음", json.loads(path.read_text(encoding="utf-8"))["store"] == "US" and Plays().unknown()["title"] == "곡 1"); path.unlink()
+
+
 def finding():
     R = lambda t, a, g, ms=200_000: {"trackName": t, "artistName": a, "primaryGenreName": g, "trackTimeMillis": ms}
     S = {"title": "아이유(IU) - 밤편지 [Official MV]", "artist": "1theK", "duration_ms": 253_000}
@@ -54,6 +65,9 @@ def finding():
     check("한 시간짜리 모음은 안 물어봄", genres.terms({"title": "겨울 노래 모음", "duration_ms": 3_600_000}) == [] and genres.terms(S)[0][1] == "밤편지", genres.terms(S))
     sent = []; genres.get_json = lambda u: sent.append(u) or {"results": [R("밤편지", "아이유", "K-Pop")]}
     check("곡 이름과 가수만 보냄", genres.ask(S, "아이유", "밤편지") == "K-Pop" and sent[0].startswith("https://itunes.apple.com/search?term=") and set(p.split("=")[0] for p in sent[0].split("?")[1].split("&")) == {"term", "country", "media", "entity", "limit"})
+    check("미국 스토어에서 찾음(한국 스토어는 곡이 안 나옴)", "country=US" in sent[0]); logs = []; genres.log.info, was = (lambda m, *x: logs.append(m % x)), genres.log.info
+    genres.ask(S, "아이유", "밤편지"); genres.get_json = lambda u: {"results": []}; genres.ask(S, "아이유", "밤편지"); genres.get_json = lambda u: {"results": [R("다른 곡", "남", "Pop")]}; genres.ask(S, "아이유", "밤편지"); genres.log.info = was
+    check("답이 몇 개였는지 기록에 남고 곡 이름은 안 남음", logs == ["genre: 1 results, matched", "genre: 0 results, not matched", "genre: 1 results, not matched"], logs)
 
 
 async def app():
@@ -92,4 +106,4 @@ async def app():
     kcore.time = time; core.presence.shutdown(); cleanup.wipe(remote_logout=False); check("모두 지우면 아무것도 안 남음", not paths.data_dir().exists())
 
 
-counting(); finding(); asyncio.run(app()); print("모두 통과")
+counting(); other_store(); finding(); asyncio.run(app()); print("모두 통과")

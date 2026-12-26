@@ -4,11 +4,16 @@
 
 받는 것은 이 앱에 처음부터 적힌 저장소의 릴리스 파일만, https로만. 크기와 GitHub이 알려 준 sha256이 맞고, 새 앱을 한 번
 돌려 봐서 멀쩡할 때만 바꾸기(swap.py)로 넘어감. 그 전에 멈추면 쓰던 앱은 하나도 안 바뀜.
+
+알아서 받기(설정 auto_update, 처음에는 켜짐): 새 버전을 찾으면 뒤에서 천천히 받아 쓰던 앱 옆에 준비해 두고 한 줄로 알림.
+'지금 다시 켜기'를 누르거나, 안 누르면 사람이 앱을 끌 때 바꿈. 앱을 스스로 닫지 않음. 바꾸기 직전에 그 릴리스가 아직 맞는지 다시 물음.
+뒤에서 하던 일이 안 되면 말없이 나중에 다시 하고, 파일이 잘못된 것이면 두 번 만에 멈추고 한 번 알림(릴리스의 파일이 바뀌면 다시).
 """
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import platform
@@ -22,7 +27,8 @@ from urllib.parse import urljoin, urlsplit
 
 import aiohttp
 
-from . import APP_VERSION, swap
+from . import APP_VERSION, native, paths, swap
+from .net import host_of
 from .settings import _builtin
 
 log = logging.getLogger("karly.update")
@@ -31,6 +37,10 @@ EVERY_S = 6 * 3600                 # 저절로 확인하는 사이. GitHub은 �
 AGAIN_S = 15 * 60                  # 확인하지 못했으면(인터넷이 끊김 등) 이만큼 뒤에 다시
 PRESS_S = 5                        # 눌러서 확인하기는 이보다 자주 묻지 않음
 SHARE_BPS = 2_000_000              # 송출 중에는 이보다 빨리 받지 않음(통화방 소리가 끊기지 않게)
+FIRST_S = 20                       # 알아서 받기는 앱이 켜지고 이만큼 뒤부터
+WRONG_S = 10 * 60                  # 받은 파일이 이상하면 이만큼 뒤에 다시(GitHub의 답이 1분쯤 옛것일 때가 있음)
+WRONG_MAX = 2                      # 같은 파일을 이만큼 해 봐도 안 되면 멈춤
+STILL_S = 5                        # 끈 뒤 바꾸기 전에 릴리스를 다시 묻는 시간
 MAX_SIZE = 600 * 1024 * 1024
 API = re.compile(r"https://api\.github\.com/repos/([\w.-]+/[\w.-]+)/releases/latest")
 HEADERS = {"Accept": "application/json", "User-Agent": "KarlyPlayer"}
@@ -38,6 +48,18 @@ HEADERS = {"Accept": "application/json", "User-Agent": "KarlyPlayer"}
 
 class Stop(Exception):
     """업데이트를 멈춘 까닭(화면에 그대로 보여 줄 말)."""
+
+
+class Net(Stop):
+    """인터넷이나 GitHub이 잠깐 안 됨. 나중에 다시 하면 될 수 있음."""
+
+
+class Gone(Stop):
+    """공개된 릴리스가 없음."""
+
+
+class Wrong(Stop):
+    """받은 파일이 릴리스에 적힌 것과 다름."""
 
 
 def parse(v: str) -> tuple:
@@ -63,17 +85,17 @@ async def look(url: str) -> dict:
         async with _session(timeout=aiohttp.ClientTimeout(total=10)) as http:
             async with http.get(url) as r:
                 if r.status == 404:
-                    raise Stop("아직 공개된 새 버전이 없어요.")
+                    raise Gone("아직 공개된 새 버전이 없어요.")
                 if r.status in (403, 429):
-                    raise Stop("GitHub이 지금은 답하지 않아요. 조금 뒤에 다시 해 주세요.")
+                    raise Net("GitHub이 지금은 답하지 않아요. 조금 뒤에 다시 해 주세요.")
                 if r.status != 200:
-                    raise Stop("새 버전을 알려 주는 곳이 지금 안 돼요.")
+                    raise Net("새 버전을 알려 주는 곳이 지금 안 돼요.")
                 data = await r.json(content_type=None)
     except Stop:
         raise
     except Exception as e:
         log.info("새 버전 확인 실패: %s", type(e).__name__)
-        raise Stop("인터넷이 안 되는 것 같아요.") from None
+        raise Net("인터넷이 안 되는 것 같아요.") from None
     latest = (data.get("tag_name") or data.get("latest")) if isinstance(data, dict) else None
     if not latest or not re.search(r"\d", str(latest)):
         raise Stop("새 버전 정보를 읽지 못했어요.")
@@ -119,6 +141,25 @@ def pick(found: dict, repo: str) -> dict:
     return {"url": url, "size": size, "sha256": digest[7:].lower()}
 
 
+def key_of(found: dict, repo: str, url: str) -> dict:
+    """어느 릴리스의 어느 파일인지. 나중에 같은 것인지 견줌."""
+    f = pick(found, repo)
+    return {"url": url, "repo": repo, "tag": found["tag"], "sha256": f["sha256"]}
+
+
+def still(key: dict) -> Optional[bool]:
+    """받아 둔 것이 아직 그 릴리스의 그 파일인지. 도우미가 바꾸기 직전에 물음. 답을 못 들으면 None."""
+    try:
+        return key_of(asyncio.run(asyncio.wait_for(look(key["url"]), STILL_S)), key["repo"], key["url"]) == key
+    except Net:
+        return None
+    except Stop:
+        return False
+    except Exception as e:
+        swap.log(f"릴리스 확인: {type(e).__name__}")
+        return None
+
+
 def allowed(url: str) -> bool:
     """받아도 되는 곳: GitHub과, GitHub이 파일을 두는 곳. https만."""
     try:
@@ -148,7 +189,7 @@ async def fetch(f: dict, to: Path, percent: Callable[[int], None], slow: Callabl
                 raise Stop("새 버전을 받는 주소가 계속 바뀌어서 멈췄어요.")
             async with r:
                 if r.status != 200:
-                    raise Stop("새 버전 파일을 받지 못했어요. 조금 뒤에 다시 해 주세요.")
+                    raise Net("새 버전 파일을 받지 못했어요. 조금 뒤에 다시 해 주세요.")
                 got, sha, shown = 0, hashlib.sha256(), -1
                 with open(part, "wb") as out:
                     def put(block: bytes) -> None:
@@ -164,10 +205,10 @@ async def fetch(f: dict, to: Path, percent: Callable[[int], None], slow: Callabl
                         if slow():
                             await asyncio.sleep(len(block) / SHARE_BPS)
         if got != f["size"] or sha.hexdigest() != f["sha256"]:
-            raise Stop("받은 파일이 원래 파일과 달라서 버렸어요. 다시 해 주세요.")
+            raise Wrong("받은 파일이 원래 파일과 달라서 버렸어요. 다시 해 주세요.")
         os.replace(part, to)
     except (aiohttp.ClientError, asyncio.TimeoutError):
-        raise Stop("받다가 인터넷이 끊겼어요. 다시 눌러 주세요.") from None
+        raise Net("받다가 인터넷이 끊겼어요. 다시 눌러 주세요.") from None
     except OSError as e:
         log.warning("새 버전 저장 실패: %s", e)
         raise Stop("받은 파일을 저장하지 못했어요. 저장 공간을 확인해 주세요.") from None
@@ -188,11 +229,22 @@ class Updater:
         self.job: Optional[asyncio.Task] = None
         self.loops: list[asyncio.Task] = []
         self.plan: Optional[Path] = None         # 새 앱이 옆에 준비돼 있고 바꾸기만 남음
+        self.key: Optional[dict] = None          # 그 새 앱이 어느 릴리스의 어느 파일인지
+        self.hidden = False                      # 뒤에서 말없이 받는 중. 버튼을 누르면 보통의 업데이트가 됨
+        self.keep_plan = False                   # 끌 때 바꾸지 않음(컴퓨터를 끄는 중, 모두 지우는 중)
+        self._behind: dict = {}                  # 말없이 하는 동안의 state와 percent
+        self._wake = asyncio.Event()
+        self._pause: Optional[float] = None      # 알아서 받기를 이만큼 뒤에 다시. None이면 다음 확인 때
+        self._net_fails = 0
+        self._told = ""
         self.start_args: list[str] = []          # 배포 전 검사에서만 씀
         self._asked = 0.0
         self._lock = asyncio.Lock()
 
     def set(self, **kw) -> None:
+        if self.hidden:
+            self._behind.update(kw)
+            return
         self.s.update(kw)
         self._tell()
 
@@ -202,6 +254,10 @@ class Updater:
 
     # ---------------------------------------------------------------- 확인
     def start(self) -> None:
+        d = swap.waiting() if self.auto() else None      # 지난번에 받아 둔 새 버전이 아직 기다리는 중
+        if d:
+            self.plan, self.key = swap.home() / "plan.json", d["key"]
+            self.s.update(available=True, latest=d["to"], auto=True, later=True, state="ready")
         self.loops = [asyncio.create_task(self._every()), asyncio.create_task(self._after())]
 
     async def stop(self) -> None:
@@ -210,13 +266,115 @@ class Updater:
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        if self.s["state"] in ("getting", "testing", "ready"):       # 바꾸는 중(swapping)이면 도우미가 쓰는 것이라 두고 감
+        if self.plan and self.key and self.s["state"] == "ready" and self.auto():
+            if not self.keep_plan:
+                try:
+                    if not await asyncio.to_thread(swap.blocked):
+                        await asyncio.to_thread(swap.hand_over, self.plan, True)
+                        log.info("앱이 꺼지면 새 버전 %s로 바꿔요", self.s.get("latest"))
+                except swap.Problem as e:
+                    log.info("이번에는 바꾸지 못함: %s", e)
+            return
+        if self.hidden or self.s["state"] in ("getting", "testing", "ready"):       # 바꾸는 중(swapping)이면 도우미가 쓰는 것이라 두고 감
             await asyncio.to_thread(swap.sweep, 1)
 
     async def _every(self) -> None:
+        began = time.monotonic()
         while True:
+            self._wake.clear()
+            self.s["quiet"] = self.auto() and not self.plan  # 곧 알아서 받을 것이라 '새 버전이 나왔어요'는 말하지 않음
             ok = await self.check()
-            await asyncio.sleep(EVERY_S if ok or not self.setting("update_url") else AGAIN_S)
+            wait = EVERY_S if ok or not self.setting("update_url") else AGAIN_S
+            if self.auto() and self.s["available"]:
+                await asyncio.sleep(max(0, began + FIRST_S - time.monotonic()))
+                await asyncio.wait({self.loops[1]})          # 지난 업데이트의 뒷정리가 끝난 다음에
+                self._pause = None
+                await self._quietly()
+                wait = min(wait, self._pause or wait)
+            if self.s["quiet"] and not self.hidden:
+                self.s["quiet"] = False
+                self._tell()
+            try:
+                await asyncio.wait_for(self._wake.wait(), wait)
+            except asyncio.TimeoutError:
+                pass
+
+    # ---------------------------------------------------------------- 알아서 받아 두기
+    def auto(self) -> bool:
+        return bool(self.setting("auto_update")) and self._repo() is not None
+
+    async def auto_changed(self) -> None:
+        """설정의 '알아서 받아 두기'를 켜거나 끔. 끄면 받던 것과 받아 둔 것을 치움."""
+        if self.auto():
+            self._wake.set()
+        elif self.hidden or (self.plan and self.s["state"] == "ready"):
+            if self.job:
+                self.job.cancel()
+                await asyncio.gather(self.job, return_exceptions=True)
+            await self._undo()
+            self._show()
+            self.set(state="new" if self.s["available"] else "newest", reason="", later=False)
+
+    def _show(self) -> None:
+        self.hidden, self._behind, self.s["quiet"] = False, {}, False
+
+    async def _quietly(self) -> None:
+        if self.working or self.plan or not self.found or self.s["state"] != "new":
+            return
+        try:
+            key = key_of(self.found, self._repo() or "", self.setting("update_url"))
+        except Stop as e:                                    # 릴리스에 파일을 올리는 중일 수 있음
+            log.info("알아서 받기를 미룸: %s", e)
+            self._pause = AGAIN_S
+            return
+        if self._bad(key) >= WRONG_MAX:
+            return
+        why = await asyncio.to_thread(swap.blocked)
+        if why:                                              # 스스로 바꿀 수 없는 자리: 지금처럼 버튼만
+            log.info("알아서 받지 않음: %s", why)
+            return
+        self.hidden, self._behind = True, {}
+        self.s["quiet"] = True
+        self._tell()
+        self.job = asyncio.create_task(self._guarded(self._install()))
+        await asyncio.wait({self.job})
+        if self.hidden:                                      # 도중에 버튼을 누르지 않았음
+            self._show()
+            self._tell()
+
+    def _quiet_fail(self, e: Exception) -> None:
+        """뒤에서 하던 일이 안 됨. 쓰던 앱은 그대로이고, 까닭에 따라 나중에 다시 하거나 멈춤."""
+        self._show()
+        if isinstance(e, Net):
+            self._net_fails += 1
+            self._pause = min(EVERY_S, AGAIN_S * 2 ** (self._net_fails - 1))
+        elif self.key and not isinstance(e, swap.NoRoom) and (isinstance(e, (Wrong, swap.Problem)) or not isinstance(e, Stop)):
+            n = self._bad(self.key) + 1
+            self._mark(self.key, n)
+            if n >= WRONG_MAX:
+                self.set(state="failed", reason="새 버전 파일에 문제가 있어서 업데이트를 멈췄어요. 쓰던 앱은 그대로예요. 파일이 고쳐지면 다시 받아요.")
+                return
+            self._pause = WRONG_S
+        self.set(state="new" if self.s["available"] else "newest", reason="")
+
+    def _bad(self, key: Optional[dict]) -> int:
+        """이 파일로 몇 번 안 됐는지. 앱을 껐다 켜도 기억함."""
+        try:
+            d = json.loads((paths.data_dir() / "update.json").read_text(encoding="utf-8"))
+            return int(d["n"]) if d["key"] == key else 0
+        except (OSError, ValueError, KeyError, TypeError):
+            return 0
+
+    def _mark(self, key: Optional[dict], n: int) -> None:
+        p = paths.data_dir() / "update.json"
+        try:
+            if n:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(json.dumps({"key": key, "n": n}), encoding="utf-8")
+            else:
+                p.unlink(missing_ok=True)
+        except OSError as e:
+            log.info("업데이트 기록을 적지 못함: %s", e)
 
     def _repo(self) -> Optional[str]:
         """스스로 받아도 되는 저장소: 앱을 묶을 때 적은 것만. 설정에서 주소를 바꿨으면 받는 곳 페이지만 열어 줌."""
@@ -240,6 +398,8 @@ class Updater:
         try:
             found = await look(url)
         except Stop as e:
+            if isinstance(e, Gone) and self.key and not self.working:      # 냈던 릴리스를 거둬들임
+                await self._forget()
             if idle():
                 if self.s["available"]:                      # 새 버전이 있는 건 이미 앎(칼리가 알려 줬거나 앞서 찾음)
                     self.set(state="new")
@@ -248,10 +408,14 @@ class Updater:
             return False
         if newer(found["latest"]):
             self.found = found
-            self.s.update(available=True, latest=found["latest"], auto=bool(self._repo()),
+            self.s.update(available=True, latest=found["latest"], auto=bool(self._repo()), later=self.auto(),
                           download=found["download"] or self.s.get("download") or self.setting("download_url"))
+            if self.key and not self.working and not self._same(found):      # 더 새 버전이 나왔거나 릴리스의 파일이 바뀜
+                await self._forget()
         elif self.found or not self.s["available"]:
             self.found = None                                # 냈던 릴리스를 거둬들였으면 버튼도 다시 꺼짐
+            if self.key and not self.working:
+                await self._forget()
             self.s.update(available=False, auto=False)
         if idle():
             self.set(state="new" if self.s["available"] else "newest", reason="")
@@ -259,22 +423,42 @@ class Updater:
             self._tell()
         return True
 
+    def _same(self, found: dict) -> bool:
+        try:
+            return key_of(found, self.key["repo"], self.key["url"]) == self.key
+        except Stop:
+            return False
+
+    async def _forget(self) -> None:
+        """받아 둔 것이나 멈춘 까닭이 이제 맞지 않음: 치우고 처음부터."""
+        log.info("릴리스가 바뀌어서 받아 둔 것을 치움")
+        await self._undo()
+        self.s.update(state="new" if self.s["available"] else "newest", reason="")
+
     def told(self, latest: Optional[str], download: Optional[str]) -> None:
         """칼리가 알려 준 새 버전."""
-        self.s.update(available=True, download=download or self.setting("download_url"))
+        own = self.setting("download_url")               # 받는 곳은 앱에 적힌 것이 먼저
+        self.s.update(available=True, download=own or (download if host_of(download or "", ("github.com",)) else None))
         if not self.found or newer(latest, self.found["latest"]):
             self.s["latest"] = latest
         if not self.working and not self.plan and self.s["state"] not in ("failed", "checking"):
             self.s["state"] = "new"
+        if self.auto() and not self.found and str(latest) != self._told:      # 여섯 시간을 기다리지 않고 바로 확인
+            self._told = str(latest)
+            self._wake.set()
         self._tell()
 
     # ---------------------------------------------------------------- 누르기
     async def press(self, confirmed: bool = False) -> dict:
         """버튼을 누름. {"open": True}면 받는 곳 페이지를 열어야 함."""
         if self.working:
+            if self.hidden:                                  # 뒤에서 받던 것을 이어서 보여 주고, 다 되면 바로 바꿈
+                behind = self._behind
+                self._show()
+                self.set(**{"state": "getting", "percent": 0, "reason": "", **behind})
             return {"ok": True}
         if self.plan:
-            self.job = asyncio.create_task(self._guarded(self._swap(confirmed)))
+            self.job = asyncio.create_task(self._guarded(self._go(confirmed)))
             return {"ok": True}
         st = self.s["state"]
         if not self.s["available"]:
@@ -298,15 +482,23 @@ class Updater:
             raise
         except (Stop, swap.Problem) as e:
             log.info("업데이트를 멈췄어요: %s", e)
+            key = self.key
             await self._undo()
+            self.key = key                                   # 이 파일이 바뀌면 다시 해 보려고
+            if self.hidden:
+                return self._quiet_fail(e)
             self.set(state="failed", reason=str(e))
-        except Exception:
+        except Exception as e:
             log.exception("업데이트 오류")
+            key = self.key
             await self._undo()
+            self.key = key
+            if self.hidden:
+                return self._quiet_fail(e)
             self.set(state="failed", reason="뜻밖의 문제로 멈췄어요. 쓰던 앱은 그대로예요.")
 
     async def _undo(self) -> None:
-        self.plan = None
+        self.plan = self.key = None
         await asyncio.to_thread(swap.drain_log)
         await asyncio.to_thread(swap.sweep, 3)
 
@@ -315,32 +507,60 @@ class Updater:
         if why:
             raise Stop(why)
         self.set(state="getting", percent=0, reason="")
+        self.key = None
         self.found = await look(self.setting("update_url"))   # 누른 때의 파일 정보로
         if not newer(self.found["latest"]):
             self.found = None
             self.s.update(available=False, auto=False)
+            self._show()
             self.set(state="newest")
             return
         self.s.update(latest=self.found["latest"])
         f = pick(self.found, self._repo() or "")
+        self.key = key_of(self.found, self._repo() or "", self.setting("update_url"))
         await asyncio.to_thread(swap.sweep, 3)
         swap.need_space(f["size"], f["size"] * 4)
         zip_ = swap.home() / "karly.zip"
-        await fetch(f, zip_, lambda n: self.set(percent=n), self.sharing)
+        await fetch(f, zip_, lambda n: self.set(percent=n), lambda: self.hidden or self.sharing())
+        self._net_fails = 0
         await self.install_zip(zip_, self.found["latest"])
 
     async def install_zip(self, zip_: Path, version: str) -> None:
         """받아 둔 파일을 풀고, 돌려 보고, 바꿈."""
         self.set(state="testing", reason="")
         stop = swap.Cancel()
-        work = asyncio.create_task(asyncio.to_thread(swap.prepare, zip_, version, stop, self.start_args))
+        work = asyncio.create_task(asyncio.to_thread(swap.prepare, zip_, version, stop, self.start_args, self.key))
         try:
             self.plan = await asyncio.shield(work)
         except asyncio.CancelledError:
             stop.set()                                       # 앱을 끄는 중: 돌려 보던 새 앱도 끔
             await asyncio.gather(work, return_exceptions=True)
             raise
+        if self.hidden:                                      # 뒤에서 한 것이면 여기까지. 다시 켜기를 누르거나 앱을 끌 때 바꿈
+            self._show()
+            self.set(state="ready", reason="", later=True)
+            log.info("새 버전 %s을 받아 뒀어요", version)
+            return
         await self._swap(False)
+
+    async def _go(self, confirmed: bool) -> None:
+        """받아 둔 새 버전으로 바꿈. 받아 둔 지 오래됐을 수 있어서 아직 그 파일이 맞는지 먼저 봄."""
+        if self.key:
+            try:
+                found = await look(self.setting("update_url"))
+            except Gone:
+                self.s.update(available=False, auto=False)
+                return await self._forget()
+            except Stop:
+                self.toast("인터넷을 확인하고 다시 눌러 주세요.")
+                return
+            if not newer(found["latest"]) or not self._same(found):
+                await self._forget()
+                return await self._install()
+            why = await asyncio.to_thread(swap.blocked)
+            if why:
+                raise Stop(why)
+        await self._swap(confirmed)
 
     async def _swap(self, confirmed: bool) -> None:
         while self.busy():                                   # MP3로 저장하는 중이면 끝날 때까지 기다림
@@ -359,12 +579,21 @@ class Updater:
     # ---------------------------------------------------------------- 바꾼 뒤 처음 켜졌을 때
     async def _after(self) -> None:
         res = await swap.outcome()
-        if res:
+        if self.plan:                                        # 받아 둔 것이 아직 기다리는 중
+            return
+        if res and res.get("skip"):
+            log.info("받아 둔 새 버전은 릴리스가 바뀌어서 버렸어요")
+        elif res:
             log.info("업데이트 결과: %s", res)
             if res.get("ok"):
                 self.toast(f"새 버전 {APP_VERSION}으로 바꿨어요.")
+                await asyncio.to_thread(native.redraw, swap.app_root())
                 log.info("업데이트를 마쳤어요: %s", APP_VERSION)
+                self._mark(None, 0)
             else:
+                if swap._read("plan.json").get("quiet"):      # 켜지지 않던 파일을 알아서 또 받지 않게
+                    self.key = swap._read("plan.json").get("key")
+                    self._mark(self.key, WRONG_MAX)
                 self.set(state="failed", reason=str(res.get("reason") or "")[:200])
         if not self.working and not self.plan and not await asyncio.to_thread(swap.sweep, 60 if res else 5):
             left = [p.name for p in swap.leftovers() if p != swap.home()]

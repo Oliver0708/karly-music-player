@@ -22,6 +22,7 @@ if [ "${1:-}" != "--yes" ]; then
   [ "$ans" = "y" ] || { echo "지우지 않았어요."; exit 1; }
 fi
 rm -f "$WATCH"; launchctl bootout "gui/$(id -u)/com.karly.player.discord" >/dev/null 2>&1 || true      # 지우는 중에 앱을 다시 열지 않게 맨 먼저
+pkill -f "$L/Caches/Karly/update/" 2>/dev/null || true      # 업데이트 도우미가 도는 중이면 같이 끔
 for a in "${APPS[@]}"; do
   BIN="$a/Contents/MacOS/Karly Music Player"
   if [ -x "$BIN" ]; then "$BIN" --uninstall-data --yes >/dev/null 2>&1 || true; fi   # 칼리 쪽 로그아웃 + 토큰·폴더 지우기

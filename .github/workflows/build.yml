@@ -36,7 +36,7 @@ jobs:
         run: |
           export PATH="$PWD/ff:$PATH"
           python -m pip install -q -r requirements.txt
-          python tests/run.py covers login speaker quit look order fade sound speed related plays lyrics library mp3 bar small_covers update swap stop autostart native safety access winready
+          python tests/run.py covers login speaker quit look order fade sound speed related plays days find lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame safety access winready
           node tests/test_ui.js
           node tests/test_chat_ui.js
           node tests/test_pick.js
@@ -81,6 +81,17 @@ jobs:
           rm -f ~/Library/Logs/Karly/karly.log; code=0
           "$(ls -d t/*/"Karly Music Player.app")/Contents/MacOS/Karly Music Player" --size-test || code=$?
           cat ~/Library/Logs/Karly/karly.log; [ $code = 0 ] && [ "$(grep -c '창 크기.*GOOD' ~/Library/Logs/Karly/karly.log)" = 3 ]
+      - name: the title bar in the app's color, and the normal one when it can't
+        timeout-minutes: 5
+        run: |
+          A="$(ls -d t/*/"Karly Music Player.app")/Contents/MacOS/Karly Music Player"; bad=""
+          bar() {   # 이름, 설정에서 켰는지, 나머지는 앱에 줄 말
+            H="$PWD/bar-$1"; mkdir -p "$H/data"; echo "{\"discord_start\": false, \"own_bar\": $2}" > "$H/data/settings.json"
+            KARLY_HOME="$H" "$A" "${@:3}" || bad="$bad $1"
+            echo "== $1"; grep -E "창틀|제목 줄|ERROR|Traceback" "$H/logs/karly.log" || true; grep -q "창틀 결과: GOOD" "$H/logs/karly.log" || bad="$bad $1"; rm -rf "bar-$1"
+          }
+          bar on true --bar-test on; bar off false --bar-test off; bar fail true --bar-test off --bar-fail
+          [ -z "$bad" ] || { echo "bad:$bad"; exit 1; }
       - name: open the app, then uninstall
         timeout-minutes: 5
         run: |
@@ -130,7 +141,7 @@ jobs:
         run: |
           python -m pip install -q -r requirements.txt
           if ($LASTEXITCODE) { exit 1 }
-          python tests/run.py covers login speaker quit look order fade sound speed related plays lyrics library mp3 bar small_covers update swap stop autostart native safety access winready; if ($LASTEXITCODE) { exit 1 }
+          python tests/run.py covers login speaker quit look order fade sound speed related plays days find lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame safety access winready; if ($LASTEXITCODE) { exit 1 }
       - name: release address
         run: python packaging/set_release.py $env:GITHUB_REPOSITORY
       - name: build with Windows PowerShell
@@ -140,7 +151,7 @@ jobs:
           .\packaging\build_windows.ps1 -FfmpegDir $ff.DirectoryName
           Get-ChildItem packaging\dist\*.zip | ForEach-Object { "$($_.Name) $([math]::Round($_.Length / 1MB)) MB" }
       - name: install, selftest, open, uninstall
-        timeout-minutes: 15
+        timeout-minutes: 30
         shell: powershell
         run: |
           Expand-Archive packaging\dist\Karly-Music-Player-windows.zip t
@@ -160,6 +171,10 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           # 디스코드가 켜지면 열리기
           & $py packaging\check_autostart.py $dest
+          if ($LASTEXITCODE) { exit 1 }
+          # 맨 위 줄: 진짜 창을 마우스로 옮기고, 키우고, 줄이고, 닫아 봄. 못 그리면 원래 제목 줄인지도
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "display: $_" }
+          & $py packaging\check_frame.py $dest "$PWD\screen.png"
           if ($LASTEXITCODE) { exit 1 }
           # 앱 안의 "모두 지우고 닫기"는 설치 폴더 말고는 남기지 않아야 함
           $app = Start-Process -PassThru "$dest\Karly Music Player.exe" -ArgumentList "--wipe-test"
@@ -206,7 +221,7 @@ jobs:
         run: python packaging/check_download.py packaging/dist/Karly-Music-Player-windows.zip
       - uses: actions/upload-artifact@v7
         if: always()
-        with: {name: screen-windows, path: "screen.png", if-no-files-found: ignore}
+        with: {name: screen-windows, path: "screen*.png", if-no-files-found: ignore}
       - uses: actions/upload-artifact@v7
         with: {name: Karly-windows, path: "packaging/dist/*.zip", if-no-files-found: error}
   newest_mac:      # macOS 26은 15보다 엄격해서, 끌 때 나는 오류가 여기서만 보였음

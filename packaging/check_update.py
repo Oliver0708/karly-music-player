@@ -78,7 +78,38 @@ def one(title, args, want, changed):
     return not bad
 
 
-ok = [one("안 켜지는 새 앱이면 되돌리기", ["--swap-fail"], "되돌렸어요", False), one("새 앱으로 바꾸기", [], "업데이트를 마쳤어요", True)]
+def quiet():
+    """알아서 받아 둔 새 버전: 앱을 끄면 바뀌고, 숨은 채로 창이 뜨는지만 보고 끝나고, 다시 켜면 새 앱."""
+    close()
+    LOG.unlink(missing_ok=True)
+    before, start = exe.stat().st_ino, time.time()
+    p = subprocess.Popen([str(exe), "--swap-test", str(zip_), "--swap-quiet"], cwd=str(app.parent))
+    code, res = None, {}
+    while time.time() - start < 240 and not (code is not None and res and not app.with_name(f"{app.stem}.karly-old{app.suffix}" if MAC else f"{app.name}.karly-old").exists()):
+        code = p.poll()
+        try:
+            res = json.loads(text(CACHE / "update/result.json") or "{}")
+        except ValueError:
+            pass
+        time.sleep(0.5)
+    time.sleep(2)
+    shut, now, log = not pids(), exe.stat().st_ino if exe.exists() else None, text(LOG)
+    again = subprocess.Popen([str(exe)], cwd=str(app.parent))
+    end = time.time() + 90
+    while time.time() < end and ("업데이트를 마쳤어요" not in text(LOG) or left()):
+        time.sleep(0.5)
+    bad = [w for w, good in ((f"끝난 값 {code}", code == 0), (f"결과 {res}", res.get("ok")), ("앱 파일이 그대로", now != before), ("끈 뒤에 앱이 떠 있음", shut),
+                             ("숨은 채로 켜 보지 않음", "바꾼 앱의 창이 떴어요" in log), ("다시 켠 앱이 바뀐 것을 모름", "업데이트를 마쳤어요" in text(LOG)), (f"남은 것 {left()}", not left()),
+                             ("기록에 오류", " ERROR " not in text(LOG) and "Traceback" not in text(LOG))) if not good]
+    print("실패" if bad else "통과", "끈 뒤에 바꾸기", f"{round(time.time() - start)}초", *bad, flush=True)
+    if bad:
+        print(text(LOG)[-6000:], "\n--- swap.log\n", text(CACHE / "update/swap.log")[-4000:], flush=True)
+    close()
+    again.poll()
+    return not bad
+
+
+ok = [one("안 켜지는 새 앱이면 되돌리기", ["--swap-fail"], "되돌렸어요", False), one("새 앱으로 바꾸기", [], "업데이트를 마쳤어요", True), quiet()]
 close()
 print("RESULT", "OK" if all(ok) else "FAIL")
 sys.exit(0 if all(ok) else 1)

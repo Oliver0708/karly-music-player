@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import time
+from typing import Optional
 
 from . import paths, search
 from .media import Track, video_id
@@ -27,6 +28,7 @@ class Recent:
     def __init__(self) -> None:
         self.path = paths.data_dir() / "recent.json"
         self.rows: list[dict] = []
+        self._undo: Optional[tuple[list, list]] = None      # 마지막으로 빼기 전과 뺀 뒤의 목록
         try:
             rows = json.loads(self.path.read_text(encoding="utf-8"))
             self.rows = [r for r in rows if isinstance(r, dict) and r.get("title")][-KEEP:]
@@ -43,13 +45,30 @@ class Recent:
         self.rows = self.rows[-KEEP:]
         self._save()
 
-    def remove(self, url: str) -> bool:
-        """최근 목록에서 뺌. 저장이 안 되면 그대로 두고 거짓."""
-        old, vid = self.rows, video_id(url)
-        self.rows = [r for r in old if r["url"] != url and not (vid and video_id(r["url"]) == vid)]
-        if len(self.rows) == len(old) or self._save():
+    def remove(self, *urls: str) -> bool:
+        """최근 목록에서 뺌(여러 곡은 한 번에 저장). 저장이 안 되면 그대로 두고 거짓."""
+        old, gone = self.rows, set(urls) | {v for v in map(video_id, urls) if v}
+        self.rows = [r for r in old if r["url"] not in gone and video_id(r["url"]) not in gone]
+        if len(self.rows) == len(old):
+            return True
+        if self._save():
+            self._undo = (old, self.rows)
             return True
         self.rows = old
+        return False
+
+    def undo(self) -> bool:
+        """마지막에 뺀 곡을 제자리에. 그 사이 들은 곡은 맨 위에 그대로."""
+        if not self._undo:
+            return False
+        (old, left), now = self._undo, self.rows
+        new = [r for r in now if not any(r is x for x in left)]
+        fresh = {r["url"] for r in new}
+        self.rows = ([r for r in old if r["url"] not in fresh] + new)[-KEEP:]
+        if self._save():
+            self._undo = None
+            return True
+        self.rows = now
         return False
 
     def _save(self) -> bool:

@@ -17,7 +17,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from . import APP_NAME, APP_VERSION, autostart, cleanup, native, paths, swap
+from . import APP_NAME, APP_VERSION, autostart, cleanup, frame, native, paths, swap
 
 
 def _logging() -> None:
@@ -46,11 +46,15 @@ def main() -> None:
     ap.add_argument("--play-test", metavar="파일", help=argparse.SUPPRESS)       # 배포 전 검사: 창이 뜨면 이 소리를 틂
     ap.add_argument("--fade-test", metavar="파일", help=argparse.SUPPRESS)       # 배포 전 검사: 이 소리를 두 번 이어, 겹치는 자리로 감
     ap.add_argument("--size-test", action="store_true", help=argparse.SUPPRESS)   # 배포 전 검사: 창을 작게, 크게 해 보고 끔
+    ap.add_argument("--bar-fail", action="store_true", help=argparse.SUPPRESS)     # 배포 전 검사: 맨 위 줄을 못 그리는 척(원래 제목 줄이 나와야 함)
+    ap.add_argument("--bar-test", choices=("on", "off"), help=argparse.SUPPRESS)   # 배포 전 검사(Mac): 맨 위 줄이 앱의 색인지(on), 원래대로인지(off). 윈도우는 packaging/check_frame.py가 밖에서 봄
     ap.add_argument("--ready-check", metavar="결과파일", help=argparse.SUPPRESS)   # 업데이트: 바꾸기 전에 새 앱이 도는지 봄(selftest보다 짧음)
     ap.add_argument("--swap", metavar="계획", help=argparse.SUPPRESS)              # 업데이트: 앱이 꺼지면 바꾸는 도우미(swap.py)
     ap.add_argument("--swap-test", metavar="zip", help=argparse.SUPPRESS)          # 배포 전 검사: 받기만 빼고 이 zip으로 업데이트를 해 봄
     ap.add_argument("--swap-fail", action="store_true", help=argparse.SUPPRESS)    # 배포 전 검사: 바꾼 앱이 안 켜지는 척(되돌리기 시험)
+    ap.add_argument("--swap-quiet", action="store_true", help=argparse.SUPPRESS)   # 배포 전 검사: 알아서 받아 둔 것처럼, 앱을 끈 뒤에 바꿈
     ap.add_argument("--fail-start", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument(swap.SETTLE, dest="settle", action="store_true", help=argparse.SUPPRESS)      # 앱을 끈 뒤 바꾼 새 버전: 숨은 채로 창이 뜨는지만 보고 끝냄
     ap.add_argument(autostart.QUIET, dest="quiet", action="store_true", help=argparse.SUPPRESS)       # 디스코드가 켜져서 열림(autostart.py): 최소화한 채로
     ap.add_argument("--logout-test", action="store_true", help=argparse.SUPPRESS)  # 배포 전 검사: 창이 뜨면 로그아웃할 때처럼 닫힘
     a = ap.parse_args()
@@ -69,13 +73,13 @@ def main() -> None:
         return
     if a.uninstall_data:
         sys.exit(cleanup.cli(a.yes))
-    if swap.hold() or not native.only_one(a.quiet):
+    if not a.settle and (swap.hold([autostart.QUIET] if a.quiet else []) or not native.only_one(a.quiet)):
         sys.exit(0)
     _logging()
     swap.report("begin")
     if sys.platform == "win32" and getattr(sys, "frozen", False) and not a.browser:     # 묶은 앱만: 코드로 돌릴 때는 오류를 그대로 보는 편이 나음
         from . import winready
-        if not winready.ready(a.quiet):
+        if not winready.ready(a.quiet or a.settle):
             sys.exit(1)
 
     from .core import Core
@@ -112,12 +116,14 @@ def main() -> None:
         try:
             asyncio.set_event_loop(loop)
             core = Core(loop)
-            swap.report("keychain")
-            core.vault.get()             # Mac이 키체인 사용을 물으면 답할 때까지 여기서 기다림(창은 그다음에 뜸)
+            if not a.settle:             # 숨은 채로 켜 볼 때는 묻는 창이 뜨지 않게 키체인도, 인터넷도 안 씀
+                swap.report("keychain")
+                core.vault.get()         # Mac이 키체인 사용을 물으면 답할 때까지 여기서 기다림(창은 그다음에 뜸)
             swap.report("ready")
             server = UIServer(core, pick=pick, on_wipe=on_wipe)
             loop.run_until_complete(server.start())
-            loop.run_until_complete(core.start())
+            if not a.settle:
+                loop.run_until_complete(core.start())
             holder.update(core=core, server=server)
         finally:
             ready.set()
@@ -150,6 +156,7 @@ def main() -> None:
             log.info("디스코드 감시는 그대로 둠")
         elif core._autostart_public():
             drop_watch()
+        core.updater.keep_plan = bool(holder.get("wiped") or native.ending())      # 컴퓨터를 끄는 중이면 받아 둔 새 버전으로 바꾸지 않고 다음으로 미룸
         native.let_go()
         shutdown()
         if holder.get("wiped"):
@@ -180,6 +187,8 @@ def main() -> None:
             print("pywebview가 없어서 브라우저로 열어요.")
             use_window = False
     if not use_window:
+        if a.settle:
+            os._exit(1)
         webbrowser.open(server.url)
         if sys.stdout is not None:
             print("Karly 화면:", server.url, "(Ctrl+C로 끄기)")
@@ -191,15 +200,28 @@ def main() -> None:
         return
 
     w = webview.create_window(APP_NAME, server.url, width=1200, height=780, min_size=(480, 420),
-                              background_color="#0E0E12", **native.window_args(a.quiet))
+                              background_color="#0E0E12", **native.window_args(a.quiet or a.settle))
+    if a.settle:
+        native.settle(w, swap.want)
+        w.events.loaded += lambda: (log.info("바꾼 앱의 창이 떴어요"), swap.report("window"), threading.Timer(0.3, os._exit, (0,)).start()) and None
+        webview.start(private_mode=True, storage_path=str(paths.cache_dir() / "webview"))
+        os._exit(1)
     window_box["w"] = w
-    show = native.attach(w, a.quiet, w.destroy)
+    picture = lambda: core.settings.get("app_icon")
+    show = native.attach(w, a.quiet, w.destroy, picture)
+    bar = frame.Frame(w, lambda: bool(core.settings.get("own_bar")), lambda: core.settings.get("bar_look"), picture, lambda on: loop.call_soon_threadsafe(core.bar_is, on), a.bar_fail)
     core.autostart = autostart
     w.events.loaded += lambda: (logging.getLogger("karly").info("앱 창에 화면이 떴어요"), swap.report("window")) and None
     w.events.loaded += watch_discord     # 창이 떴다고 알린 다음에(업데이트가 되돌려지면 새 앱은 감시를 넣지 않은 채 끝남)
     if a.swap_test:
         async def swap_test() -> None:
             core.updater.start_args = ["--fail-start"] if a.swap_fail else []
+            if a.swap_quiet:
+                core.updater.hidden = True
+                await core.updater.install_zip(Path(a.swap_test), APP_VERSION)
+                await asyncio.to_thread(swap.hand_over, core.updater.plan, True)
+                core.updater.keep_plan, core.updater.s["state"] = True, "swapping"
+                return w.destroy()
             core.updater.job = asyncio.create_task(core.updater._guarded(core.updater.install_zip(Path(a.swap_test), APP_VERSION)))
         first_swap = threading.Event()
         w.events.loaded += lambda: None if first_swap.is_set() else (first_swap.set(), asyncio.run_coroutine_threadsafe(swap_test(), loop)) and None
@@ -232,6 +254,14 @@ def main() -> None:
         first = threading.Event()        # 화면이 두 번 불려도 한 번만
         w.events.loaded += lambda: None if first.is_set() else (first.set(), threading.Thread(target=size_test, daemon=True).start()) and None
 
+    if a.bar_test:
+        def bar_test() -> None:
+            from .selftest import mac_bar
+            holder["code"] = 0 if mac_bar(w, a.bar_test == "on") else 1
+            w.destroy()
+        once = threading.Event()
+        w.events.loaded += lambda: None if once.is_set() else (once.set(), threading.Thread(target=bar_test, daemon=True).start()) and None
+
     def on_closing():
         # 다 같이 듣는 중이면 닫기 전에 물어봄(화면이 '넘기고 닫기 / 숨겨 두기'를 보여 줌)
         if core.together and core.together.get("run") and core.together["run"].phase in ("live", "paused") \
@@ -247,6 +277,8 @@ def main() -> None:
     def confirm_close() -> None:
         window_box["confirmed"] = True
         w.destroy()
-    core.window_ops = {"close": confirm_close, "hide": lambda: native.hide(w)}
+    core.window_ops = {"close": confirm_close, "hide": lambda: native.hide(w),
+                       "icon": lambda: (threading.Thread(target=native.set_picture, args=(w, picture), daemon=True).start(), bar.picture()),
+                       "bar": bar.apply, "bar_look": bar.look}
     webview.start(private_mode=True, storage_path=str(paths.cache_dir() / "webview"))
     leave()

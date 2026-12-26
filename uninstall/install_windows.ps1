@@ -19,5 +19,6 @@ try {
   $sh = (New-Object -ComObject Shell.Application).NameSpace((Split-Path $Lnk)).ParseName((Split-Path $Lnk -Leaf)).GetLink
   $sh.Path = $Exe; $sh.WorkingDirectory = $Dest; $sh.Save($Lnk)
 }
+try { & "$env:SystemRoot\System32\ie4uinit.exe" -show } catch {}      # 전에 설치한 적이 있으면 옛 아이콘이 남지 않게
 Write-Host "설치했어요: $Dest  (시작 메뉴에 Karly Music Player)"
 Write-Host "처음 열 때 Windows가 막으면 '추가 정보' → '실행'을 눌러요. 지우기: $Dest\uninstall_windows.ps1"

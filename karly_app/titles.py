@@ -34,6 +34,15 @@ def channel_artist(name: str) -> str:
     return n.strip(" -|")
 
 
+def singer(title: str, artist: str) -> str:
+    """기록에 보일 가수. 음반사 채널에 올라온 곡은 제목에서 가수를 가려냄: "BTS 'Dynamite' MV"(HYBE LABELS) → 'BTS'."""
+    who = channel_artist(artist) or (artist or "").strip()
+    if re.search(r"-\s*topic\s*$|vevo\s*$|\bofficial\b|공식", artist or "", re.I) or (key(who) and key(who) in key(title)):
+        return who
+    name, _ = guesses(title, artist)[0] if key(title) else ("", "")
+    return name.strip() or who
+
+
 def outside(text: str) -> str:
     """괄호를 뺀 것: '밤편지(Through the Night)' → '밤편지'."""
     return re.sub(r"\s+", " ", _BRACKET.sub(" ", text)).strip(" '\"")
@@ -51,10 +60,11 @@ def guesses(title: str, artist: str) -> list[tuple[str, str]]:
     out = []
     q = _QUOTED.match(unicodedata.normalize("NFKC", title or ""))
     if q and not _SPLIT.search(q[1]):
-        out.append((outside(q[1]) or q[1].strip(), clean(next(g for g in q.groups()[1:] if g))))
+        name = clean(next(g for g in q.groups()[1:] if g))
+        out += [(who, name) for who in (outside(q[1]) or q[1].strip(), inside(q[1])) if who]      # '에스파 (aespa)'는 두 이름 다
     parts = [p.strip(" '\"") for p in _SPLIT.split(t) if p.strip(" '\"")]
     if len(parts) >= 2:
         who, name = (outside(p) or p for p in parts[:2])
-        out += [(who, name)] + ([(who, inside(parts[1]))] if inside(parts[1]) else []) + [(name, who)]
+        out += [(who, name)] + ([(who, inside(parts[1]))] if inside(parts[1]) else []) + ([(inside(parts[0]), name)] if inside(parts[0]) else []) + [(name, who)]
     out.append((a, outside(t) or t))
     return list(dict.fromkeys(g for g in out if g[1]))

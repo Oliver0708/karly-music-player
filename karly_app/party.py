@@ -42,7 +42,7 @@ STOP_S = 1.5                    # 내 소리가 이만큼 멈춰 있으면 상�
 OFFLINE_S = 60                  # 칼리와 이만큼 끊겨 있으면 끝난 것으로 봄
 SILENCE = b"\xf8\xff\xfe"
 NOT_INVITED = {"off": "지금 앱이 꺼져 있어요", "busy": "지금은 초대를 받을 수 없어요", "again": "조금 뒤에 다시 부를 수 있어요",
-               "rate": "너무 많이 불렀어요. 1분 뒤에 다시 해 주세요", "full": "8명까지 같이 들을 수 있어요", "already": "이미 불렀어요"}
+               "rate": "너무 많이 불렀어요. 1분 뒤에 다시 해 주세요", "gone": "요청이 이미 끝났어요", "full": "8명까지 같이 들을 수 있어요", "already": "이미 불렀어요"}
 NOT_ASKED = {"off": "지금은 입장 요청을 받지 않아요.", "again": "조금 뒤에 다시 요청할 수 있어요.", "rate": "너무 많이 요청했어요. 1분 뒤에 다시 해 주세요.",
              "full": "자리가 다 찼어요. 8명까지 같이 들을 수 있어요.", "many": "요청이 많이 쌓여 있어요. 조금 뒤에 다시 해 주세요.", "in": "이미 같이 듣는 중이에요.",
              "offline": "칼리에 연결되어 있지 않아요.", "timeout": "칼리가 대답하지 않아요."}
@@ -145,13 +145,14 @@ class Party:
         self.host: dict = {}
         self.members: list[dict] = []
         self.invites: dict[str, dict] = {}                   # 내가 받은 초대
-        self.asks: dict[str, dict] = {}                      # 만든 사람: 들어오고 싶다는 사람(user_id -> 얼굴)
+        self.asks: dict[str, dict] = {}                      # 들어오고 싶다는 사람(user_id -> 얼굴). alone: 혼자 듣는 나와 같이 듣고 싶다는 사람
         self.asked: dict[str, str] = {}                      # 내가 넣어 둔 입장 요청(만든 사람 user_id -> 이름)
         self.note = ""
         self.gen = 0
         self._online = False
         self._lost_at = 0.0
         self._waits: dict[str, asyncio.Future] = {}
+        self._starting, self._early = "", []                 # 막 시작돼서 내가 아직 만든 사람이 되기 전에 온 말들
         self._tasks: set[asyncio.Task] = set()
         self._beat: Optional[asyncio.Task] = None
         self._loop_task: Optional[asyncio.Task] = None
@@ -211,6 +212,7 @@ class Party:
 
     def changed(self) -> None:
         self.core.emit("party", self.public())
+        self.core.showing.tick()                             # 같이 듣기에 들어가면 내 곡은 바로 안 보이게
 
     def _spawn(self, coro) -> asyncio.Task:
         t = asyncio.ensure_future(coro)
@@ -292,6 +294,8 @@ class Party:
             if d.get("resumed"):
                 self._back()
                 self.core.rooms.sync("party")
+            elif kind == "party_ok":
+                self._starting, self._early = d["party_id"], []
             fut = self._waits.get("invite" if kind == "party_invited" else "start")
             if fut and not fut.done():
                 fut.set_result(d)
@@ -309,6 +313,15 @@ class Party:
                 if text:
                     self.core.emit("toast", {"text": text})
                 self.changed()
+        elif kind == "party_asking" and not d.get("party_id"):
+            if not self.role:
+                self._asking({**(d.get("from") or {}), "alone": True})
+        elif kind == "party_asking_gone" and not d.get("party_id"):
+            if self.asks.get(str(d.get("user_id")), {}).get("alone"):
+                self.asks.pop(str(d.get("user_id")))
+                self.changed()
+        elif not self.role and d.get("party_id") and d["party_id"] == self._starting:
+            self._early.append(d)
         elif not self.role or d.get("party_id") != self.id:
             return True                                      # 이미 끝난 것의 늦은 알림
         elif kind == "party":
@@ -318,10 +331,7 @@ class Party:
                 self._mind_sound()
             self.changed()
         elif kind == "party_asking" and self.hosting:
-            p = d.get("from") or {}
-            self.asks[str(p.get("user_id"))] = p
-            self._spawn(self.core._cache_people([p]))
-            self.changed()
+            self._asking(d.get("from") or {})
         elif kind == "party_asking_gone":
             p = self.asks.pop(str(d.get("user_id")), None)
             if p:
@@ -342,6 +352,11 @@ class Party:
             elif kind == "party_next":
                 self._on_next(d.get("song") or {})
         return True
+
+    def _asking(self, p: dict) -> None:
+        self.asks[str(p.get("user_id"))] = p
+        self._spawn(self.core._cache_people([p]))
+        self.changed()
 
     def on_bytes(self, raw: bytes) -> None:
         if not self.guest or len(raw) <= HEADER.size or not self.song:
@@ -373,7 +388,8 @@ class Party:
         bad = {NOT_INVITED.get(r, "부르지 못했어요") for r in results.values() if r not in ("ok", "joined")}     # joined: 그 사람도 요청해 둬서 바로 들어옴
         return ". ".join(sorted(bad)) + "." if bad else ""
 
-    async def start(self, users: list) -> dict:
+    async def start(self, users: list, asked: bool = False) -> dict:
+        """asked: 같이 듣고 싶다고 요청한 사람을 받아 줌. 그 사이 거둔 사람을 새로 부르지는 않음."""
         users = [str(u) for u in users or []][:16]
         t = self.core.current
         if not self.supported:
@@ -390,12 +406,13 @@ class Party:
             return {"ok": False, "message": "같이 들을 사람을 골라 주세요."}
         if "start" in self._waits:
             return {"ok": False, "message": "부르는 중이에요."}
-        d = await self._ask("start", "start", users=users, title=t.title[:200])
+        d = await self._ask("start", "start", users=users, **({"asked": True} if asked else {"title": t.title[:200]}))
         if d.get("type") != "party_ok":
             why = {"offline": "칼리에 연결되어 있지 않아요.", "timeout": "칼리가 대답하지 않아요.", "already": "이미 같이 듣는 중이에요."}
             return {"ok": False, "message": why.get(d.get("reason")) or self._why(d.get("results") or {}) or "부르지 못했어요."}
         if self.role or self.core.together:                   # 대답을 기다리는 사이 다른 것을 시작함
             await self.core.gate.send({"type": "party_leave", "party_id": d["party_id"]})
+            self._starting, self._early = "", []
             return {"ok": False, "message": "그 사이 다른 듣기를 시작해서 그만뒀어요."}
         self._reset_host()
         self.role, self.id, self.key, self.gen, self.note = "host", d["party_id"], d["key"], int(time.time()), ""
@@ -403,6 +420,10 @@ class Party:
         self.core._plan_fade()                               # 겹치기는 쉬게
         self._loop_task = self._spawn(self._host_loop())
         self.core.rooms.changed()                            # 같이 듣는 사람끼리의 방이 생김
+        self.asks = {u: p for u, p in self.asks.items() if not p.get("alone")}       # 남은 요청은 칼리가 이 듣기로 옮겨서 다시 알림
+        early, self._starting, self._early = self._early, "", []
+        for m in early:
+            self.on_msg(m)
         self.changed()
         return {"ok": True, "message": self._why(d.get("results") or {})}
 
@@ -611,7 +632,14 @@ class Party:
         return {"ok": True}
 
     async def let(self, user_id: str, ok: bool) -> dict:
-        """만든 사람: 들어오고 싶다는 사람을 받아 주거나 거절."""
+        """들어오고 싶다는 사람을 받아 주거나 거절. 혼자 듣던 중이면 받아 줄 때 같이 듣기를 시작함."""
+        if self.asks.get(user_id, {}).get("alone") and not self.role:
+            if ok:
+                return await self.start([user_id], asked=True)       # 안 되면 까닭을 말하고 카드는 그대로 둠
+            self.asks.pop(user_id)
+            self.changed()
+            sent = await self.core.gate.send({"type": "party_let", "user_id": user_id, "ok": False})
+            return {"ok": sent, "message": "" if sent else "칼리에 연결되어 있지 않아요."}
         if not self.hosting or self.asks.pop(user_id, None) is None:
             self.changed()
             return {"ok": False, "message": "요청이 이미 끝났어요."}

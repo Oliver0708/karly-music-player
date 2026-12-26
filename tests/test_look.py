@@ -45,6 +45,16 @@ async def main():
             await api("set_look", changes={"up_split": v})
             check(f"선의 자리 {v}", core.settings.get("up_split") == want and Settings().get("up_split") == want)
         check("창 접기와 색을 기억하고 다른 설정은 못 바꿈", s.get("side_open") is False and s.get("bg_color") == "#aabbcc" and s.get("gate_url") == "")
+        # 취향: 처음 값, 저장, 이상한 값은 거절하고 그대로
+        first = {"accent": "", "now_shape": "record", "motion": "normal", "title_size": "m", "lyric_size": "m", "app_icon": "violet"}
+        check("취향의 처음 값", all(core.settings.get(k) == v for k, v in first.items()))
+        for k, v in (("accent", "#2dd4bf"), ("accent", "cover"), ("now_shape", "square"), ("now_shape", "cover"), ("motion", "off"), ("motion", "more"), ("title_size", "xl"), ("lyric_size", "s"), ("app_icon", "pink"), ("app_icon", "bright")):
+            check(f"{k} {v}: 저장하고 다시 켜도 남음", (await api("set_look", changes={k: v}))["ok"] and Settings().get(k) == v and core.public_settings()[k] == v)
+        for k, v in (("accent", "red"), ("accent", "#12345"), ("accent", "#2dd4bf;x"), ("accent", None), ("now_shape", "tape"), ("motion", 3), ("title_size", ""), ("lyric_size", "xxl"), ("app_icon", "../x"), ("app_icon", "gold")):
+            old = core.settings.get(k); check(f"{k} {v!r}: 거절하고 그대로", not (await api("set_look", changes={k: v}))["ok"] and Settings().get(k) == old)
+        n = []; core.window_ops["icon"] = lambda: n.append(core.settings.get("app_icon")); await api("set_look", changes={"app_icon": "pink"}); await api("set_look", changes={"app_icon": "pink", "motion": "off"}); await api("set_look", changes={"motion": "more"}); check("아이콘은 바뀔 때만 창에 알리고, 그때는 이미 저장됨", n == ["pink"], n)
+        check("채팅 안내는 처음에 보이고, 끄면 꺼진 채로 남음", core.settings.get("chat_tip") is True and (await api("set_look", changes={"chat_tip": False}))["ok"] and Settings().get("chat_tip") is False); await api("set_look", changes={"chat_tip": True})
+        await api("set_look", changes=first); check("처음 모양으로", all(Settings().get(k) == v for k, v in first.items()))
         check("키가 없으면 사진을 못 넣음", (await send(jpg.read_bytes(), hd={}))[0] == 403 and not pic.exists())
         check("사진이 아니거나 잘린 것은 거절", not (await send(b"hello"))[1]["ok"] and not (await send(jpg.read_bytes()[:-50]))[1]["ok"] and not pic.exists())
         check("2MB가 넘으면 거절", (await send(b"\xff\xd8\xff" + b"0" * 3_000_000))[0] == 413)

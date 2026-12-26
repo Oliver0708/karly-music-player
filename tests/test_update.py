@@ -65,8 +65,8 @@ async def main():
     swap.blocked = lambda: why[0]
     why, sets, prepared, handed, closed, asked, share, saving = [""], {"update_url": URL}, [], [], [], [], [False], [False]
 
-    def prepare(z, v, stop, args): prepared.append((Path(z).read_bytes() == DATA, v)); p = swap.home() / "plan.json"; p.write_text("{}"); return p
-    swap.prepare = prepare; swap.hand_over = lambda p: handed.append(p)
+    def prepare(z, v, stop, args, key=None): prepared.append((Path(z).read_bytes() == DATA, v)); p = swap.home() / "plan.json"; p.write_text("{}"); return p
+    swap.prepare = prepare; swap.hand_over = lambda p, quiet=False: handed.append(p)
 
     def new():
         s = {"available": False, "required": False, "latest": None, "download": None}; seen = []
@@ -90,7 +90,8 @@ async def main():
     gh.reset(); await u.press(); check("눌러서 다시 확인", u.s["state"] == "new")
     port, Web.port = Web.port, 1; u = new(); await u.check(); check("인터넷이 안 되면 그렇다고 함", u.s["state"] == "unknown" and "인터넷" in u.s["reason"]); Web.port = port
     sets["update_url"] = ""; u = new(); await u.check(); check("확인 주소가 없으면 버전만", u.s["state"] == "off")
-    u.told("9.9.9", "https://example.com/k"); r = await u.press(); check("칼리만 아는 새 버전은 받는 곳을 엶", u.s["state"] == "new" and not u.s["auto"] and r.get("open") and u.s["download"] == "https://example.com/k")
+    u.told("9.9.9", "https://github.com/some/k"); r = await u.press(); check("칼리만 아는 새 버전은 받는 곳을 엶", u.s["state"] == "new" and not u.s["auto"] and r.get("open") and u.s["download"] == "https://github.com/some/k")
+    u.told("9.9.9", "https://example.com/k"); check("모르는 받는 곳은 안 씀", u.s["download"] is None); sets["download_url"] = "https://github.com/me/k"; u.told("9.9.9", "https://github.com/some/k"); check("앱에 적힌 받는 곳이 먼저", u.s["download"] == "https://github.com/me/k"); sets.pop("download_url")
     sets["update_url"] = "https://api.github.com/repos/other/karly/releases/latest"; u = new(); u.s.update(available=True, state="new"); u.found = {"latest": "9.9.9"}
     check("설정에서 바꾼 저장소에서는 스스로 받지 않음", u._repo() is None); sets["update_url"] = URL
     u = new(); await u.check(); gh.tag = f"v{APP_VERSION}"; await u.check(); check("릴리스를 거둬들이면 다시 꺼짐", u.s["state"] == "newest" and not u.s["available"]); gh.reset()
@@ -135,5 +136,67 @@ async def main():
         await asyncio.sleep(.02)
     check("받는 중에는 .part", list(swap.home().glob("*.part")) and not list(swap.home().glob("*.zip"))); await u.check(); check("받는 중에 다시 확인해도 그대로", u.s["state"] == "getting")
     await u.stop(); check("끄면 받던 것을 남기지 않음", not swap.home().exists() and not handed)
-    await run.cleanup(); print("모두 통과")
+    await auto(gh, new, finish, sets, share, why, closed); await run.cleanup(); print("모두 통과")
+
+
+async def auto(gh, new, finish, sets, share, why, closed):
+    """알아서 받아 두기: 말없이 받고, 다 되면 한 줄, 끌 때 바꿈."""
+    U, S = updater, swap; U.FIRST_S = .05; U.AGAIN_S, U.WRONG_S = .2, .2; gh.reset(); share[0] = False; root = Path(tempfile.mkdtemp()) / "Karly"; root.mkdir(); S.app_root = lambda exe=None: root
+    hand, bad = [], [None]; mark = Path(os.environ["KARLY_HOME"]) / "data/update.json"
+    def prepare(z, v, stop, args, key=None):
+        if bad[0]: raise S.Problem(bad[0])
+        n = S.beside(root, S.NEW); h = S.home() / "run"
+        for d in (n, h): e = S.exe_of(d); e.parent.mkdir(parents=True, exist_ok=True); e.write_text("새")
+        S._write(S.home() / "plan.json", {"pid": 1, "root": str(root), "new": str(n), "old": str(S.beside(root, S.OLD)), "helper": str(S.exe_of(h)), "from": APP_VERSION, "to": v, "key": key}); return S.home() / "plan.json"
+    S.prepare = prepare; S.hand_over = lambda p, quiet=False: hand.append(quiet); sets["auto_update"] = True; closed.clear()
+    async def on(want, tries=400):
+        u = new(); u.start()
+        for _ in range(tries):
+            if want(u): return u
+            await asyncio.sleep(.02)
+        raise AssertionError((u.s, u.seen[-6:]))
+    async def off(u): u.keep_plan = True; await u.stop(); S._drop(S.beside(root, S.NEW)); S._drop(S.home()); mark.unlink(missing_ok=True); hand.clear(); gh.reset(); bad[0] = None
+    gh.slow = .01; share[0] = True; u = await on(lambda u: u.s["state"] == "ready"); seen = [x for x, _ in u.seen]
+    check("알아서: 말없이 받고 준비됐다고만 함, 앱을 안 닫음(송출 중에도)", "getting" not in seen and "testing" not in seen and u.s["later"] and not u.s["quiet"] and not hand and not closed, seen)
+    n = len(Web.asked); await u.stop(); check("알아서: 끄면 그때 바꾸고 다시 열지 않음", hand == [True] and S.waiting()); share[0] = False
+    u = await on(lambda u: u.s["state"] == "ready"); await asyncio.sleep(.2); check("알아서: 못 바꾸고 다시 켜져도 이어서 기다림, 또 받지 않음", not any("download" in x for x in Web.asked[n:]) and u.plan and S.beside(root, S.NEW).exists())
+    u.keep_plan = True; hand.clear(); await u.stop(); check("알아서: 컴퓨터를 끄는 중이면 안 바꾸고 남겨 둠", not hand and S.waiting())
+    why[0] = "다른 파일이 있어요"; u = await on(lambda u: u.s["state"] == "ready"); await u.stop(); check("알아서: 그 사이 앱 폴더에 다른 파일이 생기면 안 바꿈", not hand); why[0] = ""
+    # 다시 켜기
+    u = await on(lambda u: u.s["state"] == "ready"); await u.press(); await finish(u, "swapping"); await asyncio.sleep(.1); check("다시 켜기: 바꾸고 다시 엶", hand == [False] and closed == [1]); await off(u); closed.clear()
+    share[0] = True; u = await on(lambda u: u.s["state"] == "ready"); await u.press(); await asyncio.sleep(.2); check("다시 켜기: 송출 중이면 물어봄", not hand and not closed and u.s["state"] == "ready"); share[0] = False; await off(u)
+    u = await on(lambda u: u.s["state"] == "ready"); gh.status = 500; await u.press(); await asyncio.sleep(.2); check("다시 켜기: 확인이 안 되면 받아 둔 것은 그대로", not hand and u.s["state"] == "ready" and u.plan); gh.status = 200
+    gh.asset = {"digest": "sha256:" + "0" * 64}; await u.press(); await finish(u, "failed"); check("다시 켜기: 릴리스의 파일이 바뀌었으면 받아 둔 것은 안 씀", not hand and not u.plan); await off(u)
+    # 받아 둔 뒤 릴리스가 바뀜
+    u = await on(lambda u: u.s["state"] == "ready"); n = len(Web.asked); gh.tag = "v10.0.0"; u._wake.set(); await until(lambda: u.s["latest"] == "10.0.0" and u.s["state"] == "ready"); check("더 새 버전이 나오면 그것으로 다시", u.key["tag"] == "v10.0.0" and sum("download" in x for x in Web.asked[n:]) == 1)
+    gh.status = 404; u._wake.set(); await until(lambda: not u.plan); check("릴리스를 거둬들이면 받아 둔 것을 치움", not S.beside(root, S.NEW).exists()); await off(u)
+    # 잘못된 파일
+    n = len(Web.asked); gh.data = DATA[:-1] + b"?" if DATA[-1:] != b"?" else DATA[:-1] + b"!"; u = await on(lambda u: u.s["state"] == "failed"); seen = [x for x, _ in u.seen]
+    check("파일이 다르면 두 번 만에 멈추고 한 번만 말함", sum(x.endswith(NAME) for x in Web.asked[n:]) == 2 and seen.count("failed") == 1 and not hand and "쓰던 앱은 그대로" in u.s["reason"], seen); n = len(Web.asked); await asyncio.sleep(.6); check("멈춘 뒤에는 또 받지 않음", not any(x.endswith(NAME) for x in Web.asked[n:])); u.keep_plan = True; await u.stop()
+    u = await on(lambda u: u.s["state"] == "new"); await asyncio.sleep(.5); check("앱을 껐다 켜도 같은 파일은 다시 안 받고 버튼만", not any(x.endswith(NAME) for x in Web.asked[n:]) and u.s["state"] == "new" and not u.s["quiet"], u.s)
+    fixed = DATA + b"1"; gh.data = fixed; gh.asset = {"size": len(fixed), "digest": "sha256:" + hashlib.sha256(fixed).hexdigest()}; u._wake.set(); await until(lambda: u.s["state"] == "ready"); check("릴리스의 파일이 고쳐지면 다시 받음", True); await off(u)
+    bad[0] = "받은 앱의 버전이 릴리스와 달라서 바꾸지 않았어요."; n = len(Web.asked); u = await on(lambda u: u.s["state"] == "failed"); check("옛 버전이 든 릴리스도 두 번 만에 멈춤", sum(x.endswith(NAME) for x in Web.asked[n:]) == 2 and not hand)
+    bad[0] = None; gh.data = fixed; gh.asset = {"size": len(fixed), "digest": "sha256:" + hashlib.sha256(fixed).hexdigest()}; u._wake.set(); await until(lambda: u.s["state"] == "ready"); check("멈춘 채로도 파일이 고쳐지면 다시", True); await off(u)
+    old = DATA[:-1] + bytes([DATA[-1] ^ 1]); gh.data = old; u = await on(lambda u: u._bad(u.key) == 1 if u.key else False); gh.data = DATA; await until(lambda: u.s["state"] == "ready"); check("GitHub의 답이 잠깐 옛것이면 말없이 다시 해서 됨", "failed" not in [x for x, _ in u.seen]); await off(u)
+    # 안 될 때
+    gh.data = DATA[:1000]; gh.slow = 0; real = U.fetch
+    async def cut(*a, **k): cuts.append(1); raise U.Net("끊김")
+    cuts = []; U.fetch = cut; u = await on(lambda u: len(cuts) >= 2); check("받다가 인터넷이 끊기면 말없이, 갈수록 뜸하게", "failed" not in [x for x, _ in u.seen] and u.s["state"] == "new" or u.hidden); U.fetch = real; gh.reset(); await until(lambda: u.s["state"] == "ready", 8); await off(u)
+    room = S.need_space; S.need_space = lambda *a: (_ for _ in ()).throw(S.NoRoom("모자람")); u = await on(lambda u: "new" in [x for x, _ in u.seen]); await asyncio.sleep(.6); check("자리가 모자라면 말없이 버튼만", u.s["state"] == "new" and not mark.exists() and not hand, u.s); S.need_space = room; await off(u)
+    why[0] = "권한이 없어요"; n = len(Web.asked); u = await on(lambda u: u.s["state"] == "new"); await asyncio.sleep(.4); check("바꿀 수 없는 자리면 안 받고 지금의 버튼", u.s["state"] == "new" and not any(x.endswith(NAME) for x in Web.asked[n:]) and not u.s["quiet"]); why[0] = ""; await off(u)
+    gh.asset = {"state": "new"}; u = await on(lambda u: u.s["state"] == "new"); await asyncio.sleep(.2); check("파일을 올리는 중인 릴리스면 말없이 기다림", "failed" not in [x for x, _ in u.seen]); gh.asset = {}; await until(lambda: u.s["state"] == "ready"); await off(u)
+    # 뒤에서 받는 중에
+    gh.slow = .05; u = await on(lambda u: u.hidden and u._behind.get("percent")); check("뒤에서 받는 중에는 버튼이 그대로", u.s["state"] == "new" and u.s["quiet"]); await u.press(); check("그때 버튼을 누르면 이어서 보여 줌", u.s["state"] == "getting" and u.s["percent"] > 0); await finish(u, "swapping"); check("그러면 다 받고 바로 바꿈", hand == [False]); await off(u)
+    gh.slow = .05; u = await on(lambda u: u.hidden and u._behind.get("percent")); await u.stop(); check("뒤에서 받는 중에 끄면 받던 것을 남기지 않음", not S.home().exists() and not hand); await off(u)
+    gh.slow = .05; u = await on(lambda u: u.hidden and u._behind.get("percent")); sets["auto_update"] = False; await u.auto_changed(); check("받는 중에 끄기로 하면 멈추고 버튼만", u.s["state"] == "new" and not S.home().exists() and not u.s["quiet"]); await asyncio.sleep(.3); assert not u.working; sets["auto_update"] = True; gh.slow = 0; await u.auto_changed(); await until(lambda: u.s["state"] == "ready")
+    sets["auto_update"] = False; await u.auto_changed(); check("받아 둔 뒤에 끄기로 하면 치움", u.s["state"] == "new" and not S.beside(root, S.NEW).exists() and not u.s["later"]); await u.stop(); check("꺼 두면 끌 때 안 바꿈", not hand)
+    u = await on(lambda u: u.s["state"] == "new"); await asyncio.sleep(.3); check("꺼 두면 0.1.8처럼 알려 주기만", u.s["state"] == "new" and not u.s["quiet"] and not u.working); await off(u); sets["auto_update"] = True
+    gh.tag = f"v{APP_VERSION}"; u = await on(lambda u: u.s["state"] == "newest"); gh.tag = "v9.9.9"; u.told("9.9.9", None); await until(lambda: u.s["state"] == "ready"); check("칼리가 새 버전을 알려 주면 바로 확인하고 받음", True); await off(u)
+
+
+async def until(f, t=6):
+    for _ in range(int(t / .02)):
+        if f(): return
+        await asyncio.sleep(.02)
+    raise AssertionError("제때 안 됨")
 asyncio.run(main())

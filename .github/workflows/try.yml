@@ -1,0 +1,61 @@
+name: try
+on: workflow_dispatch
+permissions: {contents: read}
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: choco install ffmpeg -y --no-progress
+      - run: python packaging/set_release.py $env:GITHUB_REPOSITORY
+      - shell: powershell
+        run: |
+          $ff = Get-ChildItem C:\ProgramData\chocolatey\lib\ffmpeg* -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          .\packaging\build_windows.ps1 -FfmpegDir $ff.DirectoryName | Select-Object -Last 3
+      - shell: powershell
+        timeout-minutes: 12
+        run: |
+          Expand-Archive packaging\dist\Karly-Music-Player-windows.zip t
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "display: $_" }
+          $py = (Get-Command python).Source
+          $env:PATH = "C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+          & $py packaging\check_frame.py "$PWD\t\Karly Music Player" "$PWD\screen.png"
+          exit $LASTEXITCODE
+      - if: always()
+        shell: bash
+        run: |
+          pip install -q pillow; python - <<'P'
+          import base64, glob, io
+          from PIL import Image
+          for f in sorted(glob.glob("screen*.png")):
+              b = io.BytesIO(); Image.open(f).convert("RGB").save(b, "JPEG", quality=80); print("@@", f[:-3] + "jpg"); print(base64.b64encode(b.getvalue()).decode()); print("@@ end")
+          P
+  mac:
+    strategy: {fail-fast: false, matrix: {include: [{os: macos-15, k: macos-15}, {os: macos-26, k: macos-15}]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env: {HOMEBREW_NO_AUTO_UPDATE: "1", PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - uses: actions/cache/restore@v6
+        id: ff
+        with: {path: ff, key: "ffmpeg-${{ matrix.k }}-${{ hashFiles('packaging/build_ffmpeg_mac.sh') }}"}
+      - run: python packaging/set_release.py "$GITHUB_REPOSITORY"; bash packaging/build_mac.sh --ffmpeg "$PWD/ff" | tail -3
+      - run: |
+          mkdir t; ditto -x -k packaging/dist/*.zip t; A="$(ls -d t/*/"Karly Music Player.app")/Contents/MacOS/Karly Music Player"; bad=""
+          bar() {
+            H="$PWD/bar-$1"; mkdir -p "$H/data"; echo "{\"discord_start\": false, \"own_bar\": $2}" > "$H/data/settings.json"
+            KARLY_HOME="$H" "$A" "${@:3}" & P=$!; sleep 9; screencapture -x -t jpg "s-$1.jpg"; wait $P || bad="$bad $1"
+            echo "== $1"; cat "$H/logs/karly.log" | tail -40; grep -q "창틀 결과: GOOD" "$H/logs/karly.log" || bad="$bad $1"
+            sips -Z 1300 "s-$1.jpg" >/dev/null; echo "@@ s-$1.jpg"; base64 -i "s-$1.jpg" | tr -d '\n'; echo; echo "@@ end"
+          }
+          bar on true --bar-test on; bar off false --bar-test off; bar fail true --bar-test off --bar-fail
+          # 그냥 켜서 사진 하나
+          H="$PWD/plain"; KARLY_HOME="$H" "$A" & P=$!; sleep 12; screencapture -x -t jpg p.jpg; sips -Z 1300 p.jpg >/dev/null; echo "@@ plain.jpg"; base64 -i p.jpg | tr -d '\n'; echo; echo "@@ end"; kill $P
+          [ -z "$bad" ] || { echo "bad:$bad"; exit 1; }

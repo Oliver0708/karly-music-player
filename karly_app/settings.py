@@ -10,6 +10,7 @@ from . import paths
 DEFAULTS: dict[str, Any] = {
     "gate_url": "",            # 칼리 접속구 주소. 예) wss://주소:8765/karly#지문
     "pin": "",                 # 포트 방식 자체 인증서 지문(SHA-256 hex). 터널 방식은 비움
+    "auto_update": True,      # 새 버전을 뒤에서 받아 두고 앱을 끌 때 바꿈(updater.py)
     "update_url": "",          # 새 버전 확인 주소. 예) https://api.github.com/repos/<계정>/<저장소>/releases/latest
     "download_url": "",        # 새 버전 받는 곳(사람이 여는 페이지). 칼리가 알려 주는 값이 있으면 그걸 먼저 씀
     "discord_client_id": "",   # 디스코드 상태 표시(Rich Presence)에 쓰는 디스코드 앱 ID. 비우면 상태 표시 꺼짐
@@ -36,6 +37,8 @@ DEFAULTS: dict[str, Any] = {
     "mp3": False,              # 지금 듣는 링크 곡을 MP3로 저장하는 버튼 보이기(mp3.py)
     "party_asks": True,        # 내가 같이 듣기를 열었을 때 같은 서버 사람에게 보이고 입장 요청을 받음
     "show_me": True,           # 같은 서버 사람의 '같이 듣기' 목록에 내가 보이고 초대를 받음
+    "now_shown": False,        # 지금 듣는 곡의 제목과 가수를 같은 서버 사람에게 보여 주기(showing.py)
+    "now_asked": False,        # 위의 것을 본인이 골랐는지. 고르기 전에는 아무것도 안 보내고, 오른쪽 창에서 한 번 물어봄
     "device_name": "",
     # 화면
     "bg_mode": "default",      # 배경: default | color | image
@@ -48,6 +51,16 @@ DEFAULTS: dict[str, Any] = {
     "up_split": 0.0,           # 지금 듣는 곡에서 다음 곡 목록이 차지하는 높이(0~1). 0이면 창 크기에 맞춰 알아서
     "rooms_open": "",          # 오른쪽 창에서 펼쳐 둔 서버 번호들(쉼표로). 비우면 첫 서버, "-"면 모두 접음
     "ticker": True,            # 맨 아래 소식 줄
+    "chat_tip": True,          # 채팅 위의 안내 한 줄(저장되지 않는 채팅). x를 누르면 꺼짐
+    "accent": "",              # 포인트 색(버튼, 재생바): 비우면 처음의 보라 | "#RRGGBB" | cover(앨범커버의 색을 따라감)
+    "now_shape": "record",     # 재생 화면 모양: record | square(네모 커버) | cover(커버만 크게)
+    "motion": "normal",        # 움직임: off | normal | more
+    "title_size": "m",         # 재생 화면의 제목 글자: s | m | l | xl
+    "lyric_size": "m",         # 가사 글자: s | m | l | xl
+    "recent_view": "list",     # 음악 고르기의 최근: list(날짜별 목록) | covers(앨범커버)
+    "own_bar": True,           # 맨 위 줄(이름, 최소화·최대화·닫기)을 앱의 색으로 그리기(frame.py)
+    "bar_look": "",            # 그 줄의 색 "#바탕 #글씨". 화면이 알려 준 마지막 것
+    "app_icon": "violet",      # 앱 아이콘: violet(앱에 박혀 있는 것) | pink | bright. 켜져 있는 동안만 바뀜
 }
 
 

@@ -45,13 +45,18 @@ class Plays:
             for r in saved["songs"]:
                 if isinstance(r, dict) and is_url(r.get("url")):
                     self._put(r)
+            if saved.get("store") != genres.STORE:       # 다른 스토어에서 못 찾은 곡(0.1.8까지)은 한 달을 기다리지 않고 한 번 다시 물어봄
+                for r in self.rows.values():
+                    if r["g"] == "":
+                        r.update(g=None, g_at=0)
+                self.save()
         except FileNotFoundError:
             for r in before:
                 if is_url(r.get("url")):
                     self._put({**r, "last": r.get("at")})
             if self.rows:
                 self.save()
-        except (OSError, ValueError, TypeError, KeyError) as e:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
             log.warning("plays.json not readable: %s", type(e).__name__)
             try:                              # 깨진 파일은 덮어쓰지 않고 옆에 남겨 둠
                 os.replace(self.path, self.path.with_suffix(".broken"))
@@ -70,7 +75,7 @@ class Plays:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"songs": list(self.rows.values())}, ensure_ascii=False), encoding="utf-8")
+            tmp.write_text(json.dumps({"store": genres.STORE, "songs": list(self.rows.values())}, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, self.path)
             return True
         except OSError as e:

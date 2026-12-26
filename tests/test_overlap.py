@@ -85,7 +85,7 @@ async def main(part):
         A, B, C = song(), song(), song(); await start(A, B, at=49_000); await until(lambda: p._held); core.order.insert(core.index + 1, [C]) if hasattr(core.order, "insert") else core.queue.insert(core.index + 1, C); core._queue_changed()
         check("풀어 둔 뒤에 다음 곡이 바뀌어도 바뀐 곡과 겹침", await crossed(C) and p.crossed_ms >= 4500, (core.current.title, p.crossed_ms, logs))
         s.update({"related": True}); A, B = song(), song(); real = related.find; related.find = lambda *a: (time.sleep(.5), [B])[1]
-        import karly_app.core as c; c.RELATED_DELAY_S = 4.0; await start(A, at=49_500); core._rel_tried = None; core._queue_changed()
+        import karly_app.core as c; c.RELATED_DELAY_S, c.RELATED_GAP_S = 4.0, 0; await start(A, at=49_500); core._rel_tried = (None, None); core._queue_changed()
         check("비슷한 곡이 끝 가까이에서 붙어도 겹침", await crossed(B) and p.crossed_ms > 3000, (p.crossed_ms, logs)); s.update({"related": False}); related.find = real
         A, B = song(), song(); await start(A, B, at=51_000); await until(lambda: p._held); await core.toggle(); await asyncio.sleep(3); assert p.paused; await core.toggle()
         check("풀어 둔 채 멈췄다 다시 틀어도 겹침", await crossed(B) and p.crossed_ms >= 4800, (p.crossed_ms, logs))

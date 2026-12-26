@@ -6,6 +6,10 @@
 4. 새 앱을 켜고, 창이 떴다는 말(stage.json)을 기다림. 안 뜨면 옛 앱을 제자리에 돌려놓고 다시 켬
 5. 새 앱이 떴으면 옛 앱과 캐시의 파일을 지움. 못 지운 것은 앱이 켜질 때마다 다시 지워 보고, 지우기 스크립트도 지움
 
+알아서 받아 둔 새 버전(plan.json에 key가 있음)은 2까지 해 두고 기다리다가, 사람이 앱을 끌 때 바꿈(quiet). 이때 도우미는 바꾸기 전에
+아직 그 릴리스가 맞는지 한 번 더 묻고, 새 앱을 숨은 채로(--settle) 켜 봐서 창이 뜨는 것만 보고 끔. 다음에 켜는 앱이 새 버전임.
+그 사이 사람이 앱을 켜면(wanted.json) 다 된 뒤에 열어 줌. 도중에 안 되면 옛 앱이 그대로이고, 계획은 다음에 끌 때 다시 씀.
+
 설정, 로그인, 플레이리스트는 앱 폴더 밖에 있어서 그대로 남음.
 """
 from __future__ import annotations
@@ -38,11 +42,17 @@ OURS = {f"{APP_NAME}.exe", APP_NAME, "_internal", "Install.cmd", "Uninstall.cmd"
 CHECK_S = 180           # 새 앱을 돌려 보는 데 기다리는 시간(처음에는 백신이나 Mac이 검사하느라 느림)
 QUIT_S = 60             # 앱이 닫히기를 기다리는 시간
 LOCK_S = 45             # 윈도우에서 파일이 놓일 때까지 이름 바꾸기를 다시 해 보는 시간
+QUIET_LOCK_S = 10       # 사람이 끈 뒤에 바꿀 때는 짧게 해 보고, 안 되면 다음에 끌 때 다시
+SETTLE = "--settle"     # 새 앱을 숨은 채로 켜서 창이 뜨는지만 보고 끔
 START_S = 120           # 새 앱이 다음 단계로 넘어가기를 기다리는 시간. 키체인 허락을 묻는 동안은 세지 않음
 
 
 class Problem(Exception):
     """바꾸지 못하는 까닭(화면에 보여 줄 말)."""
+
+
+class NoRoom(Problem):
+    """저장 공간이 모자람."""
 
 
 class Cancel(threading.Event):
@@ -119,7 +129,7 @@ def need_space(zip_size: int, app_size: int) -> None:
             free, need = there, app_size
     need += 50_000_000
     if free < need:
-        raise Problem(f"저장 공간이 모자라요. {(need - free) // 1_000_000 + 1}MB를 더 비우고 다시 해 주세요.")
+        raise NoRoom(f"저장 공간이 모자라요. {(need - free) // 1_000_000 + 1}MB를 더 비우고 다시 해 주세요.")
 
 
 # -------------------------------------------------------------------- 풀고 돌려 보기
@@ -250,7 +260,7 @@ def _copy(a: Path, b: Path) -> None:
         shutil.copytree(a, b, symlinks=True)
 
 
-def prepare(zip_: Path, version: str, stop: Cancel, start_args: Optional[list] = None) -> Path:
+def prepare(zip_: Path, version: str, stop: Cancel, start_args: Optional[list] = None, key: Optional[dict] = None) -> Path:
     """zip을 풀고 확인해서 쓰던 앱 옆에 놓음. 바꿀 차례를 적은 plan.json의 자리를 돌려줌. 작업 스레드에서 부름."""
     root = app_root()
     why = blocked()
@@ -277,16 +287,26 @@ def prepare(zip_: Path, version: str, stop: Cancel, start_args: Optional[list] =
         raise Problem("새 앱을 준비하지 못했어요. 저장 공간과 권한을 확인해 주세요.") from None
     plan = home() / "plan.json"
     _write(plan, {"pid": os.getpid(), "root": str(root), "new": str(new), "old": str(old), "helper": str(exe_of(app)),
-                  "from": APP_VERSION, "to": version, "args": list(start_args or [])})
+                  "from": APP_VERSION, "to": version, "args": list(start_args or []), "key": key})
     return plan
 
 
-def hand_over(plan: Path) -> None:
-    """도우미를 켬. 이 뒤에 앱이 닫히면 도우미가 바꿈."""
+def waiting() -> Optional[dict]:
+    """받아서 옆에 놓아 두고 아직 안 바꾼 새 앱이 있으면 그 계획(앱을 껐다 켜도 이어서 기다림)."""
+    d, root, pid = _read("plan.json"), app_root(), _read("helper.json").get("pid")
+    if not d.get("key") or root is None or str(root) != d.get("root") or d.get("from") != APP_VERSION or _read("result.json") or (pid and alive(pid)):
+        return None
+    ok = exe_of(Path(d["new"])).is_file() and Path(d["helper"]).is_file() and not Path(d["old"]).exists()
+    return d if ok else None
+
+
+def hand_over(plan: Path, quiet: bool = False) -> None:
+    """도우미를 켬. 이 뒤에 앱이 닫히면 도우미가 바꿈. quiet: 사람이 앱을 끄는 것이라 바꾼 뒤 다시 열지 않음."""
     try:
         d = json.loads(plan.read_text(encoding="utf-8"))
-        for n in ("stage.json", "result.json", "opened.json", "helper.json"):
+        for n in ("stage.json", "result.json", "opened.json", "helper.json", "wanted.json"):
             (home() / n).unlink(missing_ok=True)
+        _write(plan, {**d, "pid": os.getpid(), "quiet": quiet})      # 계획은 앞서 켰던 앱이 만든 것일 수 있음
         from . import autostart
         autostart.pause()                                    # 윈도우: 디스코드 감시가 앱 폴더를 붙잡고 있으면 이름을 못 바꿈
         subprocess.Popen([d["helper"], "--swap", str(plan)], cwd=str(home()), env=child_env(), **_quiet())
@@ -302,9 +322,19 @@ def run(plan_file: str) -> int:
     root, new, old = Path(d["root"]), Path(d["new"]), Path(d["old"])
     _write(home() / "helper.json", {"pid": os.getpid()})
     log(f"{d['from']} → {d['to']}: 앱이 꺼지기를 기다림")
+    quiet = bool(d.get("quiet"))
     if not _gone(d["pid"], QUIT_S):
-        return _result(d, False, "앱이 닫히지 않아서 바꾸지 못했어요. 쓰던 앱은 그대로예요.")
-    if not _rename(root, old, LOCK_S):
+        return _put_off(root, "앱이 안 닫힘") if quiet else _result(d, False, "앱이 닫히지 않아서 바꾸지 못했어요. 쓰던 앱은 그대로예요.")
+    if quiet and d.get("key"):                                # key가 없는 것은 배포 전 검사뿐
+        from . import updater
+        good = updater.still(d["key"])
+        if good is not True:
+            if good is False:                                 # 릴리스가 바뀌었거나 거둬들임: 이 파일은 버리고, 다음에 켤 때 새로 받음
+                _write(home() / "result.json", {"skip": True})
+            return _put_off(root, "릴리스의 파일이 바뀌어서 버림" if good is False else "릴리스를 확인하지 못함")
+    if not _rename(root, old, QUIET_LOCK_S if quiet else LOCK_S):
+        if quiet:
+            return _put_off(root, "앱 파일을 다른 프로그램이 쓰고 있음")
         _result(d, False, "앱 파일을 다른 프로그램이 쓰고 있거나 컴퓨터가 막아서 바꾸지 못했어요. 쓰던 앱은 그대로예요.")
         _open(root, [])
         return 1
@@ -312,13 +342,16 @@ def run(plan_file: str) -> int:
         back = _rename(old, root, LOCK_S)
         _result(d, False, "새 앱을 제자리에 놓지 못해서 쓰던 앱을 돌려놓았어요.")
         if back:
-            _open(root, [])
+            _open_again(root, quiet)
         return 1
-    log("새 앱을 켬")
+    settle = quiet and not _read("wanted.json")
+    log("새 앱을 숨은 채로 켜 봄" if settle else "새 앱을 켬")
     _write(home() / "opened.json", {"at": time.time()})
-    p = _open(root, d.get("args") or [])
+    p = _open(root, [SETTLE] if settle else _wanted() if quiet else d.get("args") or [])
     if _started(p):
         _result(d, True, "")
+        if settle:
+            _open_again(root, True)
         _drop(old, 30)
         log("옛 앱을 지움" if not old.exists() else "옛 앱이 아직 남음(앱이 다시 지움)")
         return 0
@@ -330,8 +363,26 @@ def run(plan_file: str) -> int:
             _rename(new, root, 5)
         return _result(d, False, "새 앱이 켜지지 않았고 옛 앱도 돌려놓지 못했어요. 받는 곳에서 직접 받아 주세요.")
     _result(d, False, f"새 버전 {d['to']}이 켜지지 않아서 쓰던 버전으로 되돌렸어요.")
-    _open(root, [])
+    _open_again(root, quiet)
     _drop(new, 30)
+    return 1
+
+
+def _wanted() -> list:
+    return [str(x) for x in _read("wanted.json").get("args") or []]
+
+
+def _open_again(root: Path, quiet: bool) -> None:
+    """앱을 다시 엶. 사람이 끈 앱(quiet)이면 그 사이에 켜려고 했을 때만."""
+    if not quiet or _read("wanted.json"):
+        _open(root, _wanted() if quiet else [])
+
+
+def _put_off(root: Path, why: str) -> int:
+    """이번에는 안 바꿈. 쓰던 앱은 그대로."""
+    log(f"다음으로 미룸: {why}")
+    (home() / "helper.json").unlink(missing_ok=True)
+    _open_again(root, True)
     return 1
 
 
@@ -380,7 +431,8 @@ def _stop_new(p: Optional[subprocess.Popen]) -> None:
 def _open(root: Path, args: list) -> Optional[subprocess.Popen]:
     """앱을 켬. Mac은 Finder에서 여는 것과 같게 open으로(그래서 프로세스를 돌려받지 못함)."""
     if MAC:
-        r = subprocess.run(["/usr/bin/open", "-n", str(root), *(["--args", *args] if args else [])], capture_output=True, text=True, timeout=120)
+        hide = ["-g", "-j"] if SETTLE in args else []           # 하던 일의 앞으로 나서지 않고 숨은 채로
+        r = subprocess.run(["/usr/bin/open", "-n", *hide, str(root), *(["--args", *args] if args else [])], capture_output=True, text=True, timeout=120)
         if r.returncode:
             log(f"open: {r.stderr.strip()[-300:]}")
             return subprocess.Popen(["/usr/bin/false"])          # 켜지 못함: 기다리지 않고 바로 되돌리게
@@ -418,10 +470,22 @@ def _result(d: dict, ok: bool, reason: str) -> int:
 
 
 # -------------------------------------------------------------------- 새로 켜진 앱 쪽
-def hold() -> bool:
+def hold(args: Optional[list] = None) -> bool:
     """도우미가 이름을 바꾸는 사이에 사람이 앱을 또 켰으면 True: 조용히 끝내야 파일이 잠기지 않음. 곧 새 앱이 저절로 켜짐."""
     pid = _read("helper.json").get("pid")
-    return bool(pid and app_root() is not None and not _read("opened.json") and not _read("result.json") and alive(pid))
+    if not pid or app_root() is None or _read("result.json") or not alive(pid):
+        return False
+    if _read("plan.json").get("quiet"):                  # 끈 뒤에 바꾸는 중이라 저절로 켜지지 않음: 켜 달라고 적어 둠
+        want(args)
+        return True
+    return not _read("opened.json")
+
+
+def want(args: Optional[list] = None) -> None:
+    try:
+        _write(home() / "wanted.json", {"at": time.time(), "args": list(args or [])})
+    except OSError:
+        pass
 
 
 def report(stage: str) -> None:
@@ -436,7 +500,7 @@ def report(stage: str) -> None:
 
 async def outcome() -> Optional[dict]:
     """바꾸고 나서 켜진 앱이면 도우미가 끝난 뒤 결과를 돌려줌. 도우미의 기록은 karly.log로 옮김."""
-    if not _read("plan.json"):
+    if not _read("plan.json") or waiting():
         return None
     for n in range(600):                                 # 도우미가 옛 앱을 지우는 동안 기다림
         pid = _read("helper.json").get("pid")
@@ -444,6 +508,8 @@ async def outcome() -> Optional[dict]:
             break
         await asyncio.sleep(0.2)
     drain_log()
+    if not _read("result.json") and _read("plan.json").get("to") == APP_VERSION:
+        return {"ok": True}                              # 바꾼 직후에 컴퓨터가 꺼짐: 새 앱이 이렇게 켜졌으니 된 것
     return _read("result.json") or {"ok": False, "reason": "업데이트가 도중에 끊겼어요. 쓰던 앱은 그대로예요."}
 
 

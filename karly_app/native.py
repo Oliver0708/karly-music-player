@@ -5,12 +5,13 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import threading
 import time
-from typing import Callable
+from typing import Callable, Optional
 
-from . import APP_NAME, autostart
+from . import APP_NAME, autostart, paths
 
 MAC, WIN = sys.platform == "darwin", sys.platform == "win32"
 log = logging.getLogger("karly.native")
@@ -101,15 +102,28 @@ def window_args(quiet: bool) -> dict:
     return {"hidden": True} if quiet and (MAC or WIN) else {}
 
 
-def attach(w, quiet: bool, quit_: Callable[[], None]) -> Callable[[], None]:
+_asked: Optional[Callable[[], None]] = None      # Mac: 숨은 채로 켜 보는 중에 독의 아이콘을 누르면 창 대신 이것
+
+
+def settle(w, asked: Callable[[], None]) -> None:
+    """바꾼 앱을 숨은 채로 켜 볼 때: Mac에서 앞으로 나서지 않게 하고, 그 사이 앱을 여는 것은 적어 둠."""
+    global _asked
+    _asked = asked
+    if MAC:
+        _dock(True)
+
+
+def attach(w, quiet: bool, quit_: Callable[[], None], which: Callable[[], str] = lambda: PICTURE) -> Callable[[], None]:
     """창에 붙임. 창을 앞으로 가져오는 함수를 돌려줌."""
     def show() -> None:
         _show(w)
     if WIN:
-        w.events.before_show += lambda: _tray(w, show, quit_)
+        w.events.before_show += lambda: _tray(w, show, quit_, which)
         threading.Thread(target=_listen, args=(w, show), daemon=True).start()
     if MAC:
         _dock(quiet)                              # 앱이 delegate를 정하기 전에. quiet면 창은 숨은 채로 두고(window_args), 독의 아이콘을 누르면 나옴
+        if which() != PICTURE:
+            w.events.loaded += lambda: set_picture(w, which)      # 숨은 채로 시작해도 불림
     return show
 
 
@@ -145,7 +159,9 @@ def _dock(quiet: bool) -> None:
     view = cocoa.BrowserView
 
     def applicationShouldHandleReopen_hasVisibleWindows_(self, app, visible):
-        if not visible:
+        if _asked:
+            _asked()
+        elif not visible:
             for i in list(view.instances.values()):
                 _show(i.pywebview_window)
         return True
@@ -163,12 +179,71 @@ def _dock(quiet: bool) -> None:
         view.app = Still()
 
 
+# -------------------------------------------------------------------- 앱 아이콘 (설정 app_icon)
+PICTURE = "violet"                                    # 앱 파일에 박혀 있는 그림. 고른 그림을 못 읽으면 이것
+
+
 @soft
-def _tray(w, show: Callable[[], None], quit_: Callable[[], None]) -> None:
+def set_picture(w, which: Callable[[], str]) -> None:
+    """켜져 있는 동안 보이는 그림을 고른 것으로. 앱 파일은 안 건드려서, 끄면 PICTURE로 돌아감. which는 그리는 순간에 물음(잇달아 눌러도 마지막 것)."""
+    if WIN:
+        from System import Func, Type
+        form = w.native
+
+        def go():
+            small = _picture(form, which())
+            if small and _icon:
+                _icon.Icon = small
+        form.Invoke(Func[Type](go)) if form.InvokeRequired else go()
+    elif MAC:
+        from PyObjCTools import AppHelper
+        AppHelper.callAfter(_dock_picture, which)
+
+
+@soft
+def _dock_picture(which: Callable[[], str]) -> None:
+    """Mac: 독의 그림. None을 주면 앱에 박혀 있는 그림으로 돌아감."""
+    import AppKit
+    name, img = which(), None
+    if name != PICTURE:
+        img = AppKit.NSImage.alloc().initWithContentsOfFile_(str(paths.resource("ui", f"dock-{name}.icns")))
+        if img is None:
+            log.warning("아이콘을 읽지 못해서 처음 그림을 씀: %s", name)
+    AppKit.NSApplication.sharedApplication().setApplicationIconImage_(img)
+
+
+def _picture(form, name: str):
+    """윈도우: 창 제목 줄과 작업표시줄의 그림. 돌려주는 것은 작업표시줄 오른쪽에 쓸 작은 그림(크기에 맞는 것을 골라야 안 뭉개짐)."""
+    for one in dict.fromkeys((name, PICTURE)):
+        try:
+            from System.Drawing import Icon
+            from System.Windows.Forms import SystemInformation
+            file = str(paths.resource("ui", f"icon-{one}.ico"))
+            big, small = Icon(file), Icon(file, SystemInformation.SmallIconSize)
+            form.Icon = big
+            return small
+        except Exception as e:
+            log.warning("아이콘을 읽지 못함(%s): %s %s", one, type(e).__name__, e)
+    return None
+
+
+@soft
+def redraw(root) -> None:
+    """새 버전으로 바꾼 뒤 한 번: 컴퓨터가 기억해 둔 옛 아이콘 대신 새 그림을 다시 읽게."""
+    if WIN:
+        import ctypes
+        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x1000, None, None)      # SHCNE_ASSOCCHANGED, SHCNF_FLUSH
+    elif MAC and root:
+        os.utime(root)                            # 고친 때가 바뀌면 Finder와 독이 다시 읽음
+
+
+@soft
+def _tray(w, show: Callable[[], None], quit_: Callable[[], None], which: Callable[[], str]) -> None:
     """윈도우: 작업표시줄 오른쪽의 작은 아이콘. 누르면 창이 나오고, 오른쪽 버튼을 누르면 끝낼 수 있음. 창과 같은 스레드에서 불림."""
     global _icon
     import System.Windows.Forms as Forms
     form = w.native
+    small = _picture(form, which())
 
     def closing(_, e):
         global _ending
@@ -180,7 +255,7 @@ def _tray(w, show: Callable[[], None], quit_: Callable[[], None]) -> None:
         item.Click += lambda _s, _e, fn=fn: fn()
         menu.Items.Add(item)
     icon = Forms.NotifyIcon()
-    icon.Icon, icon.Text, icon.ContextMenuStrip = form.Icon, APP_NAME, menu
+    icon.Icon, icon.Text, icon.ContextMenuStrip = small or form.Icon, APP_NAME, menu
     icon.MouseClick += lambda _s, e: show() if e.Button == Forms.MouseButtons.Left else None
     icon.Visible = True
     _icon = icon

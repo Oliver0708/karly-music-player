@@ -101,6 +101,19 @@ class PCLists:
             raise ValueError(f"{PC_SONGS}곡까지 담을 수 있어요.")
         songs.append(song)
 
+    def add_many(self, songs: list[dict], pl: str = "") -> tuple[int, int, int]:
+        """여러 곡을 즐겨찾기나 플레이리스트에. 저장은 한 번. (담은 수, 이미 있던 수, 자리가 없던 수)"""
+        have = self._get(pl)["songs"] if pl else self.favorites
+        new = []
+        for s in songs:
+            if not any(same(x, s) for x in have) and not any(same(x, s) for x in new):
+                new.append(s)
+        put = new[:max(0, PC_SONGS - len(have))]
+        have.extend(put)
+        if put:
+            self._save()
+        return len(put), len(songs) - len(new), len(new) - len(put)
+
     def act(self, op: str, d: dict) -> Optional[str]:
         """고치고 저장. 안 되는 까닭은 ValueError. 만든 플레이리스트의 번호를 돌려줌."""
         song = clean_song(d.get("song") or {})

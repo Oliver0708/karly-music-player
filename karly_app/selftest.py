@@ -28,6 +28,7 @@ def run(out: str) -> int:
         for m in ("aiohttp", "numpy", "sounddevice", "keyring", "yt_dlp", "webview", "pypresence"):
             step(f"import {m}", lambda m=m: getattr(importlib.import_module(m), "__version__", ""))
         step("webview window", _webview)
+        step("icon", _icon)
         step("keyring", lambda: type(importlib.import_module("keyring").get_keyring()).__module__)
         step("token store", _token_store)
         step("yt-dlp youtube", _ytdlp)
@@ -63,11 +64,12 @@ def quick(out: str) -> int:
 
 
 def sizes(w) -> bool:
-    """앱 창을 작게, 보통, 크게 바꾸며 레코드와 재생 버튼이 창 안에 다 보이는지. 결과는 기록(karly.log)에."""
+    """앱 창을 작게, 보통, 크게 바꾸며 레코드와 재생 버튼이 창 안에 다 보이는지. 결과는 기록(karly.log)에.
+    갓 묶은 앱은 로그인 전이라 잠겨 있으므로, 재는 순간에만 재생 화면을 엶(소리와 기능은 잠긴 그대로)."""
     import logging
     import time
     log = logging.getLogger("karly")
-    look = """(function(){var W=innerWidth,H=innerHeight,bad=[];['cover','play-btn','seek'].forEach(function(id){
+    look = """(function(){S.snap.access=null;renderLock();setView('now');var W=innerWidth,H=innerHeight,bad=[];['cover','play-btn','seek'].forEach(function(id){
       var e=document.getElementById(id),r=e&&e.getBoundingClientRect();
       if(!r||r.width<8||r.height<4||r.left<-1||r.top<-1||r.right>W+1||r.bottom>H+1)
         bad.push(id+(r?'['+[r.left,r.top,r.right,r.bottom].map(Math.round)+']':' missing'))});
@@ -88,9 +90,104 @@ def sizes(w) -> bool:
     return good
 
 
+def mac_bar(w, on: bool) -> bool:
+    """Mac: 제목 줄이 앱의 색인지(on) 원래대로인지, 버튼 셋이 살아 있는지, 접었다 펴고 키웠다 돌려도 창이 그대로인지. 결과는 기록에."""
+    import logging
+    import threading
+    import time
+    import AppKit
+    from PyObjCTools import AppHelper
+    log, win, bad = logging.getLogger("karly"), w.native, []
+
+    def ask(fn):
+        """창과 같은 스레드에서 묻고 답을 기다림."""
+        got, done = [], threading.Event()
+
+        def go():
+            try:
+                got.append(fn())
+            finally:
+                done.set()
+        AppHelper.callAfter(go)
+        if not done.wait(10) or not got:
+            raise RuntimeError("답이 없음")
+        return got[0]
+
+    def step(name, ok, more=""):
+        log.info("창틀 %s: %s %s", name, "GOOD" if ok else "BAD", more)
+        if not ok:
+            bad.append(name)
+
+    def color():
+        c = win.backgroundColor().colorUsingColorSpace_(AppKit.NSColorSpace.sRGBColorSpace())
+        return "#" + "".join(f"{round(x * 255):02x}" for x in (c.redComponent(), c.greenComponent(), c.blueComponent()))
+    rect = lambda: tuple(round(v) for v in (win.frame().origin.x, win.frame().origin.y, win.frame().size.width, win.frame().size.height))
+    try:
+        time.sleep(3)
+        step("켜짐", bool(ask(win.titlebarAppearsTransparent)) == on)
+        page = str(w.run_js("getComputedStyle(document.documentElement).getPropertyValue('--side').trim().toLowerCase()+' '+document.documentElement.classList.contains('own-bar')"))
+        step("화면", page == f"#0a0a0d {str(on).lower()}", page)
+        if on:
+            step("색", ask(color) == "#0a0a0d", ask(color))
+            w.run_js("(function(){Object.assign(S.snap.settings,{bg_mode:'color',bg_color:'#f3efe4'});applyLook();return ''})()")
+            time.sleep(1.5)
+            light = str(w.run_js("getComputedStyle(document.documentElement).getPropertyValue('--side').trim().toLowerCase()"))
+            step("밝은 색", ask(color) == light and "Dark" not in str(ask(lambda: win.appearance().name())), f"{ask(color)} {light}")
+        for i, name in ((0, "닫기"), (1, "최소화"), (2, "확대")):
+            b = ask(lambda i=i: (lambda b: (b is not None and not b.isHidden() and b.isEnabled()))(win.standardWindowButton_(i)))
+            step(f"{name} 버튼", b)
+        step("제목", str(ask(win.title)) == "Karly Music Player" and ask(win.titleVisibility) == 0)
+        first = ask(rect)
+        ask(lambda: win.performZoom_(None)); time.sleep(1.5)
+        big = ask(rect)
+        ask(lambda: win.performZoom_(None)); time.sleep(1.5)
+        step("키웠다 돌리기", ask(rect) == first and big != first, f"{first} {big} {ask(rect)}")
+        ask(lambda: win.performMiniaturize_(None)); time.sleep(2)
+        down = ask(win.isMiniaturized)
+        ask(lambda: win.deminiaturize_(None)); time.sleep(2)
+        step("접었다 펴기", bool(down) and ask(rect) == first, f"{down} {ask(rect)}")
+        # 안쪽(화면)은 제목 줄 아래에서 시작해야 함: 버튼이 화면을 가리지 않게
+        step("화면 자리", ask(lambda: win.frame().size.height - win.contentView().frame().size.height) >= 20)
+    except Exception as e:
+        step("검사", False, f"{type(e).__name__} {e}")
+    log.info("창틀 결과: %s", "BAD " + ", ".join(bad) if bad else "GOOD")
+    return not bad
+
+
 def _webview() -> str:
     from webview.guilib import initialize
     return initialize().__name__
+
+
+def _icon() -> str:
+    """앱 파일에 우리 아이콘이 들어갔는지(묶는 도구의 기본 그림이 아니라)."""
+    import sys
+    from . import paths
+    if not getattr(sys, "frozen", False):
+        return "소스로 켬"
+    if sys.platform == "darwin":
+        import plistlib
+        from . import swap
+        top = swap.app_root() / "Contents"
+        name = plistlib.loads((top / "Info.plist").read_bytes())["CFBundleIconFile"]
+        if (top / "Resources" / name).stat().st_size < 50_000:
+            raise RuntimeError(f"기본 아이콘: {name}")
+        import AppKit
+        for other in ("pink", "bright"):
+            if AppKit.NSImage.alloc().initWithContentsOfFile_(str(paths.resource("ui", f"dock-{other}.icns"))) is None:
+                raise RuntimeError(f"못 읽는 그림: {other}")
+        return f"{name}, 고를 그림 둘"
+    import clr
+    clr.AddReference("System.Drawing")
+    from System.Drawing import Icon
+    ours, has = Icon(str(paths.resource("ui", "icon-violet.ico")), 32, 32).ToBitmap(), Icon.ExtractAssociatedIcon(sys.executable).ToBitmap()
+    for x, y in ((2, 8), (15, 12), (8, 13), (22, 20), (16, 29)):
+        a, b = ours.GetPixel(x, y), has.GetPixel(x, y)
+        if max(abs(int(a.R) - int(b.R)), abs(int(a.G) - int(b.G)), abs(int(a.B) - int(b.B))) > 40:
+            raise RuntimeError(f"앱 파일의 아이콘이 다름: {x},{y} {a} {b}")
+    for name in ("pink", "bright"):
+        Icon(str(paths.resource("ui", f"icon-{name}.ico"))).Dispose()
+    return "앱 파일과 창이 같은 그림, 고를 그림 둘"
 
 
 def _token_store() -> str:

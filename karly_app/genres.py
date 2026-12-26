@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import logging
 import urllib.error
 import urllib.parse
 from collections import Counter
@@ -13,8 +14,10 @@ from typing import Optional
 from .net import get_json
 from .titles import channel_artist, guesses, key, outside
 
+log = logging.getLogger("karly.genres")
 API = "https://itunes.apple.com/search?"
-STORE = "KR"                        # 한국 스토어: 케이팝과 해외 곡이 같이 있음
+STORE = "US"                        # 미국 스토어: 한국, 일본, 해외 곡이 다 나옴. 한국 스토어(KR)는 곡을 하나도 안 돌려줌(2026년 12월에 재 봄).
+                                    # 바꾸면 그 전에 못 찾은 곡을 plays.py가 한 번 다시 물어봄
 LONG_MS = 15 * 60_000               # 이보다 길면 여러 곡 모음이라 묻지 않음
 NEAR_MS, FAR_MS = 3000, 20_000
 # 애플이 쓰는 이름 → 화면에 보이는 목록 이름. 앞에서부터 먼저 맞는 것. 여기 없는 이름은 그대로 보임
@@ -88,4 +91,7 @@ def ask(song: dict, artist: str, title: str) -> str:
         if e.code in (400, 404):
             return ""
         raise
-    return choose(d.get("results") if isinstance(d, dict) else None, song, artist, title)
+    rows = d.get("results") if isinstance(d, dict) else None
+    found = choose(rows, song, artist, title)
+    log.info("genre: %s results, %s", len(rows) if isinstance(rows, list) else "no", "matched" if found else "not matched")     # 곡 이름은 안 적음
+    return found

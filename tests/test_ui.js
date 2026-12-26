@@ -4,30 +4,30 @@ const els = {};
 function mk() {
   const cls = new Set();
   return {hidden: false, textContent: "", className: "", value: "", dataset: {}, style: {setProperty() {}, removeProperty() {}}, children: [], disabled: false,
-    classList: {add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c), toggle: (c, on) => { on = on ?? !cls.has(c); on ? cls.add(c) : cls.delete(c); return on; }},
-    append() {}, replaceChildren() {}, remove() {}, on: {}, addEventListener(k, f) { this.on[k] = f; }, setAttribute(k, v) { this[k] = v; }, getAttribute() { return null; }, removeAttribute() {}, querySelector: () => mk(), querySelectorAll: () => [], focus() {}, scrollTo() {}};
+    classList: {add: (c) => cls.add(c), remove: (...cs) => cs.forEach((c) => cls.delete(c)), contains: (c) => cls.has(c), toggle: (c, on) => { on = on ?? !cls.has(c); on ? cls.add(c) : cls.delete(c); return on; }, replace: (a, b) => { cls.delete(a); cls.add(b); }},
+    append() {}, replaceChildren() {}, remove() {}, on: {}, addEventListener(k, f) { this.on[k] = f; }, setAttribute(k, v) { this[k] = v; }, getAttribute() { return null; }, removeAttribute() {}, querySelector: () => mk(), querySelectorAll: () => [], focus() {}, scrollTo() {}, contains: () => false};
 }
 const document = {getElementById: (id) => els[id] ??= mk(), createElement: mk, createTextNode: (t) => t, addEventListener() {}, querySelectorAll: () => [], querySelector: () => mk(), body: mk(), documentElement: mk()};
 const ctx = {document, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.js"), "utf8") + "\n;globalThis.T={S,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,gateChange,glowPixels,nextUp,drawNext,lyricAt,songPos,renderMore,emojiCodes,expandEmojis,addEmoji,renderProgress,endSeek,updateLook,renderUpdate,queueParts,canShare,refreshShareState,COVERS,coverKey,coverAsk,wantCover,sendCovers,gotCovers,nowState,renderQueueNow,sizeText,closeTrays,sendRoom,pickSpeed,lockLook,graceText,upSnap,upHeight,splitShape,lyricRoom,fitAuto};", ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.js"), "utf8") + "\n;globalThis.T={S,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,gateChange,glowPixels,nextUp,drawNext,lyricAt,songPos,renderMore,emojiCodes,expandEmojis,addEmoji,renderProgress,endSeek,updateLook,renderUpdate,queueParts,canShare,refreshShareState,COVERS,coverKey,coverAsk,wantCover,sendCovers,gotCovers,nowState,renderQueueNow,sizeText,closeTrays,sendRoom,pickSpeed,lockLook,graceText,upSnap,upHeight,splitShape,accentOn,accentVars,accentNow,overImage,coverTint,setTint,noTint,mix,lum,taste,renderSettings,applyLook,renderModes,fitLine,LOOK_VARS,LOOK_START,TASTE,DARK_CELLS,SILVER,lyricRoom,fitAuto,todayText,renderNavNotes};", ctx);
 const {S, handle} = ctx.T, spin = () => els.cover.classList.contains("spin");
 const track = {id: "1", title: "곡", artist: "가수", duration_ms: 100000, badges: []};
 const live = {guild_id: "1", guild_name: "서버", phase: "live", played_ms: 5000, bitrate_k: 96};
 S.snap = {queue: [track], index: 0, player: {playing: false, paused: false, position_ms: 0}, together: null, conn: {state: "online"}, me: {}, settings: {}, chat: {messages: [], listeners: [], emojis: []}, guilds: [], update: {}, presence: "off"};
 handle({kind: "together", data: live});
-assert(!els["together-bar"].hidden && spin(), "공유 중");
+assert(!els["share-box"].hidden && !els["share-pill"].hidden && spin(), "공유 중");
 S.snap.features = ["take_back"]; handle({kind: "together", data: {...live, phase: "queued", queue_pos: 1}});
 assert(els["tb-stop"].textContent === "내 차례 빼기", "기다리는 중에는 차례만 뺌"); handle({kind: "together", data: live});
 assert(els["tb-stop"].textContent === "서버 재생 끝내기", "보내는 중에는 전처럼"); S.snap.features = []; handle({kind: "together", data: {...live, phase: "queued"}});
 assert(els["tb-stop"].textContent === "서버 재생 끝내기", "옛 접속구면 전처럼"); handle({kind: "together", data: live});
 handle({kind: "together", data: {}});                                    // 끝나면 파이썬이 빈 값을 보냄
-assert(els["together-bar"].hidden, "막대가 사라져야 함");
+assert(els["share-box"].hidden && els["share-pill"].hidden, "송출 칸이 사라져야 함");
 handle({kind: "player", data: {playing: true, paused: false, position_ms: 5000}});
 assert(spin() && els["np-eyebrow"].textContent === "NOW PLAYING", "내 PC 재생이면 레코드가 돎");
 handle({kind: "together", data: live});
 handle({kind: "tick", data: {player: {playing: true, paused: false, position_ms: 6000}, together: null, presence: "off"}});
-assert(els["together-bar"].hidden && els["np-eyebrow"].textContent === "NOW PLAYING", "알림을 놓쳐도 1초 안에 맞춰짐");
+assert(els["share-box"].hidden && els["np-eyebrow"].textContent === "NOW PLAYING", "알림을 놓쳐도 1초 안에 맞춰짐");
 
 // ---- 배경 색: 어떤 색을 골라도 글씨가 읽히는지(대비 4.5)
 const T = ctx.T; let worst = 99;
@@ -39,6 +39,25 @@ for (let r = 0; r < 256; r += 51) for (let g = 0; g < 256; g += 51) for (let b =
 assert(worst >= 4.5, `글씨 대비 ${worst}`);
 // 사진: 가장 밝은 데(255)와 어두운 데 모두 막을 덮은 뒤 흐린 글씨(#c4c1d0)가 읽힘
 for (let v = 0; v <= 255; v += 15) { const a = T.shadeFor(v), c = Math.round(14 * a + v * (1 - a)).toString(16).padStart(2, "0"); assert(T.contrast("#c4c1d0", `#${c}${c}${c}`) >= 4.5, `사진 밝기 ${v}`); }
+// ---- 포인트 색: 아무 색이나 골라도 채운 곳은 바탕에서 보이고(3), 글씨와 그 위의 글씨는 읽힘(4.5). 기본, 색 배경, 사진 위 모두
+const hexes = []; for (const r of [0, 64, 128, 191, 255]) for (const g of [0, 64, 128, 191, 255]) for (const b of [0, 64, 128, 191, 255]) hexes.push("#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join(""));
+const least = (c, cells) => Math.min(...cells.map((b) => T.contrast(c, b)));
+for (const pt of hexes) {
+  const v = T.accentVars(pt); assert(least(v["--pt"], T.DARK_CELLS) >= 3 && least(v["--pt-text"], T.DARK_CELLS) >= 4.5 && T.contrast(v["--pt-ink"], v["--pt"]) >= 4.5, `어두운 바탕 ${pt}`);
+  assert(T.contrast(v["--pt-tag-ink"], v["--pt-tag"]) >= 4.5 && T.contrast(v["--pt-news-ink"], v["--pt-news"]) >= 4.5, `딱지와 소식 ${pt}`);
+  const o = T.overImage(pt); assert(T.contrast(o["--accent"], "#515158") >= 3 && T.contrast(o["--accent-text"], "#515158") >= 4.5 && T.contrast(o["--accent-ink"], o["--accent"]) >= 4.5 && T.contrast(o["--tag-ink"], T.mix(pt, "#16161c", 0.74)) >= 4.5, `사진 위 ${pt}`);
+  for (const bg of ["#000000", "#ffffff", "#14141c", "#f7dfe7", "#808080", "#3b2f5c", "#ff0000", "#00ff00", "#0000ff", "#777733"]) { const p = T.palette(bg, pt), plain = T.palette(bg);
+    for (const under of ["--bg", "--side", "--card", "--field"]) assert(T.contrast(p["--accent"], p[under]) >= 3 && T.contrast(p["--accent-text"], p[under]) >= 4.5, `${bg} 위 ${pt} ${under}`); assert(T.contrast(p["--accent-ink"], p["--accent"]) >= 4.5);
+    for (const k in plain) if (!k.startsWith("--accent")) assert(p[k] === plain[k], "포인트 색은 다른 색을 안 건드림"); } }
+assert(T.accentVars("#2dd4bf")["--pt"] === "#2dd4bf" && Object.keys(T.accentVars("")).length === 0 && T.overImage("") === T.overImage("") && !("--accent" in T.overImage("")), "잘 보이는 색은 고른 그대로, 안 고르면 아무것도 안 바꿈");
+assert(["--pt", "--pt-news-ink", "--accent", "--tag"].every((k) => T.LOOK_VARS.includes(k)), "되돌릴 때 지우는 값");
+// 앨범 색: 넓은 빛깔을 따라가고, 흑백과 까만 커버는 은색, 아주 밝거나 어두운 커버도 차분한 밝기
+const paint = (...cs) => { const px = new Uint8ClampedArray(64 * 40 * 4); for (let i = 0; i < px.length; i += 4) { const c = cs[Math.floor(i / px.length * cs.length)]; px.set([...c, 255], i); } return px; };
+for (const g of [[0, 0, 0], [255, 255, 255], [128, 128, 128], [20, 10, 12], [250, 248, 240]]) assert(T.coverTint(paint(g)) === T.SILVER, `잿빛 ${g}`);
+const hueOf = (h) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); return r >= g && r >= b ? "r" : g >= b ? "g" : "b"; };
+assert(hueOf(T.coverTint(paint([200, 30, 30], [200, 30, 30], [30, 30, 200]))) === "r" && hueOf(T.coverTint(paint([200, 30, 30], [30, 30, 200], [30, 30, 200]))) === "b" && hueOf(T.coverTint(paint([0, 0, 0], [0, 0, 0], [0, 0, 0], [20, 90, 40]))) === "g", "넓은 색");
+assert(hueOf(T.coverTint(paint([220, 20, 40], [220, 40, 20]))) === "r", "0도를 사이에 둔 빨강");
+for (const c of hexes) { const t = T.coverTint(paint([1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)))); assert(T.lum(t) > 0.2 && T.lum(t) < 0.85, `차분한 밝기 ${c} ${t}`); }
 // ---- 커버 색 번짐도 글씨가 읽히는 밝기까지만
 const px = new Uint8ClampedArray(64 * 40 * 4).fill(255); T.glowPixels(px, 64, 40);
 for (let i = 0; i < px.length; i += 4) assert(px[i] <= 56, "번짐이 너무 밝음"); assert(px[3] < 60 && px[(18 * 64 + 27) * 4 + 3] > 200, "가운데가 진하고 구석은 옅음");
@@ -47,14 +66,14 @@ assert.deepStrictEqual({...T.panels(1200, true, true)}, {side: true, aside: true
 assert.deepStrictEqual({...T.panels(900, false, true)}, {side: false, aside: true}); assert.deepStrictEqual({...T.panels(560, true, true)}, {side: false, aside: false}); assert.deepStrictEqual({...T.panels(2000, false, false)}, {side: false, aside: false});
 // ---- 레코드 크기: 늘 72 이상, 큰 창에서 커지고, 있는 자리를 안 넘음
 assert(T.recordSize(false, 340, 40, 100) === 72 && T.recordSize(false, 1954, 900, 200, 1.85) === 518 && T.recordSize(false, 600, 200, 100) === 200 && T.recordSize(true, 340, 500, 120) === 272);
-assert(T.grow(676, 724) === 1 && T.grow(5000, 5000) === 2 && T.nowShape(500, 364, true).tiny && T.nowShape(500, 800).stack);
+assert(T.grow(676, 724) === 1 && T.grow(5000, 5000) === 2 && T.nowShape(500, 254).tiny && T.nowShape(500, 800).stack);
 // ---- 다음 곡: 자리가 없으면 한 줄, 있으면 카드, 곡이 적으면 적게
 assert(T.nextShape(600, 30, 9).line && T.nextShape(600, 200, 0).line); assert.strictEqual(T.nextShape(600, 100, 9).count, 2); assert.strictEqual(T.nextShape(1600, 400, 3).count, 3);
 // ---- 플레이어와 다음 곡 사이의 선: 카드가 잘려 보이는 높이는 건너뛰고, 처음 자리에서 시작하면 모양이 안 튐. 위로 끌수록 레코드가 작아지고 아래로 끌수록 커짐
 assert.deepStrictEqual([0, 40, 61, 62, 91, 92, 300.4].map(T.upSnap), [32, 32, 32, 92, 92, 92, 300]);
 assert(T.upHeight({line: true}, 0) === 32 && T.upHeight({line: false, count: 4, cols: 2}, 144) === 171 && T.upHeight({line: true}, 40) === 52);
-for (const [W, H] of [[676, 724], [448, 772], [1300, 1172]]) for (const share of [false, true]) { const a = {W, H, w: W - 72, inner: H - 56, gap: 22, k: T.grow(W, H), rec: 250, up: 120}, at = (up) => T.splitShape(a, up, H - Math.max(0, up - a.up), share);
-  const first = at(120); assert(first.cap === 250 && first.k === a.k && first.gap === 22 && JSON.stringify(first.shape) === JSON.stringify(T.nowShape(W, H, share)), "처음 자리"); let last = 1e4;
+for (const [W, H] of [[676, 724], [448, 772], [1300, 1172]]) { const a = {W, H, w: W - 72, inner: H - 56, gap: 22, k: T.grow(W, H), rec: 250, up: 120}, at = (up) => T.splitShape(a, up, H - Math.max(0, up - a.up));
+  const first = at(120); assert(first.cap === 250 && first.k === a.k && first.gap === 22 && JSON.stringify(first.shape) === JSON.stringify(T.nowShape(W, H)), "처음 자리"); let last = 1e4;
   for (let up = 32; up < H - 300; up += 7) { const c = at(up).cap; assert(c <= last && c >= 72, `레코드 ${W}x${H} ${up}`); last = c; } }
 // ---- 유튜브 4:3 그림만 키움
 const yt = {kind: "web", page_url: "https://www.youtube.com/watch?v=x"}; assert(T.hasBars(yt, 480, 360) && T.hasBars(yt, 640, 480) && !T.hasBars(yt, 1280, 720) && !T.hasBars(yt, 600, 600) && !T.hasBars({kind: "file"}, 480, 360));
@@ -67,9 +86,9 @@ assert(gc("", "") === "{}" && gc("wss://a/k", "") === '{"gate_url":"wss://a/k","
 // ---- 반복과 섞기: 켜지면 표시, 다음 곡은 파이썬이 알려 준 순서 그대로, 옛 모양(next 없음)이면 순서대로
 const three = [1, 2, 3].map((i) => ({...track, id: String(i)})), btn = (id) => els[id].classList.contains("on");
 handle({kind: "queue", data: {queue: three, index: 1, next: [2, 0, 1], repeat: "all", shuffle: true}});
-assert(btn("repeat-btn") && btn("shuffle-btn") && els["repeat-one"].hidden && els["repeat-btn"]["aria-pressed"] === "true"); assert.deepStrictEqual([...T.nextUp(S.snap)], [2, 0, 1]);
-handle({kind: "queue", data: {queue: three, index: 1, next: [2], repeat: "one", shuffle: false}}); T.drawNext(false, 3, 1); assert(btn("repeat-btn") && !btn("shuffle-btn") && !els["repeat-one"].hidden && els["up-title"].textContent.startsWith("한 곡 반복 중"));
-handle({kind: "queue", data: {queue: three, index: 0, next: [1, 2], repeat: "off", shuffle: false}}); T.drawNext(false, 3, 1); assert(!btn("repeat-btn") && els["repeat-one"].hidden && els["up-title"].textContent === "다음 곡");
+assert(els["repeat-tag"].textContent === "전체 곡"); assert(btn("repeat-btn") && btn("shuffle-btn") && els["repeat-one"].hidden && els["repeat-btn"]["aria-pressed"] === "true"); assert.deepStrictEqual([...T.nextUp(S.snap)], [2, 0, 1]);
+handle({kind: "queue", data: {queue: three, index: 1, next: [2], repeat: "one", shuffle: false}}); T.drawNext(false, 3, 1); assert(els["repeat-tag"].textContent === "지금 곡"); assert(btn("repeat-btn") && !btn("shuffle-btn") && !els["repeat-one"].hidden && els["up-title"].textContent.startsWith("한 곡 반복 중"));
+handle({kind: "queue", data: {queue: three, index: 0, next: [1, 2], repeat: "off", shuffle: false}}); T.drawNext(false, 3, 1); assert(els["repeat-tag"].textContent === ""); assert(!btn("repeat-btn") && els["repeat-one"].hidden && els["up-title"].textContent === "다음 곡");
 assert.deepStrictEqual([...T.nextUp({queue: three, index: 0})], [1, 2]);
 // ---- 연관 재생이 붙인 곡이 다음이면 그렇다고 알림
 handle({kind: "queue", data: {queue: [three[0], {...three[1], auto: true}], index: 0, next: [1], repeat: "off", shuffle: false}}); T.drawNext(false, 1, 1); assert(els["up-title"].textContent === "다음 곡 · 연관 재생");
@@ -84,13 +103,13 @@ handle({kind: "player", data: {playing: true, paused: false, position_ms: 1000, 
 { const snap = (ly, player = {}, on = true) => ({settings: {lyrics: on}, lyrics: ly, player, together: null}), mine = (state) => ({track_id: "1", state}), other = {track_id: "0", state: "ok"}, R = T.lyricRoom;
   assert(R(snap(mine("ok")), track, false) === "show" && R(snap(mine("loading")), track, true) === "keep" && R(snap(mine("loading")), track, false) === "hide" && R(snap(mine("none")), track, true) === "hide" && R(snap(mine("ok"), {}, false), track, true) === "hide");
   for (const p of [{preparing: true}, {playing: true}]) assert(R(snap(other, p), track, true) === "keep" && R(snap(other, p), track, false) === "hide"); assert(R(snap(other), track, true) === "late" && R(snap(other), null, true) === "hide");
-  const html = fs.readFileSync(path.join(__dirname, "../karly_app/ui/index.html"), "utf8"); assert(/<div class="times">.*id="np-note".*<\/div>/.test(html), "알림이 자리를 밀지 않게 재생 시간 줄 안에"); }
-// ---- 공유 막대가 떠 있어도 글과 레코드가 가사에 가려지지 않게: 자리가 모자라면 더 낮은 창의 모양으로. 자리가 되면 창 크기대로
-{ const m = mk(), v = mk(), info = document.getElementById("np-info"), bar = {offsetHeight: 153}, rest = {id: "rest"}, set = {}, has = (c) => m.classList.contains(c); document.getElementById("player").offsetHeight = 0; m.style.setProperty = () => {}; v.style.setProperty = (k, x) => set[k] = x; v.children = [rest];
+  const html = fs.readFileSync(path.join(__dirname, "../karly_app/ui/index.html"), "utf8"); assert(/id="bar-title".*id="np-note".*id="bar-artist"/.test(html), "알림이 자리를 밀지 않게 재생바 안에"); }
+// ---- 글과 레코드가 가사에 가려지지 않게: 자리가 모자라면 더 낮은 창의 모양으로. 자리가 되면 창 크기대로
+{ const m = mk(), v = mk(), info = document.getElementById("np-info"), rest = {id: "rest"}, set = {}, has = (c) => m.classList.contains(c); document.getElementById("player").offsetHeight = 0; m.style.setProperty = () => {}; v.style.setProperty = (k, x) => set[k] = x; v.children = [rest];
   const mainWas = els.main, viewWas = els["view-now"]; els.main = m; els["view-now"] = v; ctx.getComputedStyle = () => ({rowGap: has("short") ? "12px" : "22px", paddingLeft: "36px", paddingRight: "36px", paddingTop: has("short") ? "14px" : "28px", paddingBottom: has("short") ? "10px" : "28px"});
   Object.defineProperty(info, "offsetHeight", {configurable: true, get: () => has("tiny") ? 62 : has("short") ? 104 : has("low") ? 140 : 190}); Object.defineProperty(rest, "offsetHeight", {get: () => has("tiny") ? 170 : has("short") ? 205 : has("low") ? 240 : 290});
-  for (const [W, H, b] of [[644, 654, bar], [644, 600, bar], [644, 480, bar], [644, 480, null], [900, 760, bar], [1200, 900, null]]) { m.clientWidth = W; m.clientHeight = H; const a = T.fitAuto(m, v, b, 5), gap = has("short") ? 12 : 22, room = a.inner - rest.offsetHeight - gap - 32 - gap - (b ? b.offsetHeight + gap : 0);
-    assert(Math.max(parseFloat(set["--rec"]), info.offsetHeight) <= room, `잘림 ${W}x${H}`); if (!b && H > 800) assert(!has("low") && !has("short")); }
+  for (const [W, H] of [[644, 544], [644, 480], [644, 390], [900, 650], [1200, 900]]) { m.clientWidth = W; m.clientHeight = H; const a = T.fitAuto(m, v, 5), gap = has("short") ? 12 : 22, room = a.inner - rest.offsetHeight - gap - 32 - gap;
+    assert(Math.max(parseFloat(set["--rec"]), info.offsetHeight) <= room, `잘림 ${W}x${H}`); if (H > 800) assert(!has("low") && !has("short")); }
   assert(!has("low")); els.main = mainWas; els["view-now"] = viewWas; delete info.offsetHeight; info.offsetHeight = 0; delete ctx.getComputedStyle; }
 // ---- 배속 막대: 끄는 동안은 숫자만, 놓으면 마지막 값 한 번만. 끄는 중에 1초마다 오는 소식이 막대를 되돌리지 않음
 { const keep = [ctx.fetch, ctx.setTimeout, ctx.clearTimeout]; let sent = [], timers = new Map(), id = 0;
@@ -180,5 +199,57 @@ const tip = (a, st = {}) => { S.snap.app = {version: "0.1.8", news: [], autostar
 assert(tip({why: "", mac: false}) && line() && els["s-discord_start"].checked && els["discord-tip-text"].textContent.includes("작업표시줄")); assert(tip({why: "", mac: true}) && els["discord-tip-text"].textContent.includes("백그라운드"));
 assert(!tip({why: "", mac: true}, {discord_start_told: true}) && line()); assert(!tip({why: "", mac: true}, {discord_start: false}) && line() && !els["s-discord_start"].checked);
 assert(!tip({why: "옮겨 주세요", mac: true}) && line() && !els["discord-start-why"].hidden && els["discord-start-why"].textContent === "옮겨 주세요"); assert(!tip(null) && !line() && els["discord-start-why"].hidden);
+// ---- 취향 설정: 모르는 값은 처음 모양, 앨범 색은 새 커버가 읽힐 때까지 앞 색 그대로
+{ const set = {}, st = document.documentElement.style; st.setProperty = (k, v) => { set[k] = v; }; st.removeProperty = (k) => { delete set[k]; }; let waits = []; ctx.setTimeout = (f, ms) => { waits.push([f, ms]); return waits.length; }; ctx.clearTimeout = (i) => { if (i) waits[i - 1] = null; };
+  const put = (x) => { S.snap.settings = {...S.snap.settings, bg_mode: "default", ...x}; T.applyLook(); };
+  put({accent: "", now_shape: "tape", motion: 7}); assert(!("--pt" in set) && !("--accent" in set) && els.main.dataset.shape === "record" && document.documentElement.dataset.motion === "normal", "처음 모양");
+  put({accent: "#2dd4bf", now_shape: "cover", motion: "off"}); assert(set["--pt"] === "#2dd4bf" && els.main.dataset.shape === "cover" && document.documentElement.dataset.motion === "off");
+  put({accent: "cover"}); T.setTint("#88cc99"); assert(set["--pt"] === "#88cc99"); const seen = []; const was = st.setProperty; st.setProperty = (k, v) => { if (k === "--pt") seen.push(v); was(k, v); };
+  S.snap.queue = [{...track, id: "a", cover: ""}, {...track, id: "b", cover: "b.jpg"}]; S.snap.index = 0; T.renderNow(); T.renderNow(); assert(set["--pt"] === "#88cc99" && seen.length === 0 && waits.filter((x) => x && x[1] === 2500).length === 1, "커버를 기다리는 동안 앞 색 그대로, 기다림은 하나");
+  S.snap.index = 1; T.renderNow(); T.setTint("#cc8899"); assert(seen.join() === "#cc8899" && !waits.some((x) => x && x[1] === 2500), "커버가 오면 한 번만 바뀜"); T.setTint("#cc8899"); assert(seen.length === 1, "같은 색이면 다시 안 그림");
+  S.snap.index = 0; T.renderNow(); waits.filter((x) => x && x[1] === 2500)[0][0](); assert(!("--pt" in set), "커버가 끝내 없으면 처음 색");
+  put({...T.LOOK_START}); assert(!Object.keys(set).length, "처음 모양으로 돌리면 남는 값이 없음"); S.snap.index = -1; T.renderNow(); assert(els["bar-title"].textContent === "곡을 골라 주세요"); S.snap.index = 0; T.renderNow(); assert(els["bar-title"].textContent === "곡" && els["bar-artist"].textContent === "가수"); }
+// ---- 서버로 송출하는 동안: 재생 화면 위에는 아무것도 안 뜨고, 왼쪽 아래 칸에 상태와 까닭과 버튼이 다 있음. 칸이 접혀 있으면 끊긴 까닭은 알림으로 한 번만
+{ const said = [], sh = document.getElementById("shell"), side = document.getElementById("side"), base = {guild_id: "1", guild_name: "공방", bitrate_k: 128, played_ms: 0}, go = (x) => handle({kind: "together", data: {...base, ...x}}), txt = (id) => els[id].textContent, btns = () => ["tb-resend", "tb-handoff"].map((i) => !els[i].hidden).join();
+  vm.runInContext("toast = globalThis.say", Object.assign(ctx, {say: (t) => said.push(t)})); els.toasts = {children: []}; side.scrollHeight = side.clientHeight = 500; sh.classList.remove("side-rail");
+  go({phase: "live"}); assert(txt("tb-title") === "내 PC에서 송출 중" && txt("tb-where") === "공방" && txt("tb-msg") === "" && btns() === "false,true" && txt("tb-how").includes("128kbps") && !sh.classList.contains("side-low"));
+  go({phase: "queued", queue_pos: 3}); assert(txt("tb-where") === "공방 · 대기열 3번째" && btns() === "false,false" && txt("tb-stop") === "서버 재생 끝내기"); S.snap.features = ["take_back"]; go({phase: "queued", queue_pos: 1}); assert(txt("tb-stop") === "내 차례 빼기", "기다리는 중에는 차례만 뺌"); go({phase: "live"}); assert(txt("tb-stop") === "서버 재생 끝내기"); S.snap.features = []; go({phase: "paused"}); assert(btns() === "false,true"); go({phase: "live", message: "올리는 중"}); assert(txt("tb-msg") === "올리는 중");
+  go({phase: "karly", can_resend: true, message: "이어서 틀고 있어요"}); assert(btns() === "true,false" && txt("tb-msg") === "이어서 틀고 있어요" && !said.length, "칸이 보이면 알림은 없음");
+  side.scrollHeight = 700; go({phase: "live", message: "올리는 중"}); assert(sh.classList.contains("side-low") && !said.length, "낮은 창: 단추로 줄이고, 평소 글은 알리지 않음"); go({phase: "error", can_resend: true, reason: "끊겼어요"}); go({phase: "error", can_resend: true, reason: "끊겼어요"}); assert(said.join() === "끊겼어요" && els["share-pill"].title.includes("연결이 끊겼어요"));
+  handle({kind: "together", data: {}}); assert(els["share-box"].hidden && els["share-pill"].hidden && !sh.classList.contains("sharing") && !sh.classList.contains("side-low")); go({phase: "error", can_resend: true, reason: "끊겼어요"}); assert(said.length === 2, "다시 공유하다 끊기면 또 알림"); handle({kind: "together", data: {}});
+  const html = fs.readFileSync(path.join(__dirname, "../karly_app/ui/index.html"), "utf8"), box = html.slice(html.indexOf('id="share-box"'), html.indexOf("</details>", html.indexOf('id="share-box"'))); assert(!html.includes('id="together-bar"') && !html.includes('id="party-bar"') && html.indexOf('id="share-box"') < html.indexOf("</nav>")); for (const a of ["resend", "handoff", "stop_together"]) assert(html.split(`data-act="${a}"`).length === 2 && box.includes(`data-act="${a}"`), a); }
+// ---- 고른 사람과 같이 듣는 동안도 같은 자리에: 만든 사람과 듣는 사람, 서버 송출에서 넘어갈 때
+{ const said = [], sh = document.getElementById("shell"), side = document.getElementById("side"), p = (x) => handle({kind: "party", data: {role: "host", online: true, host: {name: "하늘"}, members: [], invites: [], asks: [], note: "", ...x}}), txt = (id) => els[id].textContent, end = () => handle({kind: "party", data: {role: null, online: true}});
+  vm.runInContext("toast = globalThis.say", Object.assign(ctx, {say: (t) => said.push(t)})); els.toasts = {children: []}; side.scrollHeight = side.clientHeight = 500; sh.classList.remove("side-rail"); S.snap.party = null;
+  p({members: [{user_id: "2", name: "가", state: "invited"}]}); assert(!els["party-box"].hidden && !els["share-pill"].hidden && els["share-box"].hidden && sh.classList.contains("sharing") && txt("pb-title") === "초대를 보냈어요" && !els["pb-more"].hidden && txt("pb-end") === "같이 듣기 끝내기");
+  p({members: [{user_id: "2", name: "가", state: "in", report: "ready"}]}); assert(txt("pb-title") === "1명과 같이 듣는 중" && txt("sp-text") === txt("pb-title") && txt("pb-msg") === "");
+  p({role: "guest", song: track}); assert(txt("pb-title") === "하늘님과 같이 듣는 중" && els["pb-more"].hidden && txt("pb-end") === "나가기" && txt("pb-how-text").includes("만든 사람"));
+  sh.classList.add("side-rail"); p({role: "guest", song: track, note: "곡을 기다리는 중이에요."}); assert(!said.length && txt("pb-msg").includes("기다리는"), "늘 있는 글은 알리지 않음"); p({role: "guest", song: track, me_paused: true}); p({role: "guest", song: track, me_paused: true}); assert(said.length === 1 && said[0].includes("나만 멈췄어요"), "접혀 있으면 한 번 알림"); p({role: "guest", song: track, online: false}); assert(said.length === 2 && els["sp-dot"].className.includes("bad")); sh.classList.remove("side-rail");
+  handle({kind: "together", data: {guild_id: "1", guild_name: "공방", phase: "live"}}); assert(!els["party-box"].hidden && !els["share-box"].hidden && txt("sp-text") === txt("pb-title"), "넘어가는 사이 둘 다 있으면 버튼도 둘 다"); end(); assert(els["party-box"].hidden && !els["share-box"].hidden && txt("sp-text") === "내 PC에서 송출 중" && !els["share-pill"].hidden);
+  p({}); handle({kind: "together", data: {}}); assert(!els["party-box"].hidden && els["share-box"].hidden && sh.classList.contains("sharing") && txt("sp-text") === "초대를 보냈어요"); end(); assert(els["share-pill"].hidden && !sh.classList.contains("sharing")); S.snap.party = null; }
+// ---- 가사를 크게: 넘치는 줄만 줄이고, 보통 크기보다 작아지지는 않음
+{ const fits = []; const p = {style: {setProperty: (k, v) => fits.push(v)}, clientWidth: 300, scrollWidth: 0}; S.ls = 1.45; for (const w of [200, 360, 900]) { p.scrollWidth = w; fits.length = 0; T.fitLine(p); assert(w <= 300 ? fits.join() === "1" : fits[1] >= 1 / 1.45 && fits[1] <= 300 / w + 1e-9 || fits[1] === 1 / 1.45, `가사 ${w}`); } S.ls = 1; }
+// ---- 재생바는 가운데 칸 밖에 하나만, 단추 순서는 섞기, 이전, 재생, 다음, 반복. 움직임 끄기와 네모 커버에서는 도는 것이 없음
+{ const html = fs.readFileSync(path.join(__dirname, "../karly_app/ui/index.html"), "utf8"), css = fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.css"), "utf8"), bar = html.slice(html.indexOf('id="player"'), html.indexOf("<!-- 맨 아래 소식 줄"));
+  assert.deepStrictEqual([...bar.matchAll(/data-act="(\w+)"/g)].map((m) => m[1]), ["shuffle", "prev", "toggle", "next", "repeat", "open_share", "more"]); for (const id of ["seek", "play-btn", "volume", "repeat-tag"]) assert(html.split(`id="${id}"`).length === 2 && bar.includes(`id="${id}"`), id); assert(html.indexOf('id="player"') > html.indexOf("</aside>"));
+  assert(/body\.locked \.player\{display:none\}/.test(css) && /data-motion=off\] :is\(\.disc,\.eq i\)\{animation:none!important\}/.test(css) && /data-shape=cover\]\) \.disc\{animation:none/.test(css));
+  for (const [k, vs] of Object.entries(T.TASTE)) assert.deepStrictEqual([...html.matchAll(new RegExp(`data-set="${k}" data-v="(\\w+)"`, "g"))].map((m) => m[1]).sort(), [...vs].sort(), k); }
+{ // 왼쪽 메뉴: 막대는 소리가 날 때만, 작은 글은 있을 때만
+  const kept = S.snap; S.snap = {...kept, queue: [track], index: 0, together: null}; handle({kind: "together", data: {}}); handle({kind: "player", data: {playing: true, paused: false, position_ms: 0}}); assert(els["nav-eq"].classList.contains("on") && !els["nav-eq"].hidden, "틀면 막대가 움직임");
+  handle({kind: "player", data: {playing: true, paused: true, position_ms: 0}}); assert(!els["nav-eq"].classList.contains("on") && !els["nav-eq"].hidden, "멈추면 막대도 멈춤"); handle({kind: "together", data: live}); assert(els["nav-eq"].classList.contains("on"), "공유 중에도"); handle({kind: "together", data: {...live, phase: "paused"}}); assert(!els["nav-eq"].classList.contains("on"), "공유를 멈추면"); handle({kind: "together", data: {}});
+  assert([0, 59000, 60000, 3599000, 3600000, 9000000].map(ctx.T.todayText).join() === ",,오늘 1분,오늘 59분,오늘 1시간,오늘 2시간", "오늘 들은 시간"); handle({kind: "queue", data: {queue: [track, track], index: 0, next: [1]}}); assert(els["nav-queue"].textContent === "2곡", "몇 곡");
+  handle({kind: "queue", data: {queue: [], index: -1, next: []}}); assert(els["nav-queue"].textContent === "" && els["nav-eq"].hidden, "비면 안 보임"); handle({kind: "tick", data: {player: S.snap.player, together: null, presence: "off", today_ms: 7300000}}); assert(els["nav-mine"].textContent === "오늘 2시간", "오늘");
+  // 업데이트: 알아서 받는 동안에는 말없이, 준비되면 한 줄
+  const u = (x) => ctx.T.tickerLine({app: {version: "0.1.9", news: ["소식"]}, settings: {}, update: {available: true, latest: "0.2.0", auto: true, ...x}}, false), l = (x) => ctx.T.updateLook({available: true, latest: "0.2.0", auto: true, ...x}, "0.1.9");
+  assert(!u({state: "new", quiet: true}).update, "받는 동안 말없이"); assert(u({state: "ready", later: true}).items[0] === "새 업데이트가 준비됐어요. 앱을 껐다 켜면 적용돼요", "준비되면 한 줄"); assert(u({state: "new"}).items[0].includes("나왔어요"), "꺼 두면 전처럼");
+  assert(l({state: "ready", later: true}).text === "지금 다시 켜기" && l({state: "ready", later: true}).on && l({state: "ready", later: true}).why.includes("껐다 켜면") && !l({state: "ready"}).why, "버튼"); S.snap = kept; }
+// 맨 위 줄을 앱이 그릴 때(frame.py): 화면이 색을 알려 주고, 이름은 한 군데만
+{ const sent = [], html = document.documentElement, kept = S.snap; ctx.call = async (m, a) => { if (m === "window_bar") sent.push(a); return {ok: true}; }; vm.runInContext("call = globalThis.call", ctx);
+  const tell = async (on, x = {}) => { S.snap = {...kept, app: {...kept.app, bar: on}, settings: {bg_mode: "default", own_bar: true, ...x}}; T.applyLook(); await null; };
+  await tell(null); await tell(false); assert(!sent.length && !html.classList.contains("own-bar"), "앱이 안 그리면 말없이");
+  await tell(true); assert(html.classList.contains("own-bar") && JSON.stringify(sent[0]).includes("#0a0a0d") && sent.length === 1, JSON.stringify(sent)); await tell(true); assert(sent.length === 1, "같은 색을 또 안 보냄");
+  await tell(true, {bg_mode: "color", bg_color: "#f3efe4"}); const p = T.palette("#f3efe4"); assert(sent.length === 2 && JSON.stringify(sent[1]).includes(p["--side"]) && JSON.stringify(sent[1]).includes(p["--text"]) && T.contrast(p["--text"], p["--side"]) >= 4.5, "밝은 배경: 줄의 글씨도 읽힘");
+  await tell(true, {bg_mode: "image", bg_image: "1"}); assert(JSON.stringify(sent[2]).includes("#121217") && html.classList.contains("over-image"), "사진 배경");
+  T.handle({kind: "bar", data: {on: false}}); assert(!html.classList.contains("own-bar") && els["own-bar-why"].hidden === false && els["own-bar-row"].hidden === false, "못 그리면 알려 줌"); S.snap = kept; }
 console.log("화면 시험 통과");
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -27,7 +27,7 @@ if [ -n "$FF" ]; then
 fi
 cd "$HERE"
 export PYINSTALLER_CONFIG_DIR="$HERE/build/cache"      # 묶기 도구가 ~/Library에 캐시를 남기지 않게
-"$HERE/.buildenv/bin/pyinstaller" --noconfirm --windowed --name "Karly Music Player" \
+"$HERE/.buildenv/bin/pyinstaller" --noconfirm --windowed --name "Karly Music Player" --icon "$HERE/icon.icns" \
   --osx-bundle-identifier com.karly.player --distpath "$HERE/dist" --workpath "$HERE/build/pyi" --specpath "$HERE/build" \
   --paths "$ROOT" --collect-submodules yt_dlp "${ADD[@]}" "$HERE/launch.py"
 OUT="Karly-Music-Player-mac-$(uname -m | sed 's/x86_64/intel/;s/arm64/apple/')"      # apple = M1 이후, intel = 그 전

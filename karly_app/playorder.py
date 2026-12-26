@@ -149,14 +149,14 @@ class PlayOrder:
         self.queue.insert(self.index + 1, t)
         return self.index + 1
 
-    def add(self, tracks: list[Track], play: Optional[Track] = None) -> int:
-        """곡 넣기. 먼저 틀 곡의 번호를 돌려줌. 섞는 중이면 앞으로 나올 곡 사이에 섞어 넣음."""
+    def add(self, tracks: list[Track], play: Optional[Track] = None, behind: bool = False) -> int:
+        """곡 넣기. 먼저 틀 곡의 번호를 돌려줌. 섞는 중이면 앞으로 나올 곡 사이에 섞어 넣음. behind: 섞는 중에도 맨 뒤에."""
         if not self.shuffle:
             self.queue.extend(tracks)
             return len(self.queue) - len(tracks)
         self._keep_plain()
         self._plain.extend(tracks)
-        lo = self.index + 1
+        lo = len(self.queue) if behind else self.index + 1
         for t in random.sample(tracks, len(tracks)):
             self.queue.insert(random.randint(lo, len(self.queue)), t)
         return _at(self.queue, play) if play is not None else lo
@@ -222,6 +222,7 @@ class PlayOrder:
             head = _common(self.queue[:max(0, self.index)], self._history) + ([cur] if cur is not None else [])
             rest = _without(self.queue, head)
             random.shuffle(rest)
+            rest.sort(key=lambda t: t.auto)          # 직접 넣은 곡이 연관 곡보다 먼저
             self.queue = head + rest
         else:
             plain = _common(self._plain, self.queue)

@@ -29,9 +29,10 @@ Forms = types.ModuleType("System.Windows.Forms")
 Forms.CloseReason, Forms.MouseButtons = NS(WindowsShutDown=1, UserClosing=3), NS(Left=1, Right=2)
 Forms.FormWindowState = NS(Normal=0, Minimized=1); Forms.ContextMenuStrip = Forms.ToolStripMenuItem = Forms.NotifyIcon = Item
 System, Win = types.ModuleType("System"), types.ModuleType("System.Windows")
+Draw = types.ModuleType("System.Drawing"); Draw.Icon, Forms.SystemInformation = lambda f, size=0: (Path(f).name, size) if Path(f).is_file() else 1 / 0, NS(SmallIconSize=16)
 System.Func, System.Type, Win.Forms, System.Windows = {None: lambda f: f}, None, Forms, Win
 form = NS(Icon="그림", FormClosing=Ev(), FormClosed=Ev(), InvokeRequired=False, WindowState=1, Show=lambda: did.append("Show"), Activate=lambda: did.append("Activate"), Invoke=lambda f: f())
-w = NS(native=form, events=NS(before_show=Ev(), shown=Ev()), hide=lambda: did.append("hide"), minimize=lambda: did.append("minimize"), restore=lambda: did.append("restore"), show=lambda: did.append("show"))
+w = NS(native=form, events=NS(before_show=Ev(), shown=Ev(), loaded=Ev()), hide=lambda: did.append("hide"), minimize=lambda: did.append("minimize"), restore=lambda: did.append("restore"), show=lambda: did.append("show"))
 
 
 class K32:
@@ -52,10 +53,15 @@ class K32:
 if sys.platform != "win32":
     last = [0]; ctypes.get_last_error, ctypes.set_last_error = lambda: last[0], lambda v: last.__setitem__(0, v)
     ctypes.windll = NS(user32=NS(AllowSetForegroundWindow=lambda n: 1, GetSystemMetrics=lambda n: down[0] if n == 0x2000 else 0))
-    sys.modules.update({"System": System, "System.Windows": Win, "System.Windows.Forms": Forms}); down = [0]
+    sys.modules.update({"System": System, "System.Windows": Win, "System.Windows.Forms": Forms, "System.Drawing": Draw}); down = [0]
     N.WIN, N.MAC = True, False; k = K32(); A._k32 = lambda: k
     show = N.attach(w, True, lambda: did.append("quit")); w.events.before_show.fire(); icon = N._icon
-    check("윈도우: 아이콘이 생김", icon.Visible and icon.Icon == "그림" and icon.Text == "Karly Music Player" and N.window_args(True) == {"hidden": True} and N.window_args(False) == {})
+    check("윈도우: 아이콘이 생김", icon.Visible and icon.Icon == ("icon-violet.ico", 16) and form.Icon == ("icon-violet.ico", 0) and icon.Text == "Karly Music Player" and N.window_args(True) == {"hidden": True} and N.window_args(False) == {})
+    real, Draw.Icon = Draw.Icon, None; other = NS(Icon="그림", FormClosing=Ev(), FormClosed=Ev()); N._tray(NS(native=other), show, None, lambda: "violet"); check("윈도우: 그림을 못 읽어도 아이콘은 있음", N._icon.Icon == "그림" and N._icon.Visible and len(bad) == 1, bad); bad.clear(); N._icon = icon; Draw.Icon = real
+    now = ["bright"]; N.set_picture(w, lambda: now[0]); check("윈도우: 고른 그림이 창과 작은 아이콘에", form.Icon == ("icon-bright.ico", 0) and icon.Icon == ("icon-bright.ico", 16) and not bad, bad)
+    now[0] = "없는것"; N.set_picture(w, lambda: now[0]); check("윈도우: 못 읽으면 처음 그림", form.Icon == ("icon-violet.ico", 0) and icon.Icon == ("icon-violet.ico", 16) and len(bad) == 1, bad); bad.clear()
+    w2 = NS(native=NS(Icon="그림", FormClosing=Ev(), FormClosed=Ev()), events=NS(before_show=Ev())); N.attach(w2, False, None, lambda: "pink"); w2.events.before_show.fire(); check("윈도우: 켤 때부터 고른 그림", w2.native.Icon == ("icon-pink.ico", 0) and N._icon.Icon == ("icon-pink.ico", 16)); N._icon = icon
+    told = []; ctypes.windll.shell32 = NS(SHChangeNotify=lambda *a: told.append(a)); N.redraw(None); check("윈도우: 바꾼 뒤 그림을 다시 읽게", told == [(0x08000000, 0x1000, None, None)])
     icon.MouseClick.fire(None, NS(Button=2)); check("윈도우: 오른쪽 버튼은 메뉴만", not did)
     icon.MouseClick.fire(None, NS(Button=1)); check("윈도우: 누르면 창이 나오고 최소화도 풀림", did == ["Show", "Activate"] and form.WindowState == 0, did)
     did.clear(); [i.Click.fire(None, None) for i in icon.ContextMenuStrip.kids]; check("윈도우: 메뉴는 열기와 끝내기", did == ["Show", "Activate", "quit"], did)
@@ -98,6 +104,10 @@ if sys.platform != "darwin":
     did.clear(); added[0](None, None, True); assert not did; added[0](None, None, False); check("Mac: 독의 아이콘을 누르면 창이 나옴", did == ["restore", "show"], did)
     did.clear(); N.hide(w); check("Mac: 숨겨 두기는 독으로", did == ["minimize"])
     did.clear(); w.events.shown.clear(); N.attach(w, False, None); check("Mac: 직접 열면 보통대로", V.app is real and not w.events.shown and N.window_args(False) == {})
+    dock = []; Kit = types.ModuleType("AppKit"); Kit.NSImage = NS(alloc=lambda: NS(initWithContentsOfFile_=lambda f: Path(f).name if Path(f).is_file() else None)); Kit.NSApplication = NS(sharedApplication=lambda: NS(setApplicationIconImage_=dock.append))
+    Tools = types.ModuleType("PyObjCTools"); Tools.AppHelper = NS(callAfter=lambda fn, *a: fn(*a)); sys.modules.update({"AppKit": Kit, "PyObjCTools": Tools}); pick = ["pink"]
+    N.attach(w, True, None, lambda: pick[0]); w.events.loaded.fire(); pick[0] = "violet"; N.set_picture(w, lambda: pick[0]); check("Mac: 숨은 채로 켜져도 독이 고른 그림, 처음 것을 고르면 앱의 그림으로", dock == ["dock-pink.icns", None], dock)
+    N.set_picture(w, lambda: "없는것"); check("Mac: 못 읽으면 앱의 그림", dock[2:] == [None] and len(bad) == 1); bad.clear()
     check("Mac: 직접 끔(까닭이 없음)", N.ending() is False); now[0] = None; check("Mac: 창을 닫음(신호가 없음)", N.ending() is False); now[0] = event
     for c in ("rlgo", "rest", "shut"): why[0] = c; check(f"Mac: 로그아웃이나 끄기({c})", N.ending() is True)
 check("그동안 안 된 것이 없음", not bad, bad)

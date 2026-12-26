@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 T = Path(tempfile.mkdtemp()).resolve(); os.environ["KARLY_HOME"] = str(T / "home"); os.environ["KARLY_TOKEN_FILE"] = str(T / "home/data/tok")
-from karly_app import APP_NAME, APP_VERSION, cleanup, swap
+from karly_app import APP_NAME, APP_VERSION, cleanup, swap, updater
 
 
 def check(n, ok, d=""): print("통과" if ok else "실패", n, "" if ok else d, flush=True); assert ok
@@ -48,6 +48,7 @@ FAKE = textwrap.dedent('''
     if how == "late_crash": say("ready"); sys.exit(1)
     if how == "hang": time.sleep(60)
     if how == "ask": say("keychain"); time.sleep(4)
+    if how == "slow": time.sleep(1.2)
     say("window"); time.sleep(.5)
 ''')
 opened, kids = [], []
@@ -57,7 +58,7 @@ def app(where, mark):
     swap._drop(where); e = swap.exe_of(where); e.parent.mkdir(parents=True); e.write_text(mark)
 
 
-def go(how, pid=None, no_new=False):
+def go(how, pid=None, no_new=False, quiet=None, during=None):
     app(root, "옛"); app(new, "새"); swap._drop(old); swap._drop(swap.home()); opened.clear()
     if no_new: swap._drop(new)
     def open_(r, args):
@@ -66,13 +67,15 @@ def go(how, pid=None, no_new=False):
     swap._open = open_
     quit_ = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(.4)"])
     plan = swap.home() / "plan.json"
-    swap._write(plan, {"pid": pid or quit_.pid, "root": str(root), "new": str(new), "old": str(old), "helper": "", "from": "1", "to": "2", "args": ["x"]})
+    swap._write(plan, {"pid": pid or quit_.pid, "root": str(root), "new": str(new), "old": str(old), "helper": "", "from": "1", "to": "2", "args": ["x"], **({"key": {"a": 1}, "quiet": True} if quiet is not None else {})})
+    updater.still = lambda key: quiet
+    if during is not None: threading.Timer(during, swap.hold, (["--from-discord"],)).start()
     kids.clear(); code = swap.run(str(plan)); quit_.wait()
     for k in kids: k.wait()                     # 되돌려 켠 앱이 다음 시험의 stage.json에 쓰지 않게
     return code, swap.exe_of(root).read_text(), swap._read("result.json")
 
 
-swap._seen = lambda r: True; real_open = swap._open; swap.START_S = 2; swap.QUIT_S = 2
+STILL = updater.still; swap._seen = lambda r: True; real_open = swap._open; swap.START_S = 2; swap.QUIT_S = 2
 c, now, r = go("ok"); check("앱이 꺼진 뒤 바꾸고, 새 앱이 뜨면 옛 앱을 지움", c == 0 and now == "새" and r["ok"] and not old.exists() and not new.exists() and opened == [("새", ["x"])], (c, now, r, opened))
 c, now, r = go("ask"); check("키체인 허락을 묻는 동안은 오래 걸려도 기다림", c == 0 and now == "새", r)
 for how in ("crash", "late_crash", "hang"):
@@ -81,7 +84,34 @@ check("멈춰 있던 새 앱은 끔", kids[0].returncode not in (0, None))
 c, now, r = go("ok", pid=os.getpid()); check("앱이 안 꺼지면 아무것도 안 바꿈", c == 1 and now == "옛" and new.exists() and not old.exists() and not opened, (now, r))
 real = swap._rename; swap._rename = lambda a, b, s: real(a, b, .5)
 c, now, r = go("ok", no_new=True); check("새 앱을 못 놓으면 옛 앱을 돌려놓음", c == 1 and now == "옛" and not old.exists() and opened == [("옛", [])], (now, r)); swap._rename = real
+swap.app_root = lambda exe=None: root; S = [swap.SETTLE]
+c, now, r = go("ok", quiet=True); check("끈 뒤: 바꾸고, 숨은 채로 켜 보기만 하고, 다시 열지 않음", c == 0 and now == "새" and r["ok"] and not old.exists() and opened == [("새", S)], (c, now, r, opened))
+c, now, r = go("ok", quiet=None or False); check("끈 뒤: 릴리스가 바뀌었으면 안 바꾸고 버림", c == 1 and now == "옛" and new.exists() and r == {"skip": True} and not opened, (now, r, opened))
+updater_none = object(); c, now, r = go("ok", quiet=updater_none); check("끈 뒤: 릴리스를 확인하지 못하면 안 바꾸고 기다림", c == 1 and now == "옛" and new.exists() and not r and not opened and not (swap.home() / "helper.json").exists(), (now, r, opened))
+for how in ("crash", "late_crash", "hang"):
+    c, now, r = go(how, quiet=True); check(f"끈 뒤: 새 앱이 안 뜨면({how}) 옛 앱을 돌려놓고 열지는 않음", c == 1 and now == "옛" and not r["ok"] and "되돌렸" in r["reason"] and not old.exists() and opened == [("새", S)], (c, now, r, opened))
+c, now, r = go("slow", quiet=True, during=1); check("끈 뒤: 켜 보는 사이에 사람이 앱을 켜면 다 된 뒤에 열어 줌", c == 0 and now == "새" and opened == [("새", S), ("새", ["--from-discord"])], opened)
+c, now, r = go("ok", quiet=True, during=.2); check("끈 뒤: 바꾸기 전에 켜면 바꾼 뒤 보통으로 엶", c == 0 and now == "새" and opened == [("새", ["--from-discord"])], opened)
+c, now, r = go("ok", quiet=updater_none, during=.2); check("끈 뒤: 못 바꾸는데 사람이 켰으면 쓰던 앱을 엶", now == "옛" and opened == [("옛", ["--from-discord"])], opened)
+c, now, r = go("crash", quiet=True, during=.2); check("끈 뒤: 사람이 기다리는데 새 앱이 안 뜨면 쓰던 앱을 엶", now == "옛" and opened[-1][0] == "옛" and len(opened) == 2, opened)
+c, now, r = go("ok", pid=os.getpid(), quiet=True); check("끈 뒤: 앱이 안 꺼지면 아무것도 안 바꾸고 기다림", c == 1 and now == "옛" and new.exists() and not r and not opened, (now, r))
+real = swap._rename; swap._rename = lambda a, b, s: False if a == root and b == old else real(a, b, s); c, now, r = go("ok", quiet=True); swap._rename = real
+check("끈 뒤: 앱 파일이 잠겨 있으면 다음으로 미룸", c == 1 and now == "옛" and new.exists() and not r and not opened, (now, r))
 swap._open = real_open
+
+# ---- 받아 둔 채로 기다리기
+app(root, "옛"); app(new, "새"); swap._drop(old); swap._drop(swap.home()); h = swap.home() / "run/K"; app(h, "새"); P = {"pid": 1, "root": str(root), "new": str(new), "old": str(old), "helper": str(swap.exe_of(h)), "from": APP_VERSION, "to": "9", "key": {"a": 1}}
+w = lambda **k: (swap._write(swap.home() / "plan.json", {**P, **k}), swap.waiting())[1]
+check("받아 둔 것이 그대로면 이어서 기다림", w() and asyncio.run(swap.outcome()) is None); check("다른 버전이 만든 것, 다른 자리의 것, 버튼으로 하던 것은 아님", not w(**{"from": "0.0.1"}) and not w(root="/x") and not w(key=None))
+w(); swap._write(swap.home() / "helper.json", {"pid": os.getpid()}); check("도우미가 일하는 중이면 아님", not swap.waiting()); (swap.home() / "helper.json").unlink()
+swap._write(swap.home() / "result.json", {"skip": True}); check("버리기로 한 것은 아님", not swap.waiting()); (swap.home() / "result.json").unlink(); shutil.rmtree(new); check("새 앱이 없어졌으면 아님", not swap.waiting())
+swap._write(swap.home() / "plan.json", {**P, "from": "0.0.1", "to": APP_VERSION}); check("바꾼 직후에 컴퓨터가 꺼졌어도 새 앱이 켜졌으면 된 것", asyncio.run(swap.outcome()) == {"ok": True}); swap._drop(swap.home())
+import time; e = {"url": "u", "repo": "r", "tag": "t", "sha256": "s"}; real = updater.look, updater.key_of
+async def say(url): return found[0]() if callable(found[0]) else found[0]
+def boom(x): raise x
+found = [{}]; updater.look, updater.key_of = say, lambda f, r, u: {**e, **f}; still = STILL; got = []
+for f in ({}, {"sha256": "x"}, lambda: boom(updater.Gone("")), lambda: boom(updater.Net("")), lambda: boom(ValueError())): found[0] = f; got.append(still(e))
+check("바꾸기 직전 확인: 같으면 예, 바뀌었거나 거둬들였으면 아니요, 답이 없으면 모름", got == [True, False, False, None, None], got); updater.look, updater.key_of = real; updater.still = STILL; swap._drop(swap.home())
 
 # ---- 남은 것 지우기
 swap.app_root = lambda exe=None: root
@@ -123,6 +153,7 @@ class Web:
     async def __aenter__(s): return s
     async def __aexit__(s, *a): await s.http.close()
     def get(s, url, **kw): u = urlsplit(url); return s.http.get(os.environ["KARLY_FAKE"] + u.path, **kw)
+updater.FIRST_S = 1
 updater._session, updater.file_name = Web, lambda: "Karly-Music-Player-windows.zip"
 class Ev(list):
     def __iadd__(s, fn): s.append(fn); return s
@@ -170,7 +201,7 @@ async def real_run():
     s.router.add_get("/some/karly/releases/download/{tag}/{name}", give)
     run = web.AppRunner(s); await run.setup(); site = web.TCPSite(run, "127.0.0.1", 0); await site.start()
     env = {**os.environ, "KARLY_HOME": str(home), "KARLY_TOKEN_FILE": str(home / "data/tok"), "KARLY_FAKE": f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"}
-    (home / "data").mkdir(parents=True); (home / "data/tok").write_text("토큰"); (home / "data/settings.json").write_text(json.dumps({"volume": 0.33, "bg_color": "#123456"})); (home / "data/lists.json").write_text("[1]")
+    (home / "data").mkdir(parents=True); (home / "data/tok").write_text("토큰"); (home / "data/settings.json").write_text(json.dumps({"volume": 0.33, "bg_color": "#123456", "auto_update": False})); (home / "data/lists.json").write_text("[1]")
     make(inst, APP_VERSION); log = home / "logs/karly.log"
 
     def now():
@@ -206,6 +237,24 @@ async def real_run():
         check("진짜로: 설정, 로그인, 목록은 그대로", d["settings"]["volume"] == 0.33 and d["settings"]["bg_color"] == "#123456" and (home / "data/tok").read_text() == "토큰" and (home / "data/lists.json").read_text() == "[1]")
         check("진짜로: 옆에 남긴 것이 없음", sorted(p.name for p in inst.parent.iterdir()) == ["Karly Music Player", "home"]); text = log.read_text()
         check("진짜로: 기록에 오류가 없음", " ERROR " not in text and "Traceback" not in text and "업데이트를 마쳤어요" in text, text[-3000:])
+        # ---- 알아서 받아 두고, 끄면 바뀌고, 다시 켜면 새 버전
+        async def do(h, name, **args):
+            base, key = now()["url"].split("/?k=")
+            async with h.post(f"{base}/api/{name}", json={"args": args}, headers={"X-Karly-Key": key}) as r: return await r.json()
+        def begin(): (home / "now.json").unlink(missing_ok=True); p = subprocess.Popen([str(inst / APP_NAME)], env=env, start_new_session=True); threading.Thread(target=p.wait, daemon=True).start(); return p
+        def state(want):
+            async def f(): d = await snap(h); return d and d["update"]["state"] == want and d
+            return f
+        release("9.2.0"); pid = up["pid"]; await do(h, "save_settings", changes={"auto_update": True}); await until(state("ready"), "알아서 받지 않음"); assert swap.alive(pid) and now()["pid"] == pid
+        t0 = time.monotonic(); await do(h, "close_app"); await until(lambda: not swap.alive(pid), "앱이 안 꺼짐"); took = time.monotonic() - t0
+        await until(lambda: (home / "cache/update/result.json").exists() and not swap.beside(inst, swap.OLD).exists(), "끈 뒤에 안 바뀜"); await asyncio.sleep(1)
+        check("진짜로: 알아서 받아 두고 끄면 바뀜. 끄는 것은 빠르고, 앱을 다시 열지 않음", took < 4 and not subprocess.run(["pgrep", "-f", str(inst / APP_NAME)], capture_output=True).stdout, took)
+        begin(); up = await until(lambda: now().get("version") == "9.2.0" and now(), "새 버전이 안 켜짐"); await until(lambda: not left(), f"남은 것 {left()}"); d = await until(state("newest"), "최신이 아님"); check("진짜로: 다시 켜면 새 버전이고 남은 것이 없음", d["app"]["version"] == "9.2.0" and "숨은 채로" in log.read_text() and d["settings"]["volume"] == 0.33)
+        release("9.3.0"); pid = up["pid"]; await do(h, "save_settings", changes={"auto_update": False}); await do(h, "save_settings", changes={"auto_update": True}); await until(state("ready"), "알아서 받지 않음"); await do(h, "close_app"); await until(lambda: not swap.alive(pid), "앱이 안 꺼짐")
+        begin(); up = await until(lambda: now().get("version") == "9.3.0" and now(), "끄자마자 켜면 새 버전으로 안 켜짐"); await until(lambda: not left(), f"남은 것 {left()}"); check("진짜로: 끄자마자 다시 켜도 새 버전 하나만 켜짐", len(subprocess.run(["pgrep", "-f", str(inst / APP_NAME)], capture_output=True, text=True).stdout.split()) == 1)
+        release("9.4.0", "yes"); pid = up["pid"]; await do(h, "save_settings", changes={"auto_update": False}); await do(h, "save_settings", changes={"auto_update": True}); await until(state("ready"), "알아서 받지 않음"); await do(h, "close_app"); await until(lambda: (home / "cache/update/result.json").exists() and not swap.beside(inst, swap.NEW).exists(), "되돌리지 않음"); await asyncio.sleep(1)
+        begin(); up = await until(now, "되돌린 앱이 안 켜짐"); d = await until(state("failed"), "까닭을 말하지 않음"); await until(lambda: not left(), f"남은 것 {left()}"); await asyncio.sleep(2); d = await snap(h)
+        check("진짜로: 켜지지 않는 새 버전이면 쓰던 버전 그대로이고, 같은 파일을 또 받지 않음", up["version"] == "9.3.0" and d["update"]["state"] == "failed" and "되돌렸" in d["update"]["reason"] and not left(), d["update"])
         os.kill(up["pid"], 9)
     await run.cleanup()
 asyncio.run(real_run()); shutil.rmtree(T, ignore_errors=True); print("모두 통과")

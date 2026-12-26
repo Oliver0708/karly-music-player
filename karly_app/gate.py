@@ -25,7 +25,7 @@ from aiohttp import web
 from . import APP_VERSION, PROTO, login_page
 from .encoder import opus_frames
 from .media import WHY_TEXT, AudioError, Track, clean_error, forget_address
-from .net import http_base, ssl_for
+from .net import gate_id, http_base, login_proof, ssl_for
 from .timeline import Timeline
 
 log = logging.getLogger("karly.gate")
@@ -285,12 +285,19 @@ class GateLink:
             closed.set()
 
     async def _login_window(self, got, device, browser, timeout_s, closed) -> dict:
+        where = self.get_url(), self.get_pin()           # 로그인을 시작한 접속구. 도중에 주소를 바꾸면 그만둠
         info = await self.oauth_info()
         if got.done():
             return {"type": "login_failed", "reason": "replaced"}
-        if info.get("type") != "oauth_info":
+        if info.get("type") in ("gate_outdated", "update_required"):
+            return {"type": "login_failed", "reason": info["type"]}
+        redirect = urllib.parse.urlparse(str(info.get("redirect_uri") or ""))
+        if info.get("type") != "oauth_info" or redirect.scheme != "http" or redirect.hostname not in ("127.0.0.1", "localhost"):
             return {"type": "login_failed", "reason": "oauth_off"}
-        redirect = urllib.parse.urlparse(info["redirect_uri"])
+        if not info.get("check"):                        # 0.1.8까지의 접속구: 로그인 방식이 다름. 이미 한 로그인은 그대로 씀
+            return {"type": "login_failed", "reason": "gate_login_old"}
+        kind, name = gate_id(*where)
+        seed = secrets.token_urlsafe(32)
         state = secrets.token_urlsafe(16)
 
         async def callback(request: web.Request) -> web.Response:
@@ -306,8 +313,9 @@ class GateLink:
         await web.TCPSite(runner, "127.0.0.1", redirect.port or 80).start()   # 내 PC 안에서만 받음
         try:
             q = urllib.parse.urlencode({"response_type": "code", "client_id": info["client_id"],
-                                        "scope": info.get("scope", "identify"), "state": state,
-                                        "redirect_uri": info["redirect_uri"]})
+                                        "scope": "identify", "state": state,
+                                        "redirect_uri": info["redirect_uri"],
+                                        "code_challenge": login_proof(seed, kind, name)[1], "code_challenge_method": "S256"})
             browser(f"{AUTHORIZE_URL}?{q}")
             res = await asyncio.wait_for(got, timeout_s)
         except asyncio.TimeoutError:
@@ -319,7 +327,10 @@ class GateLink:
             return {"type": "login_failed", "reason": "replaced"}
         if res.get("state") != state or not res.get("code"):
             return {"type": "login_failed", "reason": "cancelled"}
-        return await self._one_shot({"type": "login", "code": res["code"], "device": device})
+        if where != (self.get_url(), self.get_pin()):
+            return {"type": "login_failed", "reason": "moved"}
+        done = await self._one_shot({"type": "login", "code": res["code"], "device": device, "check": seed, "to": kind})
+        return done if where == (self.get_url(), self.get_pin()) else {"type": "login_failed", "reason": "moved"}
 
     async def logout(self) -> bool:
         """이 기기만 로그아웃(칼리 쪽 토큰 지움)."""
