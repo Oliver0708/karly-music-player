@@ -94,7 +94,7 @@ if sys.platform != "darwin":
     N.attach(w, True, None); V = cocoa.BrowserView
     V.app.setMainMenu_(1); assert V.app.isRunning() is False; V.app.activateIgnoringOtherApps_(True)
     check("Mac: 켜질 때 앞으로 나서지 않고, 그 뒤에는 진짜 앱 그대로", did == ["menu"] and V.app is real, did)
-    w.events.shown.fire(); check("Mac: 켜지면 독으로 최소화", did == ["menu", "minimize"], did)
+    w.events.shown.fire(); check("Mac: 켜질 때 최소화를 거치지 않고 숨은 채로(macOS 26에서 다시 열어도 창이 안 나오던 것)", did == ["menu"] and N.window_args(True) == {"hidden": True}, did)
     did.clear(); added[0](None, None, True); assert not did; added[0](None, None, False); check("Mac: 독의 아이콘을 누르면 창이 나옴", did == ["restore", "show"], did)
     did.clear(); N.hide(w); check("Mac: 숨겨 두기는 독으로", did == ["minimize"])
     did.clear(); w.events.shown.clear(); N.attach(w, False, None); check("Mac: 직접 열면 보통대로", V.app is real and not w.events.shown and N.window_args(False) == {})
