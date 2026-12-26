@@ -1,6 +1,9 @@
 """가사(LRCLIB, https://lrclib.net): 곡 이름, 가수, 길이로 시간이 붙은 가사를 찾음. 로그인이나 키가 필요 없음.
 
 찾은 가사는 캐시에 200곡까지만 두고, 곡마다 맞춘 싱크는 설정 폴더에 숫자만 둡니다. 둘 다 앱을 지울 때 같이 지워집니다.
+
+LRCLIB의 시간은 음반에 실린 노래의 시간입니다. 뮤직비디오는 앞이나 가운데에 이야기가 끼어 있기도 해서, 음악이 아닌 구간(sponsor)을
+알면 그만큼 뒤로 옮겨 '영상 안의 시간'으로 바꿉니다. 그래서 그 구간을 건너뛰든 안 건너뛰든 맞습니다.
 """
 from __future__ import annotations
 
@@ -17,6 +20,7 @@ from typing import Optional
 from . import paths
 from .media import Track, video_id
 from .net import get_json
+from .timeline import Timeline, clean_skips
 from .titles import channel_artist, guesses, key
 
 API = "https://lrclib.net/api/"
@@ -51,7 +55,16 @@ def parse(text: str) -> list[list]:
     return out[:2000]
 
 
-def choose(rows, t: Track, artist: str, title: str) -> Optional[dict]:
+def miss(row: dict, t: Track, cut_ms: int = 0) -> tuple[float, bool]:
+    """이 가사의 길이가 곡과 얼마나 다른지(ms)와, 음악 아닌 구간(cut_ms)을 뺀 길이에 더 가까운지."""
+    if not t.duration_ms or not row.get("duration"):
+        return FAR_MS, False
+    dur = float(row["duration"]) * 1000
+    whole, music = abs(dur - t.duration_ms), abs(dur - (t.duration_ms - cut_ms))
+    return (music, True) if cut_ms and music < whole else (whole, False)
+
+
+def choose(rows, t: Track, artist: str, title: str, cut_ms: int = 0) -> Optional[dict]:
     """찾은 것 가운데 이 곡의 시간 붙은 가사. 제목과 가수가 맞고 길이가 비슷한 것만(엉뚱한 가사보다는 없는 게 나음)."""
     whole = key(t.title) + key(t.artist) + key(t.album)
     best = None
@@ -63,7 +76,7 @@ def choose(rows, t: Track, artist: str, title: str) -> Optional[dict]:
         if not name or not (name in whole or (want and want in name)):
             continue
         near_who = bool(who) and (who in whole or any(w and (w in who or who in w) for w in (key(artist), key(channel_artist(t.artist)))))
-        diff = abs(float(r.get("duration") or 0) * 1000 - t.duration_ms) if t.duration_ms and r.get("duration") else FAR_MS
+        diff = miss(r, t, cut_ms)[0]
         if diff > (FAR_MS if near_who else NEAR_MS):
             continue
         score = diff - (4000 if near_who else 0) - (1000 if name == want else 0)
@@ -72,8 +85,9 @@ def choose(rows, t: Track, artist: str, title: str) -> Optional[dict]:
     return best[1] if best else None
 
 
-def find(t: Track) -> Optional[list[list]]:
-    """시간 붙은 가사 줄. 없으면 None, 서비스가 안 되면 예외."""
+def find(t: Track, cuts: list = ()) -> tuple[list[list], int]:
+    """시간 붙은 가사 줄(없으면 빈 목록)과, 영상 시간으로 옮길 때 끼운 길이(안 옮겼으면 0). 서비스가 안 되면 예외."""
+    cut_ms = sum(b - a for a, b in cuts)
     ask = [(a, n, {"track_name": n, **({"artist_name": a} if a else {})}) for a, n in guesses(t.title, t.artist)[:4]]
     if ask:
         ask.append((ask[0][0], ask[0][1], {"q": f"{ask[0][0]} {ask[0][1]}".strip()}))
@@ -84,11 +98,14 @@ def find(t: Track) -> Optional[list[list]]:
             if e.code != 404:
                 raise
             continue
-        r = choose(rows, t, artist, title)
+        r = choose(rows, t, artist, title, cut_ms)
         lines = parse(r["syncedLyrics"]) if r else []
+        if lines and miss(r, t, cut_ms)[1]:
+            video = Timeline(0, 1.0, cuts)              # 음반 시간 → 영상 시간
+            return [[video.at(ms), words] for ms, words in lines], cut_ms
         if lines:
-            return lines
-    return None
+            return lines, 0
+    return [], 0
 
 
 class LyricStore:
@@ -104,30 +121,38 @@ class LyricStore:
         except (OSError, ValueError, TypeError, AttributeError):
             pass
 
-    def load(self, t: Track) -> Optional[list[list]]:
-        """캐시 먼저, 없으면 찾음. 작업 스레드에서 부름."""
+    def load(self, t: Track, cuts: Optional[list] = None) -> tuple[list[list], int]:
+        """캐시 먼저, 없으면 찾음(find와 같은 답). 작업 스레드에서 부름.
+        cuts: 음악이 아닌 구간. 모르면 None(그때는 저장해 둔 것이 있으면 그대로 씀). 구간이 달라졌으면 다시 찾음."""
         p = self.dir / f"{song_key(t)}.json"
+        want = None if cuts is None else [list(c) for c in clean_skips(cuts, t.duration_ms)]
         try:
             old = json.loads(p.read_text(encoding="utf-8"))
-            if old["lines"] or time.time() - old["at"] < MISS_S:
-                return old["lines"] or None
-        except (OSError, ValueError, KeyError, TypeError):
+            same = want is None or old.get("cuts", []) == want      # 0.1.6까지 저장한 것에는 cuts가 없음: 구간이 없는 곡이면 그대로 맞음
+            if same and (old["lines"] or time.time() - old["at"] < MISS_S):
+                return old["lines"], int(old.get("cut_ms", 0))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass
-        lines = find(t)
+        lines, cut_ms = find(t, want or [])
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".part")
-        tmp.write_text(json.dumps({"at": int(time.time()), "lines": lines or []}, ensure_ascii=False), encoding="utf-8")
+        tmp.write_text(json.dumps({"at": int(time.time()), "lines": lines, "cuts": want or [], "cut_ms": cut_ms}, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, p)
         files = sorted(self.dir.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
         for f in files[KEEP_SONGS:]:
             f.unlink(missing_ok=True)
-        return lines
+        return lines, cut_ms
 
-    def offset(self, t: Track) -> int:
-        return self.sync.get(song_key(t), 0)
+    @staticmethod
+    def _sync_key(t: Track, cut_ms: int) -> str:
+        """영상 시간으로 옮긴 가사의 싱크는 따로 둠: 옮기기 전의 틀린 시간에 손으로 맞춘 값이 또 더해지지 않게."""
+        return song_key(t) + (f"+{round(cut_ms / 1000)}" if cut_ms else "")
 
-    def set_offset(self, t: Track, ms: int) -> int:
-        k, ms = song_key(t), max(-SYNC_MAX_MS, min(SYNC_MAX_MS, int(ms)))
+    def offset(self, t: Track, cut_ms: int = 0) -> int:
+        return self.sync.get(self._sync_key(t, cut_ms), 0)
+
+    def set_offset(self, t: Track, ms: int, cut_ms: int = 0) -> int:
+        k, ms = self._sync_key(t, cut_ms), max(-SYNC_MAX_MS, min(SYNC_MAX_MS, int(ms)))
         self.sync.pop(k, None)
         if ms:
             self.sync[k] = ms

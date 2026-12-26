@@ -40,6 +40,28 @@ def run(out: str) -> int:
     return 1 if bad else 0
 
 
+def quick(out: str) -> int:
+    """업데이트가 앱을 바꾸기 전에 새 앱을 돌려 보는 짧은 검사. 인터넷과 키체인은 쓰지 않음. 결과는 JSON."""
+    import json
+    from . import APP_VERSION, media, swap
+    bad = []
+
+    def ffmpeg():
+        for name in ("ffmpeg", "ffprobe"):
+            subprocess.run([media.tool(name) or name, "-version"], check=True, timeout=60, capture_output=True, **media._no_window())
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        os.environ["KARLY_HOME"], os.environ["KARLY_TOKEN_FILE"] = tmp, os.path.join(tmp, "token")
+        steps = {m: lambda m=m: importlib.import_module(m) for m in ("aiohttp", "numpy", "sounddevice", "keyring", "yt_dlp", "webview", "pypresence")}
+        for name, fn in {**steps, "window": _webview, "ffmpeg": ffmpeg, "ui": lambda: asyncio.run(_ui())}.items():
+            try:
+                fn()
+            except BaseException as e:
+                bad.append(f"{name}: {type(e).__name__} {e}"[:300])
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump({"app": swap.BUNDLE_ID, "version": APP_VERSION, "ok": not bad, "bad": bad}, f, ensure_ascii=False)
+    return 1 if bad else 0
+
+
 def sizes(w) -> bool:
     """앱 창을 작게, 보통, 크게 바꾸며 레코드와 재생 버튼이 창 안에 다 보이는지. 결과는 기록(karly.log)에."""
     import logging

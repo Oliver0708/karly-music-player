@@ -15,3 +15,5 @@ tests/test_pace.py
 tests/test_share_order.py
 tests/test_share_sound.py
 tests/test_share_library.py
+tests/test_reopen.py
+tests/test_lyric_time.py

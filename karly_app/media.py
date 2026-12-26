@@ -52,14 +52,15 @@ class Track:
     found_at: float = 0.0          # 음원 주소를 찾은 시각
     thumb: str = ""
     skips: list = field(default_factory=list)   # 건너뛸 구간 [(시작, 끝)] ms. 처음 틀 때 찾음(sponsor)
-    skips_known: bool = False
+    cuts: list = field(default_factory=list)    # 음악이 아닌 구간을 아는 대로 전부. 건너뛰기를 꺼 두어도 가사 시간을 맞추는 데 씀
+    skips_known: bool = False                   # cuts를 찾아봤음
     auto: bool = False             # 연관 재생이 붙인 곡
     cover: str = ""                # 저장해 둔 앨범 커버 이름(ImageCache). 없으면 색으로 그림
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
 
     def public(self) -> dict:
         d = asdict(self)
-        for k in ("headers", "ready_at", "found_at", "thumb", "skips_known"):
+        for k in ("headers", "ready_at", "found_at", "thumb", "cuts", "skips_known"):
             d.pop(k, None)
         if self.kind == "web":
             d.pop("src", None)                   # 만료되는 음원 주소는 화면에 안 보냄
@@ -102,8 +103,8 @@ def probe_file(path: str) -> Track:
     return t
 
 
-def extract_cover(path: str, out: str) -> bool:
-    """음악 파일 속 그림(없으면 같은 폴더의 cover.jpg 같은 그림)을 600px JPG로 저장."""
+def extract_cover(path: str, out: str, width: int = 600) -> bool:
+    """음악 파일 속 그림(없으면 같은 폴더의 cover.jpg 같은 그림)을 JPG로 저장. width보다 넓으면 줄임."""
     ffmpeg = tool("ffmpeg")
     if not ffmpeg:
         return False
@@ -112,7 +113,7 @@ def extract_cover(path: str, out: str) -> bool:
     for src in [path] + [p for p in side if os.path.isfile(p)][:1]:
         try:
             subprocess.run([ffmpeg, "-loglevel", "error", "-nostdin", "-y", "-i", src, "-map", "0:v:0", "-frames:v", "1",
-                            "-vf", "scale='min(600,iw)':-2", "-f", "mjpeg", out], capture_output=True, timeout=20, **_no_window())
+                            "-vf", f"scale='min({width},iw)':-2", "-f", "mjpeg", out], capture_output=True, timeout=20, **_no_window())
         except (subprocess.SubprocessError, OSError):
             continue
         if os.path.exists(out) and os.path.getsize(out) > 0:
@@ -286,6 +287,44 @@ def get_ready(track: Track, on_wait=None) -> Track:
             on_wait(left)
         time.sleep(left + 0.3)
     return track
+
+
+def forget_address(track: Track) -> None:
+    """이 음원 주소는 못 씀: 새로 넣은 곡처럼 주소, 요청 머리, 열리는 시각을 모두 처음부터 다시 찾게."""
+    if track.kind == "web":
+        track.src, track.headers, track.ready_at, track.found_at = "", {}, 0.0, 0.0
+
+
+# 음원을 못 연 까닭. ffmpeg와 yt-dlp가 남긴 말에서 앞의 것부터 알아봄
+_WHY = (("gone", r"\b(?:404|410)\b|Not Found|4XX|unavailable|private video|removed|terminated|no longer available|(?<!format is )not available|지워진|삭제"),
+        ("refused", r"\b403\b|\b401\b|\b429\b|Forbidden|access denied|sign in to confirm|not a bot"),
+        ("net", r"resolve|unreachable|timed? ?out|refused|reset|Input/output error|prematurely|Network|getaddrinfo|urlopen|5XX|\b50\d\b|TLS|SSL|End of file|Temporary failure|Connection"))
+WHY_TEXT = {"gone": "이 영상은 지워졌거나 볼 수 없게 됐어요.", "refused": "유튜브가 이 곡의 음원을 열어 주지 않았어요.",
+            "net": "인터넷이 끊겼거나 유튜브에 닿지 않아요. 연결을 확인하고 다시 눌러 주세요.", "other": "이 곡의 음원을 열지 못했어요."}
+
+
+def why(text) -> str:
+    """gone | refused | net | other"""
+    return next((name for name, pat in _WHY if re.search(pat, str(text), re.I)), "other")
+
+
+def clean_error(text, limit: int = 200) -> str:
+    """기록에 남길 오류 글: 주소, 파일 경로, 긴 암호 같은 글자는 뺌(음원 주소에는 이 PC의 IP와 열쇠가 들어 있음)."""
+    s = re.sub(r"\w+://\S+", "<주소>", str(text))
+    s = re.sub(r"(?i)[\w.-]+\.(?:googlevideo|youtube)\.com\S*", "<주소>", s)
+    s = re.sub(r"(?:[A-Za-z]:\\|(?<![\w/<])/)[^\n:'\"]+", "<파일>", s)
+    s = re.sub(r"\[[^\]\n]* @ 0x[0-9a-f]+\]\s*", "", s)
+    s = re.sub(r"[\w%=&.+-]{40,}", "…", s)
+    lines = list(dict.fromkeys(x.strip() for x in s.splitlines() if x.strip()))
+    return " / ".join(lines)[:limit]
+
+
+class AudioError(RuntimeError):
+    """음원을 못 열었거나 도중에 끊김. 글에는 주소가 없음(clean_error)."""
+
+    def __init__(self, text: str):
+        super().__init__(clean_error(text) or "까닭 모름")
+        self.why = why(text)
 
 
 def find_fallback(track: Track) -> Optional[str]:

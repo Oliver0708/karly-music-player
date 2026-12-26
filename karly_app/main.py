@@ -15,8 +15,9 @@ import os
 import sys
 import threading
 import webbrowser
+from pathlib import Path
 
-from . import APP_NAME, APP_VERSION, cleanup, paths
+from . import APP_NAME, APP_VERSION, cleanup, paths, swap
 
 
 def _logging() -> None:
@@ -45,7 +46,19 @@ def main() -> None:
     ap.add_argument("--play-test", metavar="파일", help=argparse.SUPPRESS)       # 배포 전 검사: 창이 뜨면 이 소리를 틂
     ap.add_argument("--fade-test", metavar="파일", help=argparse.SUPPRESS)       # 배포 전 검사: 이 소리를 두 번 이어, 겹치는 자리로 감
     ap.add_argument("--size-test", action="store_true", help=argparse.SUPPRESS)   # 배포 전 검사: 창을 작게, 크게 해 보고 끔
+    ap.add_argument("--ready-check", metavar="결과파일", help=argparse.SUPPRESS)   # 업데이트: 바꾸기 전에 새 앱이 도는지 봄(selftest보다 짧음)
+    ap.add_argument("--swap", metavar="계획", help=argparse.SUPPRESS)              # 업데이트: 앱이 꺼지면 바꾸는 도우미(swap.py)
+    ap.add_argument("--swap-test", metavar="zip", help=argparse.SUPPRESS)          # 배포 전 검사: 받기만 빼고 이 zip으로 업데이트를 해 봄
+    ap.add_argument("--swap-fail", action="store_true", help=argparse.SUPPRESS)    # 배포 전 검사: 바꾼 앱이 안 켜지는 척(되돌리기 시험)
+    ap.add_argument("--fail-start", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args()
+    if a.swap:
+        sys.exit(swap.run(a.swap))
+    if a.fail_start:
+        sys.exit(1)
+    if a.ready_check:
+        from .selftest import quick
+        sys.exit(quick(a.ready_check))
     if a.selftest:
         from .selftest import run
         sys.exit(run(a.selftest))
@@ -54,7 +67,10 @@ def main() -> None:
         return
     if a.uninstall_data:
         sys.exit(cleanup.cli(a.yes))
+    if swap.hold():
+        sys.exit(0)
     _logging()
+    swap.report("begin")
 
     from .core import Core
     from .server import UIServer
@@ -90,7 +106,9 @@ def main() -> None:
         try:
             asyncio.set_event_loop(loop)
             core = Core(loop)
+            swap.report("keychain")
             core.vault.get()             # Mac이 키체인 사용을 물으면 답할 때까지 여기서 기다림(창은 그다음에 뜸)
+            swap.report("ready")
             server = UIServer(core, pick=pick, on_wipe=on_wipe)
             loop.run_until_complete(server.start())
             loop.run_until_complete(core.start())
@@ -151,7 +169,13 @@ def main() -> None:
     w = webview.create_window(APP_NAME, server.url, width=1200, height=780, min_size=(480, 420),
                               background_color="#0E0E12")
     window_box["w"] = w
-    w.events.loaded += lambda: logging.getLogger("karly").info("앱 창에 화면이 떴어요")
+    w.events.loaded += lambda: (logging.getLogger("karly").info("앱 창에 화면이 떴어요"), swap.report("window")) and None
+    if a.swap_test:
+        async def swap_test() -> None:
+            core.updater.start_args = ["--fail-start"] if a.swap_fail else []
+            core.updater.job = asyncio.create_task(core.updater._guarded(core.updater.install_zip(Path(a.swap_test), APP_VERSION)))
+        first_swap = threading.Event()
+        w.events.loaded += lambda: None if first_swap.is_set() else (first_swap.set(), asyncio.run_coroutine_threadsafe(swap_test(), loop)) and None
     if a.wipe_test:
         w.events.loaded += lambda: asyncio.run_coroutine_threadsafe(server.wipe(), loop) and None
 

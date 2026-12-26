@@ -7,11 +7,15 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from collections import deque
 from typing import AsyncIterator, Optional, Union
 
-from .media import Track, ffmpeg_input_args, tool
+from .media import AudioError, Track, ffmpeg_input_args, tool
 from .ogg import OggPacketReader, opus_audio_packets
 from .timeline import Timeline
+
+
+CUT_MS = 5000               # 끝까지 이만큼 넘게 남았는데 오류를 남기고 끝났으면 도중에 끊긴 것
 
 
 def _line(start: Union[float, Timeline]) -> Timeline:
@@ -46,18 +50,30 @@ async def opus_frames(track: Track, start: Union[float, Timeline], bitrate_k: in
     proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE,
                                                 stderr=asyncio.subprocess.PIPE, stdin=asyncio.subprocess.DEVNULL, **kw)
     reader = OggPacketReader()
+    said: deque[bytes] = deque(maxlen=20)           # ffmpeg가 남긴 말의 끝부분. 안 읽어 두면 많이 쌓였을 때 ffmpeg가 멈춤
+
+    async def listen() -> None:
+        while part := await proc.stderr.read(2000):
+            said.append(part)
+    ear = asyncio.ensure_future(listen())
+    sent = 0
     try:
         while True:
             chunk = await proc.stdout.read(8192)
             if not chunk:
                 break
             for p in opus_audio_packets(reader.feed(chunk)):
+                sent += 1
                 yield p
         rc = await proc.wait()
-        if rc != 0:
-            err = (await proc.stderr.read()).decode("utf-8", "replace").strip()
-            raise RuntimeError(f"ffmpeg 오류: {err[-300:]}")
+        await asyncio.wait({ear}, timeout=1)
+        err = b"".join(said).decode("utf-8", "replace").strip()
+        # 받다가 끊기면 ffmpeg는 오류 없이 끝난 척함: 남은 길이를 보고 가려냄
+        short = track.kind == "web" and err and track.duration_ms and _line(start).length(track.duration_ms) - sent * 20 > CUT_MS
+        if rc != 0 or short:
+            raise AudioError(err)
     finally:
+        ear.cancel()
         if proc.returncode is None:
             proc.kill()
             try:

@@ -12,13 +12,14 @@ import shutil
 import sys
 import time
 
-from . import paths
+from . import paths, swap
 from .vault import Vault
 
 
 def targets() -> list[str]:
     items = ["키체인/자격 증명 관리자의 'Karly Music Player' 기기 토큰 (있으면 칼리 쪽 로그인도 끊음)"]
     items += [str(d) for d in paths.all_dirs() if d.exists()]
+    items += [str(d) for d in swap.leftovers() if d != swap.home()]      # 새 버전으로 바꾸다 남은 앱
     return items
 
 
@@ -76,7 +77,7 @@ def wipe(remote_logout: bool = True) -> list[str]:
     Vault().delete()
     removed.append("기기 토큰")
     _close_logs()
-    for d in paths.all_dirs():
+    for d in [*(p for p in swap.leftovers() if p != swap.home()), *paths.all_dirs()]:
         if d.exists():
             try:
                 _remove(d)

@@ -24,7 +24,7 @@ from aiohttp import web
 
 from . import APP_VERSION, PROTO, login_page
 from .encoder import opus_frames
-from .media import Track
+from .media import WHY_TEXT, AudioError, Track, clean_error, forget_address
 from .net import http_base, ssl_for
 from .timeline import Timeline
 
@@ -33,6 +33,7 @@ VER = {"proto": PROTO, "app_version": APP_VERSION}
 HEADER = struct.Struct(">II")
 FRAME_MS = 20
 PREBUFFER_FRAMES = 50          # 처음 1초 분량은 한꺼번에 보내 칼리 버퍼를 채움
+NOW_MAX_S = 1.5                     # 칼리의 답이 늦으면 이만큼까지만 흐른 것으로 봄
 AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
 Emit = Callable[[str, dict], None]
 
@@ -332,16 +333,42 @@ class ShareRun:
         self.end_reason = ""         # finished | skipped | stopped | ... (칼리가 알려 준 끝난 이유)
         self.played_ms = int(start_ms)
         self.sent_ms = int(start_ms)
+        self.now_moving = False      # 통화방 소리가 정말 나가는 중인지(칼리는 시작할 때와 끊긴 뒤에 조금 모았다가 틂)
+        self._now = (int(start_ms), time.monotonic())        # 마지막으로 안 자리와 그때
+        self._skips: list = []       # 지금 보내는 소리에 정말 걸린 건너뛸 구간
+        self._pings = self._pongs = self._old_pongs = 0
         self.bitrate_k = 96
         self.lufs: Optional[float] = None
         self.queue_pos = 0
         self._paused = False
         self._stop = False
+        self.unopened = ""           # 새 주소로도 못 연 곡: 사람에게 할 말
         self.replaced = False        # 앱이 다른 곡으로 바꾸거나 끝내려고 멈춘 곡
         self._seek_to: Optional[int] = None
         self._ok = asyncio.Event()
         self._done = asyncio.Event()
         self.task: Optional[asyncio.Task] = None
+
+    @property
+    def now_ms(self) -> int:
+        """지금 통화방에 나가는 자리. 칼리는 1초에 한 번만 알려 주므로(played_ms) 그 뒤 흐른 시간을 더함: 가사가 밀리지 않게.
+        짐작이라 보여 주는 데만 씀. 보낸 데보다 앞서가지 않음."""
+        if self.phase not in ("live", "paused"):
+            return self.played_ms
+        pos, at = self._now
+        if self.phase == "paused" or not self.now_moving:
+            return pos
+        gone = min(time.monotonic() - at, NOW_MAX_S) * 1000
+        return max(pos, min(self.sent_ms, Timeline(pos, self.speed, self._skips).at(gone)))
+
+    def _mark(self, pos_ms: int, moving: bool) -> None:
+        self._now, self.now_moving = (int(pos_ms), time.monotonic()), moving
+
+    def _hold(self, on: bool) -> None:
+        """일시정지와 다시 틀기."""
+        pos = self.now_ms
+        self._paused, self.phase = on, "paused" if on else "live"
+        self._mark(pos, not on)
 
     def _push(self, **extra) -> None:
         self.emit("share", {"phase": self.phase, "guild_id": self.guild_id, "track_id": self.track.id,
@@ -362,15 +389,13 @@ class ShareRun:
     # ---- 앱에서 누른 버튼
     async def pause(self) -> None:
         if self.phase == "live":
-            self._paused = True
-            self.phase = "paused"
+            self._hold(True)
             await self._send({"type": "pause"})
             self._push()
 
     async def resume(self) -> None:
         if self.phase == "paused":
-            self._paused = False
-            self.phase = "live"
+            self._hold(False)
             await self._send({"type": "resume"})
             self._push()
 
@@ -426,9 +451,9 @@ class ShareRun:
                     pinger.cancel()
                     reader.cancel()
         except Exception as e:
-            log.warning("share error: %s: %s", type(e).__name__, e)
+            log.warning("share error: %s: %s", type(e).__name__, clean_error(e))
             if self.phase not in ("finished", "karly", "denied"):
-                self.phase, self.reason = "error", f"칼리와 연결이 끊겼어요 ({type(e).__name__})"
+                self.phase, self.reason = "error", (WHY_TEXT[e.why] if self.track.kind == "web" else "이 파일을 열지 못했어요.") if isinstance(e, AudioError) else f"칼리와 연결이 끊겼어요 ({type(e).__name__})"
                 self._push()
         finally:
             if self.ws is not None and not self.ws.closed:
@@ -440,6 +465,7 @@ class ShareRun:
 
     async def _pinger(self) -> None:
         while self.ws is not None and not self.ws.closed:
+            self._pings += 1
             await self._send({"type": "ping"})
             await asyncio.sleep(1.0)
 
@@ -450,8 +476,11 @@ class ShareRun:
             d = json.loads(m.data)
             kind = d.get("type")
             if kind == "pong":
+                self._pongs += 1
                 if self.phase in ("live", "paused"):
                     self.played_ms = int(d.get("played_ms") or self.played_ms)
+                    if self._pongs > self._old_pongs:            # 자리를 옮기기 전에 물어본 것의 답은 옛 자리
+                        self._mark(self.played_ms, self.played_ms > self._now[0])
                     self._push()
             elif kind == "share_ok":
                 self.bitrate_k = int(d.get("bitrate_k") or 96)
@@ -469,10 +498,8 @@ class ShareRun:
                 return
             elif kind == "control":               # 통화방에서 누군가 누른 칼리 버튼
                 act = d.get("action")
-                if act == "pause":
-                    self._paused, self.phase = True, "paused"
-                elif act == "resume":
-                    self._paused, self.phase = False, "live"
+                if act in ("pause", "resume"):
+                    self._hold(act == "pause")
                 else:
                     self._stop = True
                 self._push(control=act)
@@ -490,48 +517,87 @@ class ShareRun:
                 self._push()
                 return
 
-    async def _stream(self) -> None:
-        pos_ms = self.start_ms
+    async def _find(self) -> None:
+        """음원 주소 찾기(ping은 계속 나감). 안 되면 AudioError."""
         if self.prepare:
-            self.track = await self.prepare(self.track)      # 유튜브 음원 주소 새로 찾기 (ping은 계속 나감)
+            try:
+                self.track = await self.prepare(self.track)
+            except Exception as e:
+                raise AudioError(str(e) or type(e).__name__)
+
+    async def _stream(self) -> None:
+        """곡을 끝까지 보냄. 링크 곡을 못 열거나 도중에 끊기면 새 주소를 찾아, 보낸 데부터 한 번 더 이어 보냄."""
+        self._seq, self._t0, pos, again = 0, time.monotonic(), self.start_ms, None
         fade_in_s = self.half_s if self.fade_in else 0.0
         while not self._stop:
-            seq = 0
-            t0 = time.monotonic()
-            self._seek_to = None
+            try:
+                await self._find()
+                if self._stop:
+                    return
+                await self._send_from(pos, fade_in_s)
+                return
+            except AudioError as e:
+                pos = self.sent_ms
+                log.warning("송출할 음원을 열지 못함: %s (%s), 위치 %d초", e, e.why, pos // 1000)
+                if self.track.kind != "web" or self._stop:
+                    raise
+                forget_address(self.track)
+                if again is None or pos > again + 30_000:
+                    again, fade_in_s = pos, fade_in_s if pos == self.start_ms else 0.0
+                    continue
+                if e.why == "net":                       # 이 PC의 인터넷이 문제: 연결을 끊으면 칼리가 같은 곡을 이어받음
+                    raise
+                self.unopened = WHY_TEXT[e.why]
+                await self.stop()
+                return
+
+    async def _move(self) -> int:
+        pos_ms, self._seek_to = self._seek_to, None
+        self.played_ms = self.sent_ms = pos_ms
+        self._mark(pos_ms, False)
+        self._old_pongs = self._pings
+        self._seq, self._t0 = 0, time.monotonic()
+        await self._send({"type": "seek", "pos_ms": pos_ms})
+        return pos_ms
+
+    async def _send_from(self, pos_ms: int, fade_in_s: float) -> None:
+        """pos_ms부터 끝까지. 조각 번호와 보내는 때는 앞에 보낸 것에 이어짐(다시 이어 보낼 때 칼리 버퍼를 비우지 않게)."""
+        while not self._stop:
+            if self._seek_to is not None:                # 음원을 찾는 동안 자리를 옮김
+                pos_ms = await self._move()
+            first = self._seq
             restarted = False
             fades = (fade_in_s, self.half_s) if self.half_s else ()
             fade_in_s = 0.0                              # 자리를 옮긴 뒤에는 바로 제 크기로
             line = Timeline(pos_ms, self.speed, self.track.skips)
+            self._skips = line.skips
             async for opus in opus_frames(self.track, line, self.bitrate_k, self.lufs, *fades):
                 if self._stop:
                     break
                 if self._seek_to is not None:            # 위치 이동: 칼리 버퍼를 비우고 그 자리부터 다시 인코딩
-                    pos_ms = self._seek_to
-                    self.played_ms = pos_ms
-                    await self._send({"type": "seek", "pos_ms": pos_ms})
+                    pos_ms = await self._move()
                     restarted = True
                     break
                 if self._paused:
                     p0 = time.monotonic()
                     while self._paused and not self._stop and self._seek_to is None:
                         await asyncio.sleep(0.05)
-                    t0 += time.monotonic() - p0
+                    self._t0 += time.monotonic() - p0
                     if self._stop:
                         break
                     if self._seek_to is not None:
                         continue
                 # 늦은 만큼 전부 몰아 보내면 칼리 버퍼(2초)가 넘쳐 곡이 건너뜀. 늦었으면 1초 분량만 채우고 다시 제 속도로
-                due = t0 + (seq - PREBUFFER_FRAMES) * FRAME_MS / 1000
+                due = self._t0 + (self._seq - PREBUFFER_FRAMES) * FRAME_MS / 1000
                 late = time.monotonic() - due
                 if late > PREBUFFER_FRAMES * FRAME_MS / 1000:
-                    t0 += late - PREBUFFER_FRAMES * FRAME_MS / 1000
+                    self._t0 += late - PREBUFFER_FRAMES * FRAME_MS / 1000
                 elif late < 0:
                     await asyncio.sleep(-late)
-                frame_pos = line.at(seq * FRAME_MS)
-                await self.ws.send_bytes(HEADER.pack(seq, frame_pos) + opus)
-                self.sent_ms = line.at((seq + 1) * FRAME_MS)
-                seq += 1
+                n = self._seq - first
+                await self.ws.send_bytes(HEADER.pack(self._seq, line.at(n * FRAME_MS)) + opus)
+                self.sent_ms = line.at((n + 1) * FRAME_MS)
+                self._seq += 1
             if restarted:
                 continue
             if not self._stop:

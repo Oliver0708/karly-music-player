@@ -11,9 +11,10 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from typing import Callable, Optional
 
-from .media import Track, ffmpeg_input_args, tool
+from .media import AudioError, Track, ffmpeg_input_args, tool
 from .timeline import Timeline
 
 log = logging.getLogger("karly.player")
@@ -21,6 +22,7 @@ CHANNELS = 2
 BLOCK = 2048
 HOLD_MS = 3000                  # 겹치기 이만큼 전에 다음 곡을 미리 풀어 놓음
 LATE_MS = 500
+CUT_MS = 5000                   # 링크 곡이 끝까지 이만큼 넘게 남았는데 오류를 남기고 끝났으면 도중에 끊긴 것
 SPEAKER = threading.Lock()      # 스피커를 열고 닫는 건 한 번에 하나씩
 
 
@@ -84,11 +86,13 @@ class LocalPlayer:
     def __init__(self, on_end: Callable[[Track], None], volume: float = 0.7,
                  on_error: Callable[[str], None] = lambda text: None,
                  on_cross: Callable[[Track, Track, int], None] = lambda old, new, gen: None,
-                 on_change: Callable[[], None] = lambda: None):
+                 on_change: Callable[[], None] = lambda: None,
+                 on_broken: Optional[Callable[[Track, int, AudioError, int, bool], None]] = None):
         self.on_end = on_end
         self.on_error = on_error
         self.on_cross = on_cross        # 다음 곡과 겹치기 시작함(이때부터 다음 곡이 지금 곡)
         self.on_change = on_change
+        self.on_broken = on_broken      # 링크 곡의 음원을 못 열거나 끊김: (곡, 위치, 까닭, gen, 미리 풀던 다음 곡인지)
         self.volume = volume
         self.speed = 1.0
         self.track: Optional[Track] = None
@@ -253,6 +257,8 @@ class LocalPlayer:
             # 준비가 안 됐거나, 스피커를 하나 더 못 열었거나, 이미 겹칠 자리를 한참 지났으면 겹치지 않고 보통대로 넘어감
             if held is None or not held.ready or (held.null and not v.null) or left < -LATE_MS:
                 self._drop_held()
+                if held is not None and not held.ready:
+                    self._broken(held, "겹칠 때까지 열리지 않음", True)
                 return
             v.fade_out, v.out_from = max(1, v.rate * fade_ms // 1000), v.frames
             held.fade_in = max(1, held.rate * fade_ms // 1000)
@@ -260,6 +266,15 @@ class LocalPlayer:
             self._take(held)
             held.go.set()
         self.on_cross(v.track, held.track, v.gen)
+
+    def _broken(self, v: Voice, said: str, held: bool = False) -> bool:
+        """링크 곡의 음원을 못 씀: 까닭을 기록하고 core에 알림(새 주소로 다시 해 보게)."""
+        e = AudioError(said)
+        log.warning("음원을 열지 못함%s: %s (%s), 위치 %d초", " (미리 준비하던 다음 곡)" if held else "", e, e.why, v.pos_ms // 1000)
+        if v.track.kind != "web" or self.on_broken is None:
+            return False
+        self.on_broken(v.track, v.pos_ms, e, v.gen, held)
+        return True
 
     # ---- 본체 (스레드)
     def _run(self, v: Voice) -> None:
@@ -278,23 +293,37 @@ class LocalPlayer:
                "-ac", str(CHANNELS), "-ar", str(v.rate), "-f", "f32le", "pipe:1"]
         kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
         try:
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, **kw)
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, **kw)
         except OSError as e:
             return fail(f"재생 실패: {e}")
         self._procs.add(proc)
         v.proc = proc
+        said: deque[bytes] = deque(maxlen=20)        # ffmpeg가 남긴 말의 끝부분: 못 열었을 때 까닭을 알려고
+
+        def listen() -> None:
+            for part in iter(lambda: proc.stderr.read1(2000), b""):
+                said.append(part)
+        ear = threading.Thread(target=listen, daemon=True)
+        ear.start()
+
+        def last_words() -> str:
+            ear.join(1.0)
+            return b"".join(said).decode("utf-8", "replace").strip()
         if not live():
             proc.kill()
             self._procs.discard(proc)
             return
         bytes_per_frame = 4 * CHANNELS
         got_any = failed = False
+        broken = ""                                  # 링크 곡을 못 열었거나 도중에 끊김: ffmpeg가 남긴 말
         raw, due = b"", 0.0
         out = self._open_output(v)
         try:
             if not v.go.is_set():                    # 겹칠 다음 곡: 첫 조각까지 받아 두고 신호를 기다림
                 raw = proc.stdout.read(BLOCK * bytes_per_frame)
                 v.ready = bool(raw)
+                if not raw and live():
+                    self._broken(v, last_words(), True)
                 while live() and not v.go.wait(0.02):
                     pass
             if out is not None and live():
@@ -310,8 +339,12 @@ class LocalPlayer:
                 self._maybe_cross(v)
                 raw = raw or proc.stdout.read(BLOCK * bytes_per_frame)
                 if not raw:
-                    if not got_any and live() and v is self._voice:       # 한 조각도 못 받음: 곡이 끝난 게 아니라 못 연 것
-                        self.error = "음원을 열지 못했어요. 잠시 뒤 다시 눌러 주세요."
+                    if live() and v is self._voice:
+                        cut = got_any and v.track.kind == "web" and v.track.duration_ms and v.left_ms > CUT_MS
+                        if not got_any or cut:                    # 한 조각도 못 받았거나 도중에 끊김: 곡이 끝난 게 아님
+                            words = last_words()
+                            if not got_any or words:
+                                broken = words or "ffmpeg가 말없이 끝남"
                     break
                 got_any = True
                 n = len(raw) // bytes_per_frame
@@ -355,7 +388,10 @@ class LocalPlayer:
                 if faded:
                     self._tail = None
             if mine:
-                if self.error:
+                if broken and self._broken(v, broken):
+                    pass
+                elif broken or self.error:
+                    self.error = self.error or "이 파일을 열지 못했어요. 파일이 없어졌거나 깨졌을 수 있어요."
                     log.warning("local playback failed: %s", self.error)
                     self.on_error(self.error)
                 else:

@@ -14,6 +14,8 @@ import webbrowser
 from collections import deque
 from typing import Awaitable, Callable, Optional
 
+import aiohttp
+
 from . import APP_NAME, APP_VERSION, media, news, paths, related, search, sponsor, updater
 from .cache import ImageCache, emoji_url
 from .gate import SHARE_REASONS, GateLink, ShareRun, device_name
@@ -41,10 +43,14 @@ READY_AHEAD_MS = 20_000      # 겹치기 이만큼 전부터 다음 곡의 음�
 RELATED_DELAY_S = 4.0        # 마지막 곡이 시작되고 이만큼 뒤에 연관 곡을 찾음(곡을 잇달아 넣는 중일 수 있어서)
 RELATED_BEHIND = 30          # 다 들은 연관 곡은 이만큼만 대기열에 남겨 둠
 SKIPS_WAIT_S = 1.5           # 음원이 준비된 뒤 광고 구간 답을 더 기다리는 시간
+CUTS_WAIT_S = 4.0            # 가사를 찾기 전에 음악 아닌 구간의 답을 기다리는 시간. 더 늦으면 가사부터 보이고 답이 오면 다시 맞춤
 SPONSOR_REST_S = 300         # 광고 구간 서비스가 안 되면 이만큼 묻지 않음(곡마다 늦어지지 않게)
 LIB_WAIT_S, GENRE_WAIT_S = 10, 45     # 칼리에게 목록을 부탁하고 기다리는 시간. 장르는 칼리가 곡을 모으느라 오래 걸릴 수 있음
 LIB_SONGS = 60               # 한 번에 대기열에 넣는 곡 수
-OPEN_FAILS = 3               # 목록에서 온 곡을 잇달아 이만큼 못 열면 멈춤
+OPEN_FAILS = 3               # 잇달아 이만큼 못 열면 멈춤
+AGAIN_MS = 30_000            # 끊긴 곡을 새 주소로 다시 연 뒤 이만큼은 더 나와야 또 다시 열어 봄(끝없이 되풀이하지 않게)
+COVER_JOBS, COVER_ASK, COVER_WAIT = 3, 60, 200     # 목록 커버: 한 번에 받는 수, 화면이 한 번에 묻는 수, 기다리는 줄
+COVER_REST_S = 600           # 커버가 없던 곡은 이만큼 다시 찾지 않음
 LOOK_KEYS = ("bg_mode", "bg_color", "bg_blur", "side_open", "aside_open", "ticker")    # 화면 모양만 바꾸는 설정
 EMOJI_RE = re.compile(r"<a?:(\w{2,32}):(\d{5,25})>")
 
@@ -58,11 +64,15 @@ class Core:
         self.browser = browser
         self.subscribers: set[Callable[[dict], Awaitable[None]]] = set()
         self.images = ImageCache()
+        self._covering: list[Track] = []                     # 큰 커버를 받는 중인 곡
+        self._cover_wait: dict[str, tuple[str, str]] = {}    # 목록 커버를 기다리는 곡: 화면이 부르는 이름 → (그림 주소, 파일)
+        self._cover_miss: dict[str, float] = {}              # 커버가 없던 곡 → 다시 찾아볼 시각
+        self._cover_jobs: set[asyncio.Task] = set()
         self.previewer = Previewer()
         self.presence = presence or Presence()
         self.presence.configure(self.settings.get("discord_client_id"), self.settings.get("presence"))
         self.player = LocalPlayer(self._on_local_end, self.settings.get("volume"), self._on_local_error,
-                                  self._on_local_cross, lambda: self.loop.call_soon_threadsafe(self._player_changed))
+                                  self._on_local_cross, lambda: self.loop.call_soon_threadsafe(self._player_changed), self._on_broken)
         self.gate = GateLink(lambda: self.settings.get("gate_url"), lambda: self.settings.get("pin"),
                              self.vault.get, self._on_gate_event)
         self.order = PlayOrder(self.settings)      # 대기열, 반복, 섞기
@@ -75,9 +85,12 @@ class Core:
         self._rel_tried: Optional[Track] = None    # 이 곡에서는 연관 곡을 이미 찾아봄
         self._sponsor_rest = 0.0
         self._open_fails = 0
+        self._again_ms: Optional[int] = None       # 지금 곡을 새 주소로 다시 열어 본 자리
         self.lyric_store = LyricStore()
         self.lyrics: dict = {"track_id": None, "state": "off", "lines": [], "offset_ms": 0}
         self._lyric_track: Optional[Track] = None
+        self._lyric_cut = 0                        # 지금 가사를 영상 시간으로 옮길 때 끼운 길이
+        self._cut_jobs: dict[str, asyncio.Future] = {}       # 음악 아닌 구간을 묻는 중인 곡
         self._mp3_stop: Optional[threading.Event] = None     # MP3로 저장하는 중이면 그만두라는 신호
         self.pc_lists = PCLists()
         self.remote = RemoteCopy()                 # 칼리와 같이 쓰는 목록(마지막으로 받은 것)
@@ -89,6 +102,9 @@ class Core:
         self.guilds: list[dict] = []
         self.features: list[str] = []
         self.update: dict = {"available": False, "required": False, "latest": None, "download": None}
+        self.updater = updater.Updater(self.update, self.settings.get, lambda: self.emit("update", self.update),
+                                       lambda text: self.emit("toast", {"text": text}), self._sharing,
+                                       lambda: self.emit("confirm_update", {}), lambda: self._mp3_stop is not None, self._close_for_update)
         self.together: Optional[dict] = None      # {"guild_id", "run": ShareRun, "phase", ...} 다 같이 듣는 중
         self.share_state: dict = {}
         self.share_checks: dict[str, dict] = {}
@@ -104,7 +120,7 @@ class Core:
     async def start(self) -> None:
         self.gate.start()
         self._tick = asyncio.create_task(self._ticker())
-        asyncio.create_task(self._check_update_url())
+        self.updater.start()
 
     async def shutdown(self) -> None:
         """앱을 닫을 때: 다 같이 듣는 중이면 칼리에게 넘기고(handoff) 끔."""
@@ -115,10 +131,11 @@ class Core:
         if not await asyncio.to_thread(self.player.quit):
             logging.getLogger("karly").warning("스피커가 제때 닫히지 않았어요")
         self.presence.shutdown()
-        for task in (self._tick, self._rel_task, self._rel_more):
+        for task in (self._tick, self._rel_task, self._rel_more, *self._cover_jobs):
             if task:
                 task.cancel()
         await self.gate.stop()
+        await self.updater.stop()
 
     # ---------------------------------------------------------------- 화면으로 알리기
     def emit(self, kind: str, data: Optional[dict] = None) -> None:
@@ -159,7 +176,7 @@ class Core:
         t = {k: v for k, v in self.together.items() if k != "run"}
         run = self.together.get("run")
         if run:
-            t.update(phase=run.phase, played_ms=run.played_ms, bitrate_k=run.bitrate_k, queue_pos=run.queue_pos,
+            t.update(phase=run.phase, played_ms=run.now_ms, moving=run.now_moving, bitrate_k=run.bitrate_k, queue_pos=run.queue_pos,
                      reason=run.reason, track_id=run.track.id)
         return t
 
@@ -298,22 +315,89 @@ class Core:
 
     async def _load_covers(self, tracks: list[Track]) -> None:
         """앨범 커버는 재생을 막지 않게 뒤에서 받음. 못 받으면 지금처럼 색으로 그림."""
+        self._covering += tracks
         for t in tracks:
-            if t.kind == "web":
-                name = None
-                for url in media.cover_urls(t.thumb):       # 유튜브는 위아래 검은 띠가 없는 그림부터
-                    name = await self.images.fetch(url)
-                    if name:
-                        t.thumb = url                       # 칼리 음악 패널에도 같은 그림이 감
-                        break
-            else:
-                name = await asyncio.to_thread(self.images.save_file_cover, t.src, media.extract_cover)
-            if name and self.images.path_of(name):
-                t.cover = name
-                self._queue_changed()
+            try:
+                await self._load_cover(t)
+            except Exception as e:
+                log.info("cover failed: %s", type(e).__name__)
+            finally:
+                self._covering = [x for x in self._covering if x is not t]
+
+    async def _load_cover(self, t: Track) -> None:
+        if t.kind == "web":
+            name = None
+            for url in media.cover_urls(t.thumb):           # 유튜브는 위아래 검은 띠가 없는 그림부터
+                name = await self.images.fetch(url)
+                if name:
+                    t.thumb = url                           # 칼리 음악 패널에도 같은 그림이 감
+                    break
+        else:
+            name = await asyncio.to_thread(self.images.save_file_cover, t.src, media.extract_cover)
+        if name and self.images.path_of(name):
+            t.cover = name
+            self._queue_changed()
+
+    def covers(self, songs: list) -> dict:
+        """목록에서 지금 보이는 줄의 작은 커버. 받아 둔 것은 바로 알려 주고, 없는 것은 뒤에서 몇 개씩 받아 'covers'로 알림."""
+        names: dict[str, Optional[str]] = {}
+        for s in list(songs or [])[:COVER_ASK]:
+            song = clean_song(s)
+            key = str(s.get("key") or "") if song else ""
+            if not key:
+                continue
+            page = song.get("url", "")
+            thumb = s.get("thumb") or next((t.thumb for t in self.queue if page and t.page_url == page), "")
+            url = self.images.small_url(page, thumb)
+            ready = self.images.small_ready(url)
+            if ready or not (url or song.get("path")) or self._cover_miss.get(key, 0) > time.monotonic():
+                names[key] = ready
+                continue
+            self._cover_wait.pop(key, None)
+            self._cover_wait[key] = (url, song.get("path", ""))
+        while len(self._cover_wait) > COVER_WAIT:
+            old = next(iter(self._cover_wait))              # 이미 지나간 줄. 다시 보이면 또 물어보게 알림
+            self._cover_wait.pop(old)
+            self.emit("covers", {old: None})
+        for _ in range(min(COVER_JOBS - len(self._cover_jobs), len(self._cover_wait))):
+            job = asyncio.ensure_future(self._get_covers())
+            self._cover_jobs.add(job)
+            job.add_done_callback(self._cover_jobs.discard)
+        return {"ok": True, "names": names}
+
+    async def _get_covers(self) -> None:
+        async with aiohttp.ClientSession() as http:
+            while self._cover_wait:
+                key, (url, path) = self._cover_wait.popitem()       # 나중에 물은 것이 지금 보이는 것
+                name = await self.images.small(url, path, http)
+                if name is None:
+                    self._cover_miss[key] = time.monotonic() + COVER_REST_S
+                self.emit("covers", {key: name})
+
+    async def cache_info(self) -> dict:
+        return {"ok": True, "bytes": await asyncio.to_thread(self.images.used)}
+
+    async def clear_cache(self) -> dict:
+        """설정의 '캐시 초기화'. 듣는 중에 눌러도 소리와 지금 보이는 커버는 그대로."""
+        if self._mp3_stop:
+            return {"ok": False, "message": "MP3로 저장하는 중이에요. 끝난 뒤에 눌러 주세요."}
+        cur = self.current
+        self._cover_wait.clear()
+        self._cover_miss.clear()
+        await asyncio.to_thread(self.images.clear, cur.cover if cur else "")
+        for t in self.queue:
+            if t.cover and not self.images.path_of(t.cover):
+                t.cover = ""                                # 목록에는 작은 커버가 다시 오고, 큰 커버는 곡이 나올 때 다시 받음
+        self.emit("covers_reset", {})
+        self._queue_changed()
+        asyncio.ensure_future(self._cache_people([self.me, *({"avatar": g.get("icon")} for g in self.guilds), *self.chat["listeners"], *self.chat["messages"]]))
+        if self.chat["emojis"]:
+            asyncio.ensure_future(self._cache_emojis(self.chat["emojis"]))
+        return await self.cache_info()
 
     async def play_index(self, i: int, start_ms: int = 0) -> None:
         """사람이 고른 곡 틀기."""
+        self._open_fails = 0
         if 0 <= i < len(self.queue):
             await self._go(self.order.pick(i), start_ms)
 
@@ -326,7 +410,9 @@ class Core:
             return
         await self._play_local(self.current, start_ms)
 
-    async def _play_local(self, t: Track, start_ms: int = 0) -> None:
+    async def _play_local(self, t: Track, start_ms: int = 0, again: bool = False) -> None:
+        """again: 못 열었거나 끊긴 곡을 새 주소로 다시 여는 것."""
+        self._again_ms = start_ms if again else None
         self.order.heard(t)
         self._started = time.monotonic()
         self._not_ready = None
@@ -340,9 +426,9 @@ class Core:
             try:
                 await self._make_ready(t, self._say_wait)
             except Exception as e:
-                logging.getLogger("karly").warning("resolve failed: %s %s", type(e).__name__, e)
-                if gen == self._prep_gen and not (unopened and self._skip_unopened(t)):
-                    self.emit("toast", {"text": f"음원을 다시 찾지 못했어요 ({type(e).__name__})"})
+                logging.getLogger("karly").warning("음원 주소를 찾지 못함: %s %s", type(e).__name__, media.clean_error(e))
+                if gen == self._prep_gen and self.current is t:
+                    self._could_not_open(t, media.why(e), start_ms, unopened)
                 return
             finally:
                 if gen == self._prep_gen:
@@ -351,19 +437,46 @@ class Core:
                     self.emit("player", self._player_state())
             if gen != self._prep_gen or self.together or self.current is not t:
                 return
-        self._open_fails = 0
         self.player.play(t, start_ms)
         self.emit("player", self._player_state())
         self._song_started(t)
 
-    def _skip_unopened(self, t: Track) -> bool:
-        """목록에서 온 곡을 못 열었을 때: 듣기가 멈추지 않게 다음 곡으로. 잇달아 안 되면(인터넷이 끊김) 멈춤."""
+    def _on_broken(self, t: Track, pos_ms: int, e: media.AudioError, gen: int, held: bool) -> None:      # 재생 스레드에서 불림
+        def go():
+            if held:                                        # 미리 풀던 다음 곡: 차례가 되면 새 주소로
+                media.forget_address(t)
+                self._plan_fade()
+            elif gen == self.player.gen and self.current is t and not self.together:
+                asyncio.ensure_future(self._open_again(t, pos_ms, e.why))
+        self.loop.call_soon_threadsafe(go)
+
+    async def _open_again(self, t: Track, pos_ms: int, why: str) -> None:
+        """못 열었거나 도중에 끊긴 링크 곡: 새 주소를 찾아 그 자리부터 한 번 더. 그래도 안 되면 까닭을 말하고 다음 곡으로."""
+        media.forget_address(t)
+        if self._again_ms is None or pos_ms > self._again_ms + AGAIN_MS:
+            await self._play_local(t, pos_ms, again=True)
+        else:
+            self._could_not_open(t, why, pos_ms)
+
+    def _could_not_open(self, t: Track, why: str, pos_ms: int = 0, skip: bool = True) -> None:
+        """끝내 못 연 곡. 인터넷이 끊긴 것이면 다음 곡도 안 열리므로 넘어가지 않고 그 자리에 멈춤."""
+        text = media.WHY_TEXT[why]
+        if skip and why != "net" and self._skip_unopened(t, text):
+            return
+        self.player.stop()
+        self.player.park(t, pos_ms)
+        self.player.error = text
+        self.emit("toast", {"text": text})
+        self._player_changed()
+
+    def _skip_unopened(self, t: Track, text: str) -> bool:
+        """못 연 곡: 듣기가 멈추지 않게 다음 곡으로. 잇달아 안 되면 멈춤."""
         self._open_fails += 1
         i = self.order.after(auto=False)
         if self._open_fails >= OPEN_FAILS or i is None or self.queue[i] is t:
             self._open_fails = 0
             return False
-        self.emit("toast", {"text": f"'{t.title[:40]}' 곡을 열 수 없어서 다음 곡으로 넘어가요."})
+        self.emit("toast", {"text": f"'{t.title[:40]}': {text} 다음 곡으로 넘어가요."})
         asyncio.ensure_future(self._go(i))
         return True
 
@@ -376,19 +489,32 @@ class Core:
         except BaseException:
             skips.cancel()
             raise
-        await asyncio.wait({skips}, timeout=SKIPS_WAIT_S)
+        if self.settings.get("skip_sponsors"):              # 꺼 두었으면 가사에만 쓰므로 소리를 기다리게 하지 않음
+            await asyncio.wait({skips}, timeout=SKIPS_WAIT_S)
         if t.public() != before and any(x is t for x in self.queue):
             self._queue_changed()                           # 목록에서 고른 곡은 이제야 길이와 가수를 앎: 화면의 재생바도 알아야 움직임
 
     async def _know_skips(self, t: Track) -> None:
-        if not self.settings.get("skip_sponsors"):
-            t.skips, t.skips_known = [], False
-            return
+        """건너뛸 구간을 정함. 구간은 가사 시간을 맞추는 데도 필요해서, 건너뛰기를 꺼 두어도 가사가 켜져 있으면 물어봄."""
+        if self.settings.get("skip_sponsors") or self.settings.get("lyrics"):
+            await self._know_cuts(t)
+        t.skips = list(t.cuts) if self.settings.get("skip_sponsors") else []
+
+    async def _know_cuts(self, t: Track) -> None:
         vid = media.video_id(t.page_url) if t.kind == "web" else ""
-        if not vid or t.skips_known or time.monotonic() < self._sponsor_rest:
+        if not vid or t.skips_known:
             return
+        job = self._cut_jobs.get(t.id)                      # 틀 준비와 가사가 같이 물어도 한 번만
+        if job is None:
+            if time.monotonic() < self._sponsor_rest:
+                return
+            job = self._cut_jobs[t.id] = asyncio.ensure_future(self._ask_cuts(t, vid))
+            job.add_done_callback(lambda _: self._cut_jobs.pop(t.id, None))
+        await asyncio.shield(job)
+
+    async def _ask_cuts(self, t: Track, vid: str) -> None:
         try:
-            t.skips = await asyncio.to_thread(sponsor.lookup, vid, t.duration_ms)
+            t.cuts = await asyncio.to_thread(sponsor.lookup, vid, t.duration_ms)
             t.skips_known = True
         except Exception as e:
             log.info("sponsor lookup failed: %s", type(e).__name__)
@@ -398,6 +524,10 @@ class Core:
         """곡이 나오기 시작함(혼자든 공유든)."""
         self.recent.add(t)
         self._want_lyrics()
+        if t.cover and not self.images.path_of(t.cover):    # 캐시를 비웠거나 오래돼 지워진 큰 커버
+            t.cover = ""
+        if not t.cover and not any(x is t for x in self._covering):
+            asyncio.ensure_future(self._load_covers([t]))
 
     def _say_wait(self, left: float) -> None:              # 작업 스레드에서 불림
         self.loop.call_soon_threadsafe(self._busy, f"유튜브가 음원을 열어 주기를 기다리는 중… (약 {int(left) + 1}초)")
@@ -415,6 +545,7 @@ class Core:
 
     def _on_local_end(self, track: Track) -> None:      # 재생 스레드에서 불림
         def nxt():
+            self._open_fails = 0
             if self.current is track and not self.together and not self.player.playing:
                 asyncio.ensure_future(self._after_local(track))
         self.loop.call_soon_threadsafe(nxt)
@@ -472,7 +603,7 @@ class Core:
         try:
             await self._make_ready(t)
         except Exception as e:
-            log.info("next song not ready: %s", type(e).__name__)
+            log.info("next song not ready: %s %s", type(e).__name__, media.clean_error(e))
             self._not_ready = t
         finally:
             self._readying = None
@@ -483,7 +614,8 @@ class Core:
             if gen != self.player.gen or self.together:
                 return                                      # 그 사이 사람이 다른 걸 눌렀음
             self._started = time.monotonic()
-            self._not_ready = None
+            self._not_ready = self._again_ms = None
+            self._open_fails = 0
             if self.order.peek() is new:
                 self.order.go(self.order.after(auto=True))
             elif new in self.queue:                         # 겹치기 시작한 바로 그때 순서가 바뀜: 이미 나오는 곡을 따라감
@@ -574,20 +706,31 @@ class Core:
         asyncio.ensure_future(self._load_lyrics(t))
 
     async def _load_lyrics(self, t: Track) -> None:
+        job = asyncio.ensure_future(self._know_skips(t))    # 음악 아닌 구간을 알아야 가사 시간이 맞음
+        await asyncio.wait({job}, timeout=CUTS_WAIT_S)
+        await self._find_lyrics(t)
+        if not job.done():
+            await job
+            if t.cuts:                                      # 늦게 알게 됨: 그 구간으로 다시 맞춤
+                await self._find_lyrics(t)
+
+    async def _find_lyrics(self, t: Track) -> None:
+        if self._lyric_track is not t:
+            return
         try:
-            lines = await asyncio.to_thread(self.lyric_store.load, t)
+            lines, cut = await asyncio.to_thread(self.lyric_store.load, t, list(t.cuts) if t.skips_known else None)
         except Exception as e:
             log.info("lyrics failed: %s", type(e).__name__)
-            lines = None
             if self._lyric_track is t:
                 self._show_lyrics(t, "error")
             return
         if self._lyric_track is t:
-            self._show_lyrics(t, "ok" if lines else "none", lines)
+            self._show_lyrics(t, "ok" if lines else "none", lines, cut)
 
-    def _show_lyrics(self, t: Optional[Track], state: str, lines=None) -> None:
+    def _show_lyrics(self, t: Optional[Track], state: str, lines=None, cut_ms: int = 0) -> None:
+        self._lyric_cut = cut_ms
         self.lyrics = {"track_id": t.id if t else None, "state": state, "lines": lines or [],
-                       "offset_ms": self.lyric_store.offset(t) if t else 0}
+                       "offset_ms": self.lyric_store.offset(t, cut_ms) if t else 0}
         self.emit("lyrics", self.lyrics)
 
     def set_lyric_sync(self, ms: int) -> dict:
@@ -596,7 +739,7 @@ class Core:
         if not t or self.lyrics["state"] != "ok":
             return {"ok": False, "message": "지금 곡에는 맞출 가사가 없어요."}
         try:
-            self.lyrics["offset_ms"] = self.lyric_store.set_offset(t, ms)
+            self.lyrics["offset_ms"] = self.lyric_store.set_offset(t, ms, self._lyric_cut)
         except OSError:
             return {"ok": False, "message": "맞춘 값을 저장하지 못했어요."}
         self.emit("lyrics", self.lyrics)
@@ -621,9 +764,11 @@ class Core:
         t = self.current
         if not t:
             return
-        before = list(t.skips)
+        before, known = list(t.skips), t.skips_known
         self._sponsor_rest = 0.0
         await self._know_skips(t)
+        if t.cuts and not known and self._lyric_track is t:
+            asyncio.ensure_future(self._find_lyrics(t))     # 전에는 구간을 몰라서 못 맞춘 가사
         run = self.together.get("run") if self.together else None
         if self.current is t and list(t.skips) != before:
             if run and run.phase in ("live", "paused"):
@@ -651,6 +796,7 @@ class Core:
         if self.player.playing:
             self.player.resume() if self.player.paused else self.player.pause()
         elif self.current:
+            self._open_fails = 0
             await self._play_local(self.current, self.player.position_ms if self.player.track is self.current and not self.player.at_end else 0)
         elif self.queue:
             await self.play_index(0)
@@ -658,6 +804,7 @@ class Core:
 
     async def next(self) -> None:
         run = self.together.get("run") if self.together else None
+        self._open_fails = 0
         i = self.order.after(auto=False, was=run.track if run else None)
         if i is None:
             cur = self.current
@@ -687,6 +834,7 @@ class Core:
         if run:
             await run.seek(pos_ms)
         else:
+            self._again_ms = None
             self.player.seek(pos_ms)
         self.emit("player", self._player_state())
 
@@ -949,16 +1097,16 @@ class Core:
             try:
                 await self._make_ready(t, self._say_wait)
             except Exception as e:
-                log.info("share: song not opened: %s", type(e).__name__)
-                if gen == self._prep_gen and self.together and self.current is t and not self._skip_unopened(t):
-                    await self._end_together("곡을 열지 못해서 서버 재생을 끝냈어요.")
+                log.info("share: song not opened: %s %s", type(e).__name__, media.clean_error(e))
+                text = media.WHY_TEXT[media.why(e)]
+                if gen == self._prep_gen and self.together and self.current is t and not self._skip_unopened(t, text):
+                    await self._end_together(f"{text} 서버 재생을 끝냈어요.")
                 return
             finally:
                 if gen == self._prep_gen:
                     self._busy("")
             if gen != self._prep_gen or not self.together or self.current is not t:
                 return
-        self._open_fails = 0
         self._song_started(t)
         fallback, note = await self._fallback_for(t)
         if not self.together:
@@ -968,6 +1116,8 @@ class Core:
         async def prepare(track: Track) -> Track:
             if track.kind != "web":
                 return track
+            if not media.is_fresh(track):
+                self._busy("음원을 준비하는 중…")
             try:
                 await self._make_ready(track, self._say_wait)
                 return track
@@ -1002,7 +1152,12 @@ class Core:
         await run.wait()
         if run.replaced or not self.together or self.together.get("run") is not run:
             return
-        if run.phase == "finished" and run.end_reason in ("finished", "skipped"):
+        if run.phase == "finished" and run.unopened:        # 새 주소로도 못 연 곡: 까닭을 말하고 다음 곡으로
+            media.forget_address(run.track)
+            if not self._skip_unopened(run.track, run.unopened):
+                await self._end_together(f"{run.unopened} 서버 재생을 끝냈어요.")
+        elif run.phase == "finished" and run.end_reason in ("finished", "skipped"):
+            self._open_fails = 0
             await self._breathe()
             if run.replaced or not self.together or self.together.get("run") is not run:
                 return                                      # 쉬는 사이 다른 걸 눌렀음
@@ -1087,9 +1242,8 @@ class Core:
         if kind == "conn":
             self.conn = data
             if data.get("state") in ("update_required",):
-                self.update.update(required=True, download=data.get("download") or self.settings.get("download_url"),
-                                   latest=data.get("latest"))
-                self.emit("update", self.update)
+                self.update["required"] = True
+                self.updater.told(data.get("latest"), data.get("download"))
             self.emit("conn", data)
             if data.get("state") != "online":
                 for fut in self._asks.values():             # 끊겼으면 기다리지 않게
@@ -1105,9 +1259,7 @@ class Core:
             self.features = list(data.get("features") or [])
             self.guilds = list(data.get("guilds") or [])
             if updater.newer(data.get("latest_app")):
-                self.update.update(available=True, latest=data.get("latest_app"),
-                                   download=data.get("download") or self.settings.get("download_url"))
-                self.emit("update", self.update)
+                self.updater.told(data.get("latest_app"), data.get("download"))
             self.emit("me", {"me": self.me, "guilds": self.guilds, "features": self.features})
             if "library" in self.features:
                 self._lib_changed("ok" if self.lib_state == "ok" else "loading")
@@ -1318,6 +1470,8 @@ class Core:
             self._queue_changed()
         if "lyrics" in changes:
             self._want_lyrics()
+        if "update_url" in changes:
+            asyncio.create_task(self.updater.check())
         if "skip_sponsors" in changes:
             await self._skips_changed()
         if before != (self.settings.get("gate_url"), self.settings.get("pin")):
@@ -1362,17 +1516,21 @@ class Core:
         self.emit("settings", self.public_settings())
         return {"ok": True}
 
-    async def _check_update_url(self) -> None:
-        while True:
-            url = self.settings.get("update_url")
-            if url:
-                info = await updater.check_url(url)
-                if info and updater.newer(info["latest"]):
-                    self.update.update(available=True, latest=info["latest"],
-                                       download=info.get("download") or self.update.get("download")
-                                       or self.settings.get("download_url"))
-                    self.emit("update", self.update)
-            await asyncio.sleep(6 * 3600)
+    def _sharing(self) -> bool:
+        run = self.together.get("run") if self.together else None
+        return bool(run and run.phase in ("starting", "queued", "live", "paused"))
+
+    def _close_for_update(self) -> bool:
+        """새 버전으로 바꾸려고 앱을 닫음. 송출 중이면 닫을 때 칼리에게 넘김(shutdown)."""
+        if "close" not in self.window_ops:
+            return False
+        self.window_ops["close"]()
+        return True
+
+    async def update_now(self, confirmed: bool = False) -> dict:
+        """업데이트 버튼: 다시 확인하기, 받아서 바꾸기, 또는 받는 곳 열기."""
+        r = await self.updater.press(bool(confirmed))
+        return self.open_download() if r.get("open") else r
 
     async def close_app(self, mode: str = "handoff") -> dict:
         """다 같이 듣는 중에 창을 닫을 때: handoff(칼리에게 넘기고 닫기) / hide(창만 숨기기) / cancel."""

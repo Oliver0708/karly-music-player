@@ -13,10 +13,15 @@
 | 로그인 토큰 | 키체인 'Karly Music Player' | 자격 증명 관리자 'Karly Music Player' |
 | 설정(고른 배경 사진 포함) | ~/Library/Application Support/Karly | %APPDATA%\Karly |
 | 최근에 들은 링크 곡 50개, 가사 싱크, 이 PC에만 둔 즐겨찾기와 플레이리스트 | 설정과 같은 폴더 | 설정과 같은 폴더 |
-| 캐시(그림, 가사 200곡까지) | ~/Library/Caches/Karly | %LOCALAPPDATA%\Karly\Cache |
+| 캐시(앨범커버와 그림, 가사 200곡까지). 설정의 **캐시 초기화**로 비움 | ~/Library/Caches/Karly | %LOCALAPPDATA%\Karly\Cache |
+| 새 버전으로 바꾸는 동안만: 받은 파일, 옆에 둔 새 앱과 옛 앱 | 캐시의 update, 앱 옆의 `.karly-new.app`, `.karly-old.app` | 캐시의 update, 설치 폴더 옆의 `.karly-new`, `.karly-old` |
 | 기록 | ~/Library/Logs/Karly | %LOCALAPPDATA%\Karly\Logs |
 
 저장한 MP3는 사용자의 파일이라 앱을 지워도 남습니다. 채팅 내용은 저장하지 않습니다. 앱의 **설정 → 모두 지우고 닫기**나 같이 들어 있는 지우기 파일로 전부 지워집니다. 디스코드와 칼리는 건드리지 않습니다.
+
+## 새 버전
+
+앱은 켤 때와 6시간마다 이 저장소의 최신 릴리스를 확인합니다. 버튼을 누르면 이 컴퓨터용 파일을 받아 크기와 sha256을 맞춰 보고, 새 앱을 한 번 돌려 본 뒤 앱을 끄고 바꿉니다. 새 앱의 창이 뜨지 않으면 쓰던 앱으로 되돌립니다. 릴리스 파일 이름은 `build.yml`이 만드는 그대로 두어야 앱이 찾습니다.
 
 ## 소스로 켜기
 
@@ -41,7 +46,7 @@ bash uninstall_dev.sh             # .venv와 앱이 남긴 것 지우기
 ```
 karly_app/    앱 (core 중심, gate 칼리 연결, player 재생, media 곡 정보, encoder 인코딩, timeline 배속과 건너뛰기,
               related 연관 재생, search 곡 찾기, lyrics 가사, sponsor 광고 구간,
-              library 즐겨찾기와 플레이리스트, mp3 MP3로 저장(이 파일만 지우면 빠짐), ui 화면)
+              library 즐겨찾기와 플레이리스트, updater 새 버전 찾기와 받기, swap 앱 바꾸기와 되돌리기, mp3 MP3로 저장(이 파일만 지우면 빠짐), ui 화면)
 packaging/    묶기
 uninstall/    설치와 지우기
 tests/        시험

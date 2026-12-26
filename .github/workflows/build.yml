@@ -36,7 +36,7 @@ jobs:
         run: |
           export PATH="$PWD/ff:$PATH"
           python -m pip install -q -r requirements.txt
-          for t in covers login speaker quit look order fade sound related lyrics library mp3 bar; do python tests/test_$t.py; done
+          for t in covers login speaker quit look order fade sound related lyrics library mp3 bar small_covers update swap; do python tests/test_$t.py; done
           node tests/test_ui.js
       - name: release address
         run: python packaging/set_release.py "$GITHUB_REPOSITORY"
@@ -63,6 +63,12 @@ jobs:
         run: |
           system_profiler SPAudioDataType | grep -v '^$' || true
           /usr/bin/python3 packaging/check_quit_mac.py t/*/"Karly Music Player.app"
+      - name: update itself, and go back when the new app does not start
+        timeout-minutes: 9
+        run: |
+          mkdir u && ditto t/*/"Karly Music Player.app" u/"Karly Music Player.app"
+          /usr/bin/python3 packaging/check_update.py u/"Karly Music Player.app" packaging/dist/Karly-Music-Player-mac-*.zip
+          rm -rf u ~/Library/Logs/Karly ~/Library/Caches/Karly ~/Library/"Application Support"/Karly
       - name: small and large window
         timeout-minutes: 3
         run: |
@@ -118,7 +124,7 @@ jobs:
         run: |
           python -m pip install -q -r requirements.txt
           if ($LASTEXITCODE) { exit 1 }
-          foreach ($t in "covers","login","speaker","quit","look","order","fade","sound","related","lyrics","library","mp3","bar") { python tests/test_$t.py; if ($LASTEXITCODE) { exit 1 } }
+          foreach ($t in "covers","login","speaker","quit","look","order","fade","sound","related","lyrics","library","mp3","bar","small_covers","update","swap") { python tests/test_$t.py; if ($LASTEXITCODE) { exit 1 } }
       - name: release address
         run: python packaging/set_release.py $env:GITHUB_REPOSITORY
       - name: build with Windows PowerShell
@@ -143,6 +149,9 @@ jobs:
           $p = Start-Process -Wait -PassThru "$dest\Karly Music Player.exe" -ArgumentList "--selftest","$PWD\r.txt"
           Get-Content r.txt -Encoding UTF8
           if ($p.ExitCode -ne 0) { exit 1 }
+          # 스스로 새 버전으로 바꾸기, 새 앱이 안 켜지면 되돌리기
+          & $py packaging\check_update.py $dest "$PWD\packaging\dist\Karly-Music-Player-windows.zip"
+          if ($LASTEXITCODE) { exit 1 }
           # 앱 안의 "모두 지우고 닫기"는 설치 폴더 말고는 남기지 않아야 함
           $app = Start-Process -PassThru "$dest\Karly Music Player.exe" -ArgumentList "--wipe-test"
           if (-not $app.WaitForExit(60000)) { Write-Host "app did not close after wipe"; exit 1 }
@@ -202,6 +211,8 @@ jobs:
       - run: |
           mkdir t; ditto -x -k a/*.zip t; A="$(ls -d t/*/"Karly Music Player.app")"
           "$A/Contents/MacOS/Karly Music Player" --selftest "$PWD/r.txt" || (cat r.txt; exit 1)
+          mkdir u && ditto "$A" u/"Karly Music Player.app"
+          /usr/bin/python3 packaging/check_update.py u/"Karly Music Player.app" a/*.zip || bad=1
           for i in 1 2 3; do /usr/bin/python3 packaging/check_quit_mac.py "$A" || bad=1; done
           [ -z "$bad" ]
   release:
