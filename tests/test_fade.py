@@ -65,8 +65,8 @@ def local():
     check("겹친 뒤 다음 곡은 원음 그대로", (b[2 * 96000:] == .5).all() and len(b) > 2 * 96000 and not p.state()["fading"] and not ends and p.playing)
     p.seek(4000); p.plan_fade(B, C, 2000); assert wait(lambda: len(cross) == 2); time.sleep(.3); t0 = time.monotonic(); p.stop()
     check("겹치는 중에 정지하면 둘 다 바로 끊김", wait(lambda: all(o.closed for o in outs), 1) and time.monotonic() - t0 < .5)
-    p.play(A, 5000); p.plan_fade(A, A, 1000); assert wait(lambda: len(cross) == 3); p.play(C); time.sleep(.3)
-    check("겹치는 중에 다른 곡을 고르면 그 곡만 남음", sum(not o.closed for o in outs) == 1 and p.track is C and p.position_ms > 100)
+    p.play(A, 5000); p.plan_fade(A, A, 1000); assert wait(lambda: len(cross) == 3); p.play(C)
+    check("겹치는 중에 다른 곡을 고르면 그 곡만 남음", wait(lambda: sum(not o.closed for o in outs) == 1 and p.position_ms > 100, 2) and p.track is C, (p.position_ms, len(outs)))
     p.seek(3500); p.plan_fade(C, A, 2000); assert wait(lambda: len(cross) == 4); time.sleep(.2)
     check("겹치는 중에 앱을 꺼도 스피커가 다 닫힘", p.quit() and all(o.closed for o in outs)); assert not errs and not ends, (errs, ends)
     # 겹칠 수 없을 때는 보통대로: 앞 곡은 끝까지 제 크기로
