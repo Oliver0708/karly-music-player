@@ -23,7 +23,7 @@ for name, res, *args in (("SendMessageTimeoutW", N, P, W.UINT, ctypes.c_size_t, 
                          ("IsZoomed", W.BOOL, P), ("IsIconic", W.BOOL, P), ("IsWindowVisible", W.BOOL, P), ("ShowWindow", W.BOOL, P, ctypes.c_int), ("SetForegroundWindow", W.BOOL, P),
                          ("SetWindowPos", W.BOOL, P, P, *[ctypes.c_int] * 4, W.UINT), ("GetDC", P, P), ("ReleaseDC", ctypes.c_int, P, P), ("FindWindowW", P, W.LPCWSTR, W.LPCWSTR), ("GetForegroundWindow", P),
                          ("GetWindowThreadProcessId", W.DWORD, P, P), ("GetWindowTextW", ctypes.c_int, P, W.LPWSTR, ctypes.c_int), ("GetDpiForWindow", W.UINT, P), ("PostMessageW", W.BOOL, P, W.UINT, ctypes.c_size_t, N),
-                         ("GetAncestor", P, P, W.UINT), ("WindowFromPoint", P, W.POINT), ("GetClassNameW", ctypes.c_int, P, W.LPWSTR, ctypes.c_int)):
+                         ("GetAncestor", P, P, W.UINT), ("WindowFromPoint", P, W.POINT), ("GetClassNameW", ctypes.c_int, P, W.LPWSTR, ctypes.c_int), ("FindWindowExW", P, P, P, W.LPCWSTR, W.LPCWSTR)):
     f = getattr(u, name); f.restype, f.argtypes = res, args
 g.GetPixel.restype, g.GetPixel.argtypes = W.DWORD, (P, ctypes.c_int, ctypes.c_int)
 HIT = {0: "NOWHERE", 1: "CLIENT", 2: "CAPTION", 8: "MIN", 9: "MAX", 10: "LEFT", 11: "RIGHT", 12: "TOP", 13: "TOPLEFT", 14: "TOPRIGHT", 15: "BOTTOM", 16: "BOTTOMLEFT", 17: "BOTTOMRIGHT", 20: "CLOSE"}
@@ -146,6 +146,14 @@ def work():
     r = W.RECT(); u.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0); return r.left, r.top, r.right, r.bottom
 
 
+def menus():
+    """화면에 떠 있는 메뉴 창. 윈도우가 숨겨 둔 빈 메뉴 창도 있어서 하나만 찾으면 안 됨."""
+    h, out = u.FindWindowExW(None, None, "#32768", None), []
+    while h:
+        out.append((h, bool(u.IsWindowVisible(h)))); h = u.FindWindowExW(None, h, "#32768", None)
+    return out
+
+
 def picture(name):
     if shot:
         out = str(Path(shot).absolute()).replace(".png", f"-{name}.png")
@@ -215,10 +223,10 @@ def all_of_it(tag=""):
     b = a.place(); x, y = a.button("CLOSE"); move(x, y); mouse(2); move(x - 300, y + 5); mouse(4); time.sleep(0.8)
     step(tag + "닫기를 누른 채 밖에서 떼기", a.p.poll() is None and not a.down() and a.rect() == b)
     # 오른쪽 버튼의 창 메뉴
-    b = a.place(); click(b[0] + 300, b[1] + bar // 2, right=True); menu = u.FindWindowW("#32768", None)
+    b = a.place(); click(b[0] + 300, b[1] + bar // 2, right=True); menu = menus(); picture((tag.strip() + "menu").replace("%", ""))
     for k2 in (0, 2):
         u.keybd_event(0x1B, 0, k2, 0)
-    time.sleep(0.5); step(tag + "오른쪽 버튼 메뉴", bool(menu and u.IsWindowVisible(menu)))
+    time.sleep(0.5); step(tag + "오른쪽 버튼 메뉴", any(seen for _, seen in menu), str(menu))
     # 화면 반쪽(Win+왼쪽)
     b = a.place()
     for key, up in ((0x5B, 0), (0x25, 0), (0x25, 2), (0x5B, 2)):

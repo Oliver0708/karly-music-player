@@ -137,6 +137,7 @@ def mac_bar(w, on: bool) -> bool:
             b = ask(lambda i=i: (lambda b: (b is not None and not b.isHidden() and b.isEnabled()))(win.standardWindowButton_(i)))
             step(f"{name} 버튼", b)
         step("제목", str(ask(win.title)) == "Karly Music Player" and ask(win.titleVisibility) == 0)
+        ask(lambda: win.setFrame_display_(AppKit.NSMakeRect(60, 100, 800, 540), True)); time.sleep(1)      # 작은 화면에서는 처음 창이 이미 화면을 다 채움
         first = ask(rect)
         ask(lambda: win.performZoom_(None)); time.sleep(1.5)
         big = ask(rect)
