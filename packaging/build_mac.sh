@@ -27,7 +27,7 @@ fi
 cd "$HERE"
 "$HERE/.buildenv/bin/pyinstaller" --noconfirm --windowed --name "Karly Music Player" \
   --osx-bundle-identifier com.karly.player --distpath "$HERE/dist" --workpath "$HERE/build/pyi" --specpath "$HERE/build" \
-  --collect-submodules yt_dlp "${ADD[@]}" "$HERE/launch.py"
+  --paths "$ROOT" --collect-submodules yt_dlp "${ADD[@]}" "$HERE/launch.py"
 OUT="Karly-Music-Player-mac-$(uname -m | sed 's/x86_64/intel/;s/arm64/apple/')"      # apple = M1 이후, intel = 그 전
 rm -rf "$HERE/dist/$OUT" "$HERE/dist/$OUT.zip"; mkdir "$HERE/dist/$OUT"
 ditto "$HERE/dist/Karly Music Player.app" "$HERE/dist/$OUT/Karly Music Player.app"

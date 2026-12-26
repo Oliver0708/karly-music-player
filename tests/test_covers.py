@@ -1,5 +1,5 @@
 """앨범 커버: 파일 속 그림, 같은 폴더의 cover.jpg, 유튜브 그림(가짜 서버), 허용 안 된 주소, 큰 그림, 정리. (인터넷 필요 없음)"""
-import asyncio, os, subprocess, sys, tempfile
+import asyncio, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ["KARLY_HOME"] = H = tempfile.mkdtemp()
@@ -23,10 +23,10 @@ class Sess:
 
 async def main():
     m = Path(H) / "m"; m.mkdir(); (m / "b").mkdir(); (m / "c").mkdir()
-    ff("-f", "lavfi", "-i", "color=red:s=900x900", "-frames:v", "1", str(m / "p.png"))
-    ff("-f", "lavfi", "-i", "sine=d=1", str(m / "c/plain.mp3")); ff("-f", "lavfi", "-i", "sine=d=1", str(m / "b/side.mp3"))
+    # mp3와 png는 미리 만들어 둔 것을 씀: 앱에 넣는 작은 ffmpeg는 푸는 것만 하고 mp3를 만들지는 못함
+    for src, dst in (("red900.png", "p.png"), ("plain.mp3", "c/plain.mp3"), ("plain.mp3", "b/side.mp3"), ("withcover.mp3", "a.mp3")):
+        shutil.copy(Path(__file__).resolve().parent / "data" / src, m / dst)
     ff("-i", str(m / "p.png"), str(m / "b/cover.jpg"))
-    ff("-i", str(m / "c/plain.mp3"), "-i", str(m / "p.png"), "-map", "0", "-map", "1", "-c:a", "copy", "-disposition:v", "attached_pic", str(m / "a.mp3"))
     core = Core(asyncio.get_running_loop()) if Core.__init__.__code__.co_argcount == 2 else Core(loop=asyncio.get_running_loop())
     ts = [media.probe_file(str(m / x)) for x in ("a.mp3", "b/side.mp3", "c/plain.mp3")]
     await core._load_covers(ts)

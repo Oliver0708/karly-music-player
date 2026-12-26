@@ -22,7 +22,7 @@ from typing import Awaitable, Callable, Optional
 import aiohttp
 from aiohttp import web
 
-from . import APP_VERSION, PROTO
+from . import APP_VERSION, PROTO, login_page
 from .encoder import opus_frames
 from .media import Track
 from .net import http_base, ssl_for
@@ -246,13 +246,10 @@ class GateLink:
 
         async def callback(request: web.Request) -> web.Response:
             if request.query.get("state") != state:      # 먼저 열렸던 옛 승인 창이나 남의 요청: 무시하고 계속 기다림
-                return web.Response(text="예전에 열린 로그인 창이에요. 이 창은 닫고, 가장 나중에 열린 창에서 승인해 주세요.",
-                                    content_type="text/plain", charset="utf-8", status=400)
+                return login_page.page("old", 400)
             if not got.done():
                 got.set_result(dict(request.query))
-            done = "승인됐어요" if request.query.get("code") else "로그인을 취소했어요"
-            return web.Response(text=f"{done}. 이 창은 닫고 Karly로 돌아가세요.", content_type="text/plain",
-                                charset="utf-8")
+            return login_page.page("ok" if request.query.get("code") else "cancel")
         app = web.Application()
         app.router.add_get(redirect.path or "/", callback)
         runner = web.AppRunner(app, access_log=None)          # 로그인 코드가 기록 파일에 남지 않게
@@ -399,7 +396,11 @@ class ShareRun:
                 try:
                     await self.ws.send_json({"type": "share_start", "guild_id": str(self.guild_id),
                                              "title": self._title(), "start_ms": self.start_ms,
-                                             "fallback": self.fallback, "duration_ms": self.track.duration_ms})
+                                             "fallback": self.fallback, "duration_ms": self.track.duration_ms,
+                                             # 칼리 음악 채널 패널에 보여 줄 것
+                                             "track": self.track.title[:200], "artist": self.track.artist[:200],
+                                             "page_url": self.track.page_url if self.track.kind == "web" else "",
+                                             "thumb": self.track.thumb if self.track.kind == "web" else ""})
                     waiter = asyncio.create_task(self._ok.wait())
                     await asyncio.wait({waiter, reader}, return_when=asyncio.FIRST_COMPLETED)
                     waiter.cancel()

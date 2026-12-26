@@ -6,16 +6,19 @@ param([string]$FfmpegDir = "", [switch]$Clean)
 $ErrorActionPreference = "Stop"
 $Here = $PSScriptRoot; $Root = Split-Path $Here
 if ($Clean) { Remove-Item -Recurse -Force "$Here\.buildenv", "$Here\build", "$Here\dist" -ErrorAction SilentlyContinue; Write-Host "빌드 파일을 지웠어요."; exit 0 }
-py -3 -m venv "$Here\.buildenv"
+$py = if (Get-Command python -ErrorAction SilentlyContinue) { @("python") } else { @("py", "-3") }
+& $py[0] @($py | Select-Object -Skip 1) -m venv "$Here\.buildenv"
+if ($LASTEXITCODE -ne 0) { throw "파이썬을 찾지 못했어요" }
 & "$Here\.buildenv\Scripts\python" -m pip install -q --no-cache-dir --upgrade pip
 & "$Here\.buildenv\Scripts\pip" install -q --no-cache-dir -r "$Root\requirements.txt" pyinstaller
 $add = @("--add-data", "$Root\karly_app\ui;karly_app\ui", "--add-data", "$Root\karly_app\defaults.json;karly_app")
 if ($FfmpegDir) { $add += @("--add-binary", "$FfmpegDir\ffmpeg.exe;karly_app\bin", "--add-binary", "$FfmpegDir\ffprobe.exe;karly_app\bin")
   Write-Host "ffmpeg는 GPL이라 소스 안내(THIRD_PARTY.md)를 zip에 같이 넣어요." }
-Set-Location $Here
+Push-Location $Here
 & "$Here\.buildenv\Scripts\pyinstaller" --noconfirm --windowed --name "Karly Music Player" --distpath "$Here\dist" `
-  --workpath "$Here\build\pyi" --specpath "$Here\build" --collect-submodules yt_dlp @add "$Here\launch.py"
-if ($LASTEXITCODE -ne 0) { throw "pyinstaller 실패" }
+  --workpath "$Here\build\pyi" --specpath "$Here\build" --paths "$Root" --collect-submodules yt_dlp @add "$Here\launch.py"
+$rc = $LASTEXITCODE; Pop-Location
+if ($rc -ne 0) { throw "pyinstaller 실패" }
 Copy-Item "$Root\uninstall\*windows.ps1", "$Root\uninstall\*.cmd", "$Root\THIRD_PARTY.md" "$Here\dist\Karly Music Player\"
 Compress-Archive -Force "$Here\dist\Karly Music Player" "$Here\dist\Karly-Music-Player-windows.zip"
 Write-Host "만들었어요: $Here\dist\Karly-Music-Player-windows.zip"
