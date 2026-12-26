@@ -493,7 +493,7 @@ function renderSettings() {
   if (!DIRTY.has("fade_s")) $("s-fade_s").value = s.fade_s ?? 5;
   showFade();
   $("first-gate").hidden = !!s.gate_url;
-  for (const b of document.querySelectorAll(".seg button")) b.classList.toggle("on", b.dataset.mode === (s.bg_mode || "default"));
+  for (const b of document.querySelectorAll(".seg button[data-mode]")) b.classList.toggle("on", b.dataset.mode === (s.bg_mode || "default"));
   $("bg-color-row").hidden = s.bg_mode !== "color"; $("bg-image-row").hidden = s.bg_mode !== "image";
   if (s.bg_mode === "color") renderSwatches(s.bg_color);
   if (document.activeElement !== $("lib-folder")) $("lib-folder").value = s.music_dir || "";
