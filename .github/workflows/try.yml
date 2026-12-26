@@ -3,12 +3,18 @@ on: workflow_dispatch
 permissions: {contents: read, actions: read}
 jobs:
   t:
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 15
-    strategy: {fail-fast: false, matrix: {include: [{os: macos-15-intel, art: Karly-mac-intel}, {os: macos-26-intel, art: Karly-mac-intel}, {os: macos-26, art: Karly-mac-apple}]}}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
       - uses: actions/download-artifact@v8
-        with: {name: "${{ matrix.art }}", path: a, run-id: "51962659702", github-token: "${{ github.token }}"}
-      - run: /usr/bin/python3 .github/dbgmac.py a/*.zip
+        with: {name: Karly-windows, path: a, run-id: "51962659702", github-token: "${{ github.token }}"}
+      - shell: bash
         env: {PYTHONUTF8: "1"}
+        run: |
+          mkdir z; cd z; python -c "import zipfile;zipfile.ZipFile('../a/Karly-Music-Player-windows.zip').extractall('.')"
+          cp ../uninstall/install_windows.ps1 "Karly Music Player/"
+          python -c "import shutil;shutil.make_archive('../new','zip','.')"; cd ..
+          python packaging/check_download.py new.zip

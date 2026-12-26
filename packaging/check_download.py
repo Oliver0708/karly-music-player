@@ -79,7 +79,10 @@ def start(exe: Path, env=None, seconds=60):
     env = {**os.environ, **(env or {})}
     log = Path(env["LOCALAPPDATA"]) / "Karly/Logs/karly.log"
     log.unlink(missing_ok=True)
-    p, end, said = subprocess.Popen([str(exe)], cwd=str(exe.parent), env=env), time.time() + seconds, ""
+    try:
+        p, end, said = subprocess.Popen([str(exe)], cwd=str(exe.parent), env=env), time.time() + seconds, ""
+    except OSError as e:
+        return False, f"켜지도 못함: {e}", ""
     while time.time() < end and p.poll() is None:
         time.sleep(0.5)
         text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
@@ -139,12 +142,12 @@ def main() -> int:
     check("받아서 설치한 앱도 스스로 새 버전으로 바뀜", r.returncode == 0, r.stdout + r.stderr)
 
     # 읽기만 되는 폴더: 표시를 못 떼니, 오류 대신 할 일을 말해야 함
-    me = os.environ["USERNAME"]
+    no = f"{os.environ['USERNAME']}:(OI)(CI)(WD,AD,WEA,WA,DE,DC)"      # 읽기와 실행은 되고, 쓰기와 지우기만 막음
     ro = w / "못 쓰는 폴더"
-    ps(f"robocopy '{kept}' '{ro}' /E /NFL /NDL /NJH /NJS; icacls '{ro}' /inheritance:r /grant:r '{me}:(OI)(CI)RX' /T /Q")
+    ps(f"robocopy '{kept}' '{ro}' /E /NFL /NDL /NJH /NJS; icacls '{ro}' /deny '{no}' /Q")
     up, said, text = start(ro / EXE)
     check("표시를 못 떼는 폴더면 설치하라고 말함", not up and "Install.cmd" in said, f"{up} {said} {len(marks(ro))}\n{text}")
-    ps(f"icacls '{ro}' /reset /T /Q")
+    ps(f"icacls '{ro}' /remove:d '{os.environ['USERNAME']}' /Q")
 
     # 사용자 이름에 한글과 빈칸
     u = Path("C:/Users/\ud64d \uae38\ub3d9")
