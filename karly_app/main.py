@@ -43,6 +43,7 @@ def main() -> None:
     ap.add_argument("--selftest", metavar="결과파일", help="묶은 앱이 제대로 도는지 스스로 확인(배포 전 검사용)")
     ap.add_argument("--wipe-test", action="store_true", help=argparse.SUPPRESS)   # 배포 전 검사: 창이 뜨면 "모두 지우고 닫기"를 함
     ap.add_argument("--play-test", metavar="파일", help=argparse.SUPPRESS)       # 배포 전 검사: 창이 뜨면 이 소리를 틂
+    ap.add_argument("--fade-test", metavar="파일", help=argparse.SUPPRESS)       # 배포 전 검사: 이 소리를 두 번 이어, 겹치는 자리로 감
     ap.add_argument("--size-test", action="store_true", help=argparse.SUPPRESS)   # 배포 전 검사: 창을 작게, 크게 해 보고 끔
     a = ap.parse_args()
     if a.selftest:
@@ -161,6 +162,14 @@ def main() -> None:
             threading.Timer(1.5, lambda: logging.getLogger("karly").info(
                 "시험 소리 재생=%s 스피커=%s %s", core.player.playing, not core.player.null_output, core.player.error)).start()
         w.events.loaded += play_test
+    if a.fade_test:
+        async def fade_test() -> None:
+            await core.add_files([a.fade_test, a.fade_test], play=True)
+            await core.seek(core.current.duration_ms - 10000)
+            while not core.player.state()["fading"]:
+                await asyncio.sleep(0.05)
+            logging.getLogger("karly").info("시험 소리 겹치는 중 스피커=%s %s", not core.player.null_output, core.player.error)
+        w.events.loaded += lambda: asyncio.run_coroutine_threadsafe(fade_test(), loop) and None
     if a.size_test:
         def size_test() -> None:
             from .selftest import sizes

@@ -13,11 +13,24 @@ from .media import Track, ffmpeg_input_args, tool
 from .ogg import OggPacketReader, opus_audio_packets
 
 
-async def opus_frames(track: Track, start_s: float, bitrate_k: int, lufs: Optional[float]) -> AsyncIterator[bytes]:
+def sound_filters(track: Track, start_s: float, lufs: Optional[float], fade_in_s: float = 0.0, fade_out_s: float = 0.0) -> str:
+    """크기 맞추기, 시작에서 커지기, 끝에서 작아지기. 크기 맞추기가 먼저(작아지는 소리를 다시 키우지 않게)."""
+    f = [f"loudnorm=I={lufs:g}:TP=-1.5:LRA=11"] if lufs is not None else []
+    if fade_in_s > 0:
+        f.append(f"afade=t=in:st=0:d={fade_in_s:.3f}:curve=tri")
+    left = track.duration_ms / 1000 - start_s
+    if 0 < fade_out_s < left:
+        f.append(f"afade=t=out:st={left - fade_out_s:.3f}:d={fade_out_s:.3f}:curve=tri")
+    return ",".join(f)
+
+
+async def opus_frames(track: Track, start_s: float, bitrate_k: int, lufs: Optional[float],
+                      fade_in_s: float = 0.0, fade_out_s: float = 0.0) -> AsyncIterator[bytes]:
     ffmpeg = tool("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg가 없어요")
-    af = ["-af", f"loudnorm=I={lufs:g}:TP=-1.5:LRA=11"] if lufs is not None else []
+    filters = sound_filters(track, start_s, lufs, fade_in_s, fade_out_s)
+    af = ["-af", filters] if filters else []
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *ffmpeg_input_args(track, start_s),
            "-map", "0:a:0", "-vn", *af, "-ac", "2", "-ar", "48000", "-c:a", "libopus",
            "-b:a", f"{max(8, min(int(bitrate_k), 384))}k", "-frame_duration", "20", "-application", "audio",

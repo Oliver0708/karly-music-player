@@ -12,3 +12,4 @@ karly_oauth.json
 tests/test_app.py
 tests/test_wait.py
 tests/test_pace.py
+tests/test_share_order.py

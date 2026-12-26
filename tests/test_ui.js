@@ -10,7 +10,7 @@ function mk() {
 const document = {getElementById: (id) => els[id] ??= mk(), createElement: mk, createTextNode: (t) => t, addEventListener() {}, querySelectorAll: () => [], querySelector: () => mk(), body: mk(), documentElement: mk()};
 const ctx = {document, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.js"), "utf8") + "\n;globalThis.T={S,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,gateChange,glowPixels};", ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.js"), "utf8") + "\n;globalThis.T={S,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,gateChange,glowPixels,nextUp,drawNext};", ctx);
 const {S, handle} = ctx.T, spin = () => els.cover.classList.contains("spin");
 const track = {id: "1", title: "곡", artist: "가수", duration_ms: 100000, badges: []};
 const live = {guild_id: "1", guild_name: "서버", phase: "live", played_ms: 5000, bitrate_k: 96};
@@ -54,4 +54,11 @@ assert(T.tickerLine(off, false) === null && T.tickerLine(up, false).items[0].inc
 // ---- 접속 주소: 비우면 그대로, 새 주소에 지문이 없으면 옛 지문은 버림
 const g0 = {gate_url: "wss://a/k", pin: "p"}, gc = (a, p) => JSON.stringify(T.gateChange(a, p, g0));
 assert(gc("", "") === "{}" && gc("wss://a/k", "") === '{"gate_url":"wss://a/k","pin":"p"}' && gc("wss://b/k", "") === '{"gate_url":"wss://b/k","pin":""}' && gc("", "q") === '{"pin":"q"}');
+// ---- 반복과 섞기: 켜지면 표시, 다음 곡은 파이썬이 알려 준 순서 그대로, 옛 모양(next 없음)이면 순서대로
+const three = [1, 2, 3].map((i) => ({...track, id: String(i)})), btn = (id) => els[id].classList.contains("on");
+handle({kind: "queue", data: {queue: three, index: 1, next: [2, 0, 1], repeat: "all", shuffle: true}});
+assert(btn("repeat-btn") && btn("shuffle-btn") && els["repeat-one"].hidden && els["repeat-btn"]["aria-pressed"] === "true"); assert.deepStrictEqual([...T.nextUp(S.snap)], [2, 0, 1]);
+handle({kind: "queue", data: {queue: three, index: 1, next: [2], repeat: "one", shuffle: false}}); T.drawNext(false, 3, 1); assert(btn("repeat-btn") && !btn("shuffle-btn") && !els["repeat-one"].hidden && els["up-title"].textContent.startsWith("한 곡 반복 중"));
+handle({kind: "queue", data: {queue: three, index: 0, next: [1, 2], repeat: "off", shuffle: false}}); T.drawNext(false, 3, 1); assert(!btn("repeat-btn") && els["repeat-one"].hidden && els["up-title"].textContent === "다음 곡");
+assert.deepStrictEqual([...T.nextUp({queue: three, index: 0})], [1, 2]);
 console.log("화면 시험 통과");

@@ -1,6 +1,7 @@
 """내 PC에서 혼자 듣기: ffmpeg로 풀어서(원래 샘플레이트 그대로, 32bit float) 스피커로 보냄.
 
 장치가 그 샘플레이트를 받으면 하이레스(예: 96kHz)를 그대로 내보내고, 안 받으면 48kHz로 바꿉니다.
+곡이 저절로 끝날 때는 다음 곡과 겹치게 할 수 있습니다(plan_fade). 두 곡을 저마다 스피커로 내보내고 크기만 바꿉니다.
 소리 장치가 없거나 sounddevice가 없으면 시간만 흐르는 '무음 출력'으로 동작합니다(시험, 서버 PC).
 """
 from __future__ import annotations
@@ -17,6 +18,9 @@ from .media import Track, ffmpeg_input_args, tool
 log = logging.getLogger("karly.player")
 CHANNELS = 2
 BLOCK = 2048
+HOLD_MS = 3000                  # 겹치기 이만큼 전에 다음 곡을 미리 풀어 놓음
+LATE_MS = 500
+SPEAKER = threading.Lock()      # 스피커를 열고 닫는 건 한 번에 하나씩
 
 
 def _pick_rate(want: int) -> int:
@@ -33,11 +37,51 @@ def _pick_rate(want: int) -> int:
     return want or 48000
 
 
+class Voice:
+    """스피커로 나가는 곡 하나. 곡이 겹치는 동안에는 둘이 같이 나감(저마다 자기 샘플레이트로)."""
+
+    def __init__(self, track: Track, start_ms: int, gen: int):
+        self.track, self.base_ms, self.gen = track, max(0, int(start_ms)), gen
+        self.rate = _pick_rate(track.sample_rate or 48000)
+        self.frames = 0                          # 내보낸 샘플 수
+        self.go = threading.Event()              # 다음 곡은 미리 풀어 놓고 이 신호를 기다림
+        self.ready = False                       # 첫 조각과 스피커까지 준비됨
+        self.dropped = False                     # 준비했지만 안 쓰게 됨
+        self.null = False                        # 소리 장치가 없음
+        self.proc: Optional[subprocess.Popen] = None
+        self.fade_in = self.fade_out = 0         # 겹치는 길이(샘플)
+        self.out_from = 0                        # 작아지기 시작한 자리(샘플)
+
+    @property
+    def pos_ms(self) -> int:
+        return self.base_ms + int(self.frames * 1000 / self.rate)
+
+    @property
+    def done(self) -> bool:
+        return bool(self.fade_out) and self.frames >= self.out_from + self.fade_out
+
+    def gain(self, n: int):
+        """이번 조각의 크기. 겹치지 않을 때는 None(원음 그대로)."""
+        if not self.fade_out and self.frames >= self.fade_in:
+            return None
+        import numpy as np
+        g = np.ones((n, 1), dtype=np.float32)
+        if self.fade_in:
+            g *= np.clip((np.arange(n) + self.frames) / self.fade_in, 0.0, 1.0)[:, None]
+        if self.fade_out:
+            g *= np.clip(1.0 - (np.arange(n) + self.frames - self.out_from) / self.fade_out, 0.0, 1.0)[:, None]
+        return g
+
+
 class LocalPlayer:
     def __init__(self, on_end: Callable[[Track], None], volume: float = 0.7,
-                 on_error: Callable[[str], None] = lambda text: None):
+                 on_error: Callable[[str], None] = lambda text: None,
+                 on_cross: Callable[[Track, Track, int], None] = lambda old, new, gen: None,
+                 on_change: Callable[[], None] = lambda: None):
         self.on_end = on_end
         self.on_error = on_error
+        self.on_cross = on_cross        # 다음 곡과 겹치기 시작함(이때부터 다음 곡이 지금 곡)
+        self.on_change = on_change
         self.volume = volume
         self.track: Optional[Track] = None
         self.playing = False
@@ -46,9 +90,13 @@ class LocalPlayer:
         self._base_ms = 0
         self._threads: list[threading.Thread] = []
         self._frames = 0                # 지금 곡에서 내보낸 샘플 수 (위치 계산)
-        self._gen = 0                   # 곡이나 위치가 바뀔 때마다 늘어남(옛 스레드 정리)
+        self._gen = 0                   # 사람이 곡이나 위치를 바꿀 때마다 늘어남(옛 스레드 정리). 겹쳐서 넘어갈 때는 그대로
         self._lock = threading.Lock()
-        self._proc: Optional[subprocess.Popen] = None
+        self._procs: set[subprocess.Popen] = set()
+        self._voice: Optional[Voice] = None                     # 지금 곡
+        self._tail: Optional[Voice] = None                      # 겹치며 작아지는 앞 곡
+        self._plan: Optional[tuple[Track, int]] = None          # (다음 곡, 겹치는 ms)
+        self._held: Optional[Voice] = None                      # 미리 풀어 둔 다음 곡
         self.null_output = False
         self.error = ""
 
@@ -59,23 +107,34 @@ class LocalPlayer:
             return self._base_ms
         return self._base_ms + int(self._frames * 1000 / self.out_rate)
 
+    @property
+    def gen(self) -> int:
+        return self._gen
+
     def state(self) -> dict:
         return {"playing": self.playing and not self.paused, "paused": self.paused,
                 "position_ms": self.position_ms, "out_rate": self.out_rate, "volume": self.volume,
-                "null_output": self.null_output, "error": self.error}
+                "null_output": self.null_output, "error": self.error, "fading": self._tail is not None}
 
     # ---- 조작
     def play(self, track: Track, start_ms: int = 0) -> None:
         self.stop()
         self.track = track
-        self._base_ms = max(0, int(start_ms))
-        self._frames = 0
-        self.playing, self.paused, self.error = True, False, ""
-        self.out_rate = _pick_rate(track.sample_rate or 48000)
         with self._lock:
             self._gen += 1
-            gen = self._gen
-        th = threading.Thread(target=self._run, args=(track, gen), daemon=True)
+            v = Voice(track, start_ms, self._gen)
+            v.go.set()
+            self._take(v)
+        self.playing, self.paused, self.error = True, False, ""
+        self._spawn(v)
+
+    def _take(self, v: Voice) -> None:
+        """v를 지금 곡으로."""
+        self._voice, self.track = v, v.track
+        self._base_ms, self._frames, self.out_rate, self.null_output = v.base_ms, v.frames, v.rate, v.null
+
+    def _spawn(self, v: Voice) -> None:
+        th = threading.Thread(target=self._run, args=(v,), daemon=True)
         self._threads = [t for t in self._threads if t.is_alive()] + [th]
         th.start()
 
@@ -96,15 +155,35 @@ class LocalPlayer:
     def set_volume(self, v: float) -> None:
         self.volume = max(0.0, min(1.0, float(v)))
 
+    def plan_fade(self, now: Track, nxt: Optional[Track], fade_ms: int = 0) -> None:
+        """지금 곡(now)이 저절로 끝날 때 nxt와 fade_ms 동안 겹치게 해 둠. nxt가 없으면 그 계획을 없앰.
+        곡을 바꾸거나 멈추거나 자리를 옮기면 계획도 없어지므로 다시 불러야 함."""
+        with self._lock:
+            plan = (nxt, fade_ms) if nxt is not None and fade_ms > 0 and self._voice and self._voice.track is now else None
+            old = self._plan
+            if (plan is None and old is None) or (plan and old and plan[0] is old[0] and plan[1] == old[1]):
+                return                                          # 그대로
+            self._plan = plan
+            self._drop_held()
+
+    def _drop_held(self) -> None:
+        v, self._held = self._held, None
+        if v:
+            v.dropped = True
+            if v.proc and v.proc.poll() is None:
+                v.proc.kill()
+
     def stop(self) -> None:
         """멈추고 위치는 기억(다 같이 듣기가 끝나면 그 자리부터 다시 틀 수 있게)."""
-        keep = self.position_ms
         with self._lock:
+            keep = self.position_ms
             self._gen += 1
-        self.playing = False
-        self.paused = False
+            self._voice = self._tail = self._plan = None
+            self._drop_held()
+            self.playing = False
+            self.paused = False
+            self._base_ms, self._frames, self.error = keep, 0, ""
         self._close()
-        self._base_ms, self._frames, self.error = keep, 0, ""
 
     def quit(self, timeout: float = 2.0) -> bool:
         """앱을 끌 때: 멈추고 재생 스레드가 스피커를 다 닫을 때까지 기다림.
@@ -119,81 +198,154 @@ class LocalPlayer:
     def _close(self) -> None:
         """ffmpeg만 끊음. 스피커는 그걸 쓰는 재생 스레드가 직접 닫음: 소리를 쓰는 도중에
         다른 스레드가 닫으면 PortAudio가 -9986 오류를 냄."""
-        p, self._proc = self._proc, None
-        if p and p.poll() is None:
-            p.kill()
+        for p in list(self._procs):
+            if p.poll() is None:
+                p.kill()
+
+    # ---- 겹치기 (지금 곡의 스레드가 부름)
+    def _maybe_cross(self, v: Voice) -> None:
+        plan = self._plan
+        if plan is None or v is not self._voice:
+            return
+        nxt, fade_ms = plan
+        left = v.track.duration_ms - v.pos_ms - fade_ms
+        if left > HOLD_MS:
+            return
+        with self._lock:
+            if v.gen != self._gen or v is not self._voice or self._plan is not plan:
+                return
+            if left > 0:
+                if self._held is None:                          # 조금 앞서 다음 곡을 풀어 놓기 시작
+                    self._held = Voice(nxt, 0, v.gen)
+                    self._spawn(self._held)
+                return
+            held, self._plan = self._held, None
+            # 준비가 안 됐거나, 스피커를 하나 더 못 열었거나, 이미 겹칠 자리를 한참 지났으면 겹치지 않고 보통대로 넘어감
+            if held is None or not held.ready or (held.null and not v.null) or left < -LATE_MS:
+                self._drop_held()
+                return
+            v.fade_out, v.out_from = max(1, v.rate * fade_ms // 1000), v.frames
+            held.fade_in = max(1, held.rate * fade_ms // 1000)
+            self._held, self._tail = None, v
+            self._take(held)
+            held.go.set()
+        self.on_cross(v.track, held.track, v.gen)
 
     # ---- 본체 (스레드)
-    def _run(self, track: Track, gen: int) -> None:
+    def _run(self, v: Voice) -> None:
+        def live() -> bool:
+            return v.gen == self._gen and not v.dropped
+
+        def fail(text: str) -> None:
+            if live() and v is self._voice:
+                self.error, self.playing = text, False
         ffmpeg = tool("ffmpeg")
         if not ffmpeg:
-            self.error, self.playing = "ffmpeg가 없어요", False
-            return
+            return fail("ffmpeg가 없어요")
         cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
-               *ffmpeg_input_args(track, self._base_ms / 1000), "-map", "0:a:0", "-vn",
-               "-ac", str(CHANNELS), "-ar", str(self.out_rate), "-f", "f32le", "pipe:1"]
+               *ffmpeg_input_args(v.track, v.base_ms / 1000), "-map", "0:a:0", "-vn",
+               "-ac", str(CHANNELS), "-ar", str(v.rate), "-f", "f32le", "pipe:1"]
         kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, **kw)
         except OSError as e:
-            self.error, self.playing = f"재생 실패: {e}", False
-            return
-        if gen != self._gen:
+            return fail(f"재생 실패: {e}")
+        self._procs.add(proc)
+        v.proc = proc
+        if not live():
             proc.kill()
+            self._procs.discard(proc)
             return
-        self._proc = proc
         bytes_per_frame = 4 * CHANNELS
-        out = self._open_output()
-        got_any = False
+        got_any = failed = False
+        raw = b""
+        out = self._open_output(v)
         try:
-            while gen == self._gen:
+            if not v.go.is_set():                    # 겹칠 다음 곡: 첫 조각까지 받아 두고 신호를 기다림
+                raw = proc.stdout.read(BLOCK * bytes_per_frame)
+                v.ready = bool(raw)
+                while live() and not v.go.wait(0.02):
+                    pass
+            if out is not None and live():
+                try:
+                    out.start()
+                except Exception as e:
+                    out = self._no_speaker(v, e, out)
+            while live() and not v.done:
                 if self.paused:
                     time.sleep(0.05)
                     continue
-                raw = proc.stdout.read(BLOCK * bytes_per_frame)
+                self._maybe_cross(v)
+                raw = raw or proc.stdout.read(BLOCK * bytes_per_frame)
                 if not raw:
-                    if not got_any and gen == self._gen:       # 한 조각도 못 받음: 곡이 끝난 게 아니라 못 연 것
+                    if not got_any and live() and v is self._voice:       # 한 조각도 못 받음: 곡이 끝난 게 아니라 못 연 것
                         self.error = "음원을 열지 못했어요. 잠시 뒤 다시 눌러 주세요."
                     break
                 got_any = True
                 n = len(raw) // bytes_per_frame
                 if out is None:                      # 무음 출력: 재생 속도로 시간만 흐름
-                    time.sleep(n / self.out_rate)
+                    time.sleep(n / v.rate)
                 else:
                     import numpy as np
                     a = np.frombuffer(raw[:n * bytes_per_frame], dtype=np.float32).reshape(-1, CHANNELS)
+                    g = v.gain(n)
+                    if g is not None:
+                        a = a * g
                     out.write((a * (self.volume ** 2)).astype(np.float32))   # 귀에 자연스럽게 제곱 곡선
-                if gen == self._gen:
-                    self._frames += n
+                raw = b""
+                with self._lock:
+                    v.frames += n
+                    if v is self._voice:
+                        self._frames = v.frames
         except Exception as e:
-            if gen == self._gen:                         # 이미 넘긴 옛 곡의 오류는 지금 곡에 표시하지 않음
+            failed = True
+            if live():                               # 이미 넘긴 옛 곡의 오류는 지금 곡에 표시하지 않음
                 log.warning("playback error: %s", e)
-                self.error = f"재생 오류: {type(e).__name__}"
+                if v is self._voice:
+                    self.error = f"재생 오류: {type(e).__name__}"
         finally:
             proc.kill() if proc.poll() is None else None
+            self._procs.discard(proc)
             if out is not None:
                 try:
-                    out.stop() if gen == self._gen else out.abort()   # 끝까지 튼 곡은 남은 소리까지, 넘긴 곡은 바로 끊음
-                    out.close()
+                    if v.go.is_set():
+                        out.stop() if live() and not failed else out.abort()   # 끝까지 튼 곡은 남은 소리까지, 넘긴 곡은 바로 끊음
+                    with SPEAKER:
+                        out.close()
                 except Exception as e:
                     log.info("speaker close: %s", e)
-            if gen == self._gen:
-                self._close()
-                self.playing = False
+            with self._lock:
+                mine = v.gen == self._gen and v is self._voice
+                if mine:
+                    self.playing, self._voice, self._plan = False, None, None
+                    self._drop_held()
+                faded = self._tail is v
+                if faded:
+                    self._tail = None
+            if mine:
                 if self.error:
                     log.warning("local playback failed: %s", self.error)
                     self.on_error(self.error)
                 else:
-                    self.on_end(track)
+                    self.on_end(v.track)
+            elif faded:
+                self.on_change()
 
-    def _open_output(self):
+    def _open_output(self, v: Voice):
+        """스피커 하나를 열어 둠(소리는 start부터)."""
         try:
             import sounddevice as sd
-            s = sd.OutputStream(samplerate=self.out_rate, channels=CHANNELS, dtype="float32", blocksize=BLOCK)
-            s.start()
-            self.null_output = False
-            return s
+            with SPEAKER:
+                return sd.OutputStream(samplerate=v.rate, channels=CHANNELS, dtype="float32", blocksize=BLOCK)
         except Exception as e:
-            log.info("no audio output, using silent clock: %s", e)
+            return self._no_speaker(v, e)
+
+    def _no_speaker(self, v: Voice, e: Exception, out=None) -> None:
+        log.info("no audio output, using silent clock: %s", e)
+        if out is not None:
+            with SPEAKER:
+                out.close()
+        v.null = True
+        if v is self._voice:
             self.null_output = True
-            return None
+        return None

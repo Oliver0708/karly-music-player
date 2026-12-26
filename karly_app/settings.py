@@ -23,6 +23,9 @@ DEFAULTS: dict[str, Any] = {
     "upload_local": True,      # 내 PC에만 있는 곡: 칼리에 미리 올려 두기(100MB까지, 다 틀면 칼리가 지움)
     "hear_while_sharing": False,  # 다 같이 듣는 동안 내 PC에서도 원음으로 듣기(통화방 소리와 겹침)
     "resume_after_share": True,   # 서버 재생을 끝내면 듣던 자리부터 내 PC에서 이어 듣기. 끄면 그 자리에 멈춰 있음
+    "repeat": "off",           # 반복: off | all(대기열 전체) | one(한 곡)
+    "shuffle": False,          # 섞어서 재생
+    "fade_s": 5,               # 곡이 저절로 넘어갈 때 겹치는 초(0~15, 0이면 끔). 칼리 음악봇과 같은 값
     "device_name": "",
     # 화면
     "bg_mode": "default",      # 배경: default | color | image
@@ -68,6 +71,8 @@ class Settings:
                 v = bool(v)
             elif want is float:
                 v = max(0.0, min(1.0, float(v)))
+            elif want is int:
+                v = max(0, min(15, int(float(v))))
             else:
                 v = str(v).strip()
             self.values[k] = v

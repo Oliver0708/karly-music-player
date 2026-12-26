@@ -43,7 +43,7 @@ function handle({kind, data}) {
   switch (kind) {
     case "tick": { const was = !!s.together; Object.assign(s, {player: data.player, together: data.together, presence: data.presence});
       if (was !== !!s.together) { renderTogether(); renderNow(); } else renderProgress(); renderConn(); break; }
-    case "queue": s.queue = data.queue; s.index = data.index; renderQueue(); renderNow(); break;
+    case "queue": Object.assign(s, data); renderQueue(); renderNow(); renderModes(); break;
     case "player": s.player = data; renderNow(); break;
     case "together": s.together = data && data.guild_id ? data : null;   // 끝나면 빈 값이 옴: 있다고 보면 막대가 안 사라짐
       renderTogether(); renderNow(); break;
@@ -62,7 +62,7 @@ function handle({kind, data}) {
 }
 
 // ---------------- 그리기
-function renderAll() { applyLook(); renderNow(); renderQueue(); renderTogether(); renderConn(); renderChat(); renderPeople(); renderSettings(); renderUpdate(); renderGuilds(); maybeLogin(); }
+function renderAll() { applyLook(); renderModes(); renderNow(); renderQueue(); renderTogether(); renderConn(); renderChat(); renderPeople(); renderSettings(); renderUpdate(); renderGuilds(); maybeLogin(); }
 function cur() { const s = S.snap; return s && s.index >= 0 ? s.queue[s.index] : null; }
 
 function renderNow() {
@@ -81,6 +81,7 @@ function renderNow() {
     if (t.fmt) b.append(el("span", {class: "badge fmt", text: t.fmt}));
     const tg = s.together;
     if (tg) b.append(el("span", {class: "badge", text: s.settings.hear_while_sharing ? "통화방과 내 PC에서 같이 재생 중" : "통화방에서 재생 중 · 내 PC 소리는 꺼 둠"}));
+    else if (s.player.playing && s.player.fading) b.append(el("span", {class: "badge", text: "앞 곡과 겹치는 중"}));
     else if (s.player.playing) b.append(el("span", {class: "badge", text: s.player.null_output ? "소리 장치가 없어 소리 없이 재생 중" :
       (t.hires && s.player.out_rate && s.player.out_rate < (t.sample_rate || 0) ? `장치가 ${s.player.out_rate / 1000}kHz까지라 바꿔서 재생 중` : "원음 그대로 재생 중")}));
   }
@@ -122,13 +123,24 @@ function renderQueue() {
     el("button", {class: "icon-btn small", "aria-label": "빼기", text: "✕", onclick: () => call("remove", {i})}))));
   renderNext();
 }
+// 반복과 섞기 버튼. 누르는 순서는 칼리 음악봇과 같게 끔, 한 곡, 전체
+const REPEAT = {off: ["반복 꺼짐", "one"], one: ["한 곡 반복 중", "all"], all: ["전체 반복 중", "off"]};
+function renderModes() {
+  const s = S.snap, [label, next] = REPEAT[s.repeat] || REPEAT.off, r = $("repeat-btn"), f = $("shuffle-btn");
+  r.classList.toggle("on", next !== "one"); r.setAttribute("aria-pressed", String(next !== "one")); r.title = label; r.setAttribute("aria-label", label); $("repeat-one").hidden = s.repeat !== "one";
+  const mix = s.shuffle ? "섞어서 재생 켜짐" : "섞어서 재생 꺼짐";
+  f.classList.toggle("on", !!s.shuffle); f.setAttribute("aria-pressed", String(!!s.shuffle)); f.title = mix; f.setAttribute("aria-label", mix);
+}
+// 다음에 정말 나올 순서(대기열 번호). 전체 반복이면 한 바퀴 돌아 처음 곡부터 이어짐
+function nextUp(s) { return Array.isArray(s.next) ? s.next.filter((i) => s.queue[i]) : s.queue.map((_, i) => i).slice(s.index + 1); }
 // 다음 곡: 플레이어 아래. 몇 곡을 어떤 모양으로 보일지는 fitNow가 남는 자리를 보고 정함
 function renderNext() { S.upKey = null; fitNow(); }
 function drawNext(line, count, cols) {
   const s = S.snap; if (!s) return;
-  const rest = s.queue.slice(s.index + 1), key = `${line}|${count}|${cols}`; if (S.upKey === key) return; S.upKey = key;
+  const rest = nextUp(s), key = `${line}|${count}|${cols}`; if (S.upKey === key) return; S.upKey = key;
   $("up-next").classList.toggle("line", line); $("up-list").style.setProperty("--up-cols", cols);
-  $("up-list").replaceChildren(...rest.slice(0, count).map((t, k) => trackRow(t, 0, false, () => call("play_index", {i: s.index + 1 + k}))));
+  $("up-list").replaceChildren(...rest.slice(0, count).map((i) => trackRow(s.queue[i], 0, false, () => call("play_index", {i}))));
+  $("up-title").textContent = s.repeat === "one" && s.index >= 0 ? (line ? "한 곡 반복 중" : "한 곡 반복 중 · 다음을 누르면 나올 곡") : "다음 곡";
   if (!rest.length) $("up-list").append(el("li", {class: "none", text: "다음 곡이 없어요."}));
   const left = rest.length - Math.min(count, rest.length); $("up-more").hidden = !left; $("up-more").textContent = line ? `${left}곡 더` : `${left}곡 더 보기`;
 }
@@ -245,6 +257,8 @@ function renderSettings() {
     for (const k of ADV_KEYS) $(`s-${k}`).value = s[k] || "";
     for (const k of SECRET_KEYS) { $(`s-${k}`).value = s[k] ? "저장돼 있어요 (가려 둠)" : ""; $(`s-${k}`).placeholder = "비어 있어요"; }
   }
+  if (!DIRTY.has("fade_s")) $("s-fade_s").value = s.fade_s ?? 5;
+  showFade();
   $("first-gate").hidden = !!s.gate_url;
   for (const b of document.querySelectorAll(".seg button")) b.classList.toggle("on", b.dataset.mode === (s.bg_mode || "default"));
   $("bg-color-row").hidden = s.bg_mode !== "color"; $("bg-image-row").hidden = s.bg_mode !== "image";
@@ -255,6 +269,10 @@ function renderSettings() {
     el("button", {class: "btn ghost small", text: "이 기기 로그아웃", onclick: async () => { await call("logout"); toast("로그아웃했어요."); }}));
   else row.append(el("button", {class: "btn discord small", text: "로그인", onclick: () => show("login-modal")}));
   $("version-line").textContent = `지금 버전 ${S.snap.app.version}`;
+}
+function showFade() {
+  const n = Number($("s-fade_s").value); $("fade-num").textContent = n ? `${n}초` : "끔";
+  $("fade-note").textContent = n ? "끝나 가는 곡이 작아지면서 다음 곡이 커져요. 다음을 누르거나 멈출 때는 바로 바뀌어요. 공유 중에는 겹치지 않고, 끝이 작아졌다가 다음 곡이 커지며 시작해요." : "곡이 끝까지 나온 뒤 다음 곡이 시작돼요.";
 }
 function renderLib() {
   const list = $("lib-list"); list.replaceChildren(); const q = $("lib-filter").value.trim().toLowerCase();
@@ -378,7 +396,7 @@ function fitNow() {
   const w = Math.min(k > 1 ? 900 * k : 1e4, m.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
   const h = m.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - used - (bar.hidden ? 0 : bar.offsetHeight + gap);
   const rec = recordSize(shape.stack, w, h, $("np-info").offsetHeight, k); root.setProperty("--rec", `${rec}px`);
-  const n = S.snap ? S.snap.queue.length - S.snap.index - 1 : 0, u = nextShape(w, h - (shape.stack ? rec + $("np-info").offsetHeight + 16 : Math.max(rec, $("np-info").offsetHeight)), n);
+  const n = S.snap ? nextUp(S.snap).length : 0, u = nextShape(w, h - (shape.stack ? rec + $("np-info").offsetHeight + 16 : Math.max(rec, $("np-info").offsetHeight)), n);
   drawNext(u.line, u.count, u.cols);
 }
 
@@ -464,6 +482,8 @@ async function refreshShareState() {
 }
 
 const ACTIONS = {
+  shuffle: async () => { const r = await call("set_mode", {shuffle: !S.snap.shuffle}); toast(r.ok ? (S.snap.shuffle ? "섞어서 재생해요. 지금 곡 다음부터 섞여요." : "원래 순서로 재생해요.") : r.message); },
+  repeat: async () => { const m = (REPEAT[S.snap.repeat] || REPEAT.off)[1], r = await call("set_mode", {repeat: m}); toast(r.ok ? {off: "반복을 껐어요.", one: "이 곡만 반복해요.", all: "대기열 전체를 반복해요."}[m] : r.message); },
   toggle: () => call("toggle"), next: () => call("next"), prev: () => call("prev"),
   open_share: () => { const t = cur(); if (!t) return toast("먼저 곡을 골라 주세요.");
     $("share-track").textContent = `${t.title}${t.artist ? " · " + t.artist : ""}`; renderGuilds(); show("share-modal"); refreshShareState(); },
@@ -524,6 +544,8 @@ document.addEventListener("keydown", (e) => { if (e.key === " " && !["INPUT", "T
   if (e.key === "Escape") { ACTIONS.close_modal(); if (S.peek) { S.peek = null; applyPanels(); } } });
 for (const k of CHECK_KEYS) $(`s-${k}`).addEventListener("change", (e) => call("save_settings", {changes: {[k]: e.target.checked}}));
 for (const k of LOOK_CHECKS) $(`s-${k}`).addEventListener("change", (e) => look({[k]: e.target.checked}));
+$("s-fade_s").addEventListener("input", () => { DIRTY.add("fade_s"); showFade(); });
+$("s-fade_s").addEventListener("change", async (e) => { await call("save_settings", {changes: {fade_s: Number(e.target.value)}}); DIRTY.delete("fade_s"); });
 for (const k of FIELD_KEYS) $(`s-${k}`).addEventListener("input", () => DIRTY.add(k));
 $("first-gate").addEventListener("submit", async (e) => { e.preventDefault(); const v = $("first-gate-input").value; if (!v.trim()) return;
   const r = await call("save_settings", {changes: gateChange(v, "", S.snap.settings)}); if (r.ok) $("first-gate-input").value = ""; toast(r.ok ? "저장했어요. 칼리에 연결하는 중이에요." : r.message); });

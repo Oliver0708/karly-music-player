@@ -284,6 +284,14 @@ def find_fallback(track: Track) -> Optional[str]:
     return None
 
 
+def fade_ms(seconds: int, track: Track, nxt: Optional[Track] = None) -> int:
+    """곡이 저절로 넘어갈 때 겹칠 길이. 길이를 모르는 곡은 0, 짧은 곡은 그 곡의 4분의 1까지(음악봇과 같은 규칙)."""
+    if track.duration_ms <= 0:
+        return 0
+    short = min(t.duration_ms for t in (track, nxt) if t and t.duration_ms > 0)
+    return min(max(0, int(seconds)) * 1000, short // 4)
+
+
 def ffmpeg_input_args(track: Track, start_s: float) -> list[str]:
     args = ["-ss", f"{max(0.0, start_s):.3f}"]
     if track.kind == "web":

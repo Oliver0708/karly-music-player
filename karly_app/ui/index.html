@@ -55,9 +55,11 @@
       </div>
       <div class="controls">
         <div class="ctl-left">
+          <button class="icon-btn mode" id="shuffle-btn" data-act="shuffle" aria-pressed="false" aria-label="섞어서 재생" title="섞어서 재생 꺼짐"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4-2.9M13.5 9.9c1-1.6 2.2-2.9 4-2.9H21M18 4l3 3-3 3M18 14l3 3-3 3"/></svg></button>
           <button class="icon-btn" data-act="prev" aria-label="이전 곡"><svg viewBox="0 0 24 24"><path d="M19 5 9 12l10 7z"/><path d="M5 5v14"/></svg></button>
           <button class="play-btn" id="play-btn" data-act="toggle" aria-label="재생"><svg viewBox="0 0 24 24" id="play-icon"><path d="m7 4 13 8-13 8z"/></svg></button>
           <button class="icon-btn" data-act="next" aria-label="다음 곡"><svg viewBox="0 0 24 24"><path d="m5 5 10 7-10 7z"/><path d="M19 5v14"/></svg></button>
+          <button class="icon-btn mode" id="repeat-btn" data-act="repeat" aria-pressed="false" aria-label="반복 재생" title="반복 꺼짐"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 2 3.5 3.5L16 9M19.5 5.5H7A4 4 0 0 0 3 9.5V12M8 22l-3.5-3.5L8 15M4.5 18.5H17a4 4 0 0 0 4-4V12"/></svg><span class="one" id="repeat-one" aria-hidden="true" hidden>1</span></button>
         </div>
         <div class="ctl-right">
           <label class="vol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg><input type="range" id="volume" min="0" max="100" value="70" aria-label="음량"><output id="vol-num" for="volume">70%</output></label>
@@ -65,7 +67,7 @@
         </div>
       </div>
       <p class="note" id="np-note"></p>
-      <div class="up-next" id="up-next"><div class="up-head"><b>다음 곡</b><button class="link-btn" id="up-more" data-view="queue" hidden></button></div><ol id="up-list"></ol></div>
+      <div class="up-next" id="up-next"><div class="up-head"><b id="up-title">다음 곡</b><button class="link-btn" id="up-more" data-view="queue" hidden></button></div><ol id="up-list"></ol></div>
     </section>
 
     <!-- 대기열 -->
@@ -119,6 +121,11 @@
         </div>
         <input type="file" id="bg-file" accept="image/*" hidden>
         <label class="check"><input type="checkbox" id="s-ticker"> 맨 아래에 소식 지나가게 하기</label>
+      </div>
+      <div class="card">
+        <h3>소리</h3>
+        <label>곡이 저절로 넘어갈 때 겹치기<span class="field fade"><input id="s-fade_s" type="range" min="0" max="15" step="1" value="5"><output id="fade-num" for="s-fade_s">5초</output></span></label>
+        <p class="muted small" id="fade-note"></p>
       </div>
       <div class="card">
         <h3>다 같이 듣기</h3>

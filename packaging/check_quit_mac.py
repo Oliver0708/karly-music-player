@@ -1,4 +1,4 @@
-"""묶은 Mac 앱을 끌 때 '예기치 않게 종료'가 뜨지 않는지. 소리를 트는 중과 가만히 있을 때, Cmd+Q와 창 닫기로 꺼 봄.
+"""묶은 Mac 앱을 끌 때 '예기치 않게 종료'가 뜨지 않는지. 소리를 트는 중, 두 곡이 겹치는 중, 가만히 있을 때, Cmd+Q와 창 닫기로 꺼 봄.
   /usr/bin/python3 packaging/check_quit_mac.py "Karly Music Player.app"
 끝난 값이 0이 아니거나 새 오류 기록(DiagnosticReports)이 생기면 멈춘 자리를 적고 실패."""
 import glob
@@ -44,13 +44,13 @@ def one(play, how):
     before = reports()
     if os.path.exists(LOG):
         os.remove(LOG)
-    p = subprocess.Popen([exe] + (["--play-test", tone] if play else []), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    p = subprocess.Popen([exe] + ([f"--{play}-test", tone] if play else []), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     for _ in range(80):
         time.sleep(0.5)
         log = open(LOG, encoding="utf-8").read() if os.path.exists(LOG) else ""
         if "떴어요" in log and (not play or "시험 소리" in log):
             break
-    time.sleep(2)
+    time.sleep(0.5 if play == "fade" else 2)      # 겹치는 5초 안에 꺼야 함
     if p.poll() is not None:
         print("끄기 전에 이미 꺼짐", p.returncode, p.stdout.read().decode("utf-8", "replace")[-1500:])
         return False
@@ -71,7 +71,7 @@ def one(play, how):
     sound = next((x.split("시험 소리")[1].strip() for x in log.splitlines() if "시험 소리" in x), "")
     left = subprocess.run(["pgrep", "-f", app + "/.*ffmpeg"], capture_output=True, text=True).stdout.split()
     ok = code == 0 and not new and not left and "ERROR" not in log and "WARNING" not in log
-    print("통과" if ok else "실패", f"{'소리 트는 중' if play else '가만히'} {how}: 끝난 값 {code}, 오류 기록 {len(new)}, 남은 ffmpeg {len(left)} {sound}", flush=True)
+    print("통과" if ok else "실패", f"{ {'play': '소리 트는 중', 'fade': '두 곡이 겹치는 중'}.get(play, '가만히') } {how}: 끝난 값 {code}, 오류 기록 {len(new)}, 남은 ffmpeg {len(left)} {sound}", flush=True)
     if not ok:
         print(p.stdout.read().decode("utf-8", "replace")[-1500:], log[-1500:])
         for f in new:
@@ -82,6 +82,6 @@ def one(play, how):
 ff = next(f for f in glob.glob(app + "/Contents/**/bin/ffmpeg", recursive=True))
 tone = os.path.join(tempfile.mkdtemp(), "tone.wav")
 subprocess.run([ff, "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=120:r=48000", tone], check=True)
-res = [one(play, how) for play, how in [(True, "cmdq"), (True, "close"), (False, "cmdq"), (False, "close"), (True, "cmdq"), (True, "close")]]
+res = [one(play, how) for play, how in [("play", "cmdq"), ("play", "close"), ("", "cmdq"), ("", "close"), ("fade", "cmdq"), ("fade", "close"), ("play", "close")]]
 print("RESULT", "OK" if all(res) else "FAIL")
 sys.exit(0 if all(res) else 1)

@@ -16,7 +16,7 @@ from . import cleanup, paths
 from .core import Core
 
 METHODS = {
-    "snapshot", "add_files", "add_web", "play_index", "toggle", "next", "prev", "seek", "set_volume", "remove", "move",
+    "snapshot", "add_files", "add_web", "play_index", "toggle", "next", "prev", "seek", "set_volume", "set_mode", "remove", "move",
     "library", "share_link", "check_share", "start_together", "resend", "handoff", "stop_together",
     "send_chat", "report", "login", "pair", "logout", "save_settings", "set_look", "clear_background", "open_download", "close_app",
 }

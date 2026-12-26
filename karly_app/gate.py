@@ -314,11 +314,15 @@ class ShareRun:
 
     def __init__(self, url: str, pin: str, token: str, track: Track, guild_id: str, start_ms: int,
                  fallback: Optional[str], emit: Emit,
-                 prepare: Optional[Callable[[Track], Awaitable[Track]]] = None):
+                 prepare: Optional[Callable[[Track], Awaitable[Track]]] = None, fade_ms: int = 0, fade_in: bool = False):
         self.url, self.pin, self.token = url, pin, token
         self.track, self.guild_id, self.start_ms, self.fallback = track, guild_id, int(start_ms), fallback
         self.emit = emit
         self.prepare = prepare
+        # 칼리는 한 번에 한 곡만 받아서 두 곡을 겹쳐 보낼 수 없음. 대신 끝을 줄이고 다음 곡의 처음을 키움.
+        # 합쳐서 정한 길이가 되게 반씩. 보내는 조각 수와 위치는 그대로라 이어받기에는 영향이 없음
+        self.half_s = fade_ms / 2000
+        self.fade_in = fade_in
         self.ws: Optional[aiohttp.ClientWebSocketResponse] = None
         self.phase = "starting"      # starting | queued | live | paused | karly | finished | denied | error
         self.reason = ""
@@ -480,12 +484,15 @@ class ShareRun:
         pos_ms = self.start_ms
         if self.prepare:
             self.track = await self.prepare(self.track)      # 유튜브 음원 주소 새로 찾기 (ping은 계속 나감)
+        fade_in_s = self.half_s if self.fade_in else 0.0
         while not self._stop:
             seq = 0
             t0 = time.monotonic()
             self._seek_to = None
             restarted = False
-            async for opus in opus_frames(self.track, pos_ms / 1000, self.bitrate_k, self.lufs):
+            fades = (fade_in_s, self.half_s) if self.half_s else ()
+            fade_in_s = 0.0                              # 자리를 옮긴 뒤에는 바로 제 크기로
+            async for opus in opus_frames(self.track, pos_ms / 1000, self.bitrate_k, self.lufs, *fades):
                 if self._stop:
                     break
                 if self._seek_to is not None:            # 위치 이동: 칼리 버퍼를 비우고 그 자리부터 다시 인코딩
