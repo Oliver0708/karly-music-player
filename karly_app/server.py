@@ -1,0 +1,144 @@
+"""화면과 중심부 사이의 작은 연결 창구. 이 PC 안(127.0.0.1)에서만 열고, 앱이 켤 때마다 만드는 비밀 키가 있어야 씀.
+
+다른 웹사이트가 이 창구를 부르지 못하게: Host 머리글이 127.0.0.1:포트인지 보고, 모든 요청에 키를 요구합니다.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import secrets
+import urllib.parse
+from typing import Callable, Optional
+
+from aiohttp import WSMsgType, web
+
+from . import cleanup, paths
+from .core import Core
+
+METHODS = {
+    "snapshot", "add_files", "add_web", "play_index", "toggle", "next", "prev", "seek", "set_volume", "remove", "move",
+    "library", "share_link", "check_share", "start_together", "resend", "handoff", "stop_together",
+    "send_chat", "report", "login", "pair", "logout", "save_settings", "open_download", "close_app",
+}
+
+
+class UIServer:
+    def __init__(self, core: Core, pick: Optional[Callable[[str], list[str]]] = None,
+                 on_wipe: Optional[Callable[[], None]] = None):
+        self.core = core
+        self.pick = pick                    # 파일·폴더 고르기 창 (앱 창이 있을 때)
+        self.on_wipe = on_wipe
+        self.key = secrets.token_urlsafe(24)
+        self.port = 0
+        self.runner: Optional[web.AppRunner] = None
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}/?k={self.key}"
+
+    def app(self) -> web.Application:
+        app = web.Application(middlewares=[self._guard], client_max_size=2 * 1024 * 1024)
+        app.router.add_get("/", self.index)
+        app.router.add_static("/ui/", paths.resource("ui"), show_index=False)
+        app.router.add_post("/api/{method}", self.api)
+        app.router.add_get("/events", self.events)
+        app.router.add_get("/img/{name}", self.image)
+        return app
+
+    async def start(self, port: int = 0) -> None:
+        self.runner = web.AppRunner(self.app(), access_log=None)
+        await self.runner.setup()
+        site = web.TCPSite(self.runner, "127.0.0.1", port)
+        await site.start()
+        self.port = site._server.sockets[0].getsockname()[1]
+
+    async def stop(self) -> None:
+        if self.runner:
+            await self.runner.cleanup()
+
+    @web.middleware
+    async def _guard(self, request: web.Request, handler):
+        if request.host not in (f"127.0.0.1:{self.port}", f"localhost:{self.port}"):
+            return web.Response(status=403, text="forbidden")
+        if not request.path.startswith("/ui/"):
+            key = request.query.get("k") or request.headers.get("X-Karly-Key", "")
+            if not secrets.compare_digest(key, self.key):
+                return web.Response(status=403, text="forbidden")
+        resp = await handler(request)
+        resp.headers["Cache-Control"] = "private, max-age=3600" if request.path.startswith("/img/") and resp.status == 200 else "no-store"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        return resp
+
+    async def index(self, request: web.Request) -> web.Response:
+        html = paths.resource("ui", "index.html").read_text(encoding="utf-8")
+        resp = web.Response(text=html, content_type="text/html", charset="utf-8")
+        resp.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; "
+            "connect-src 'self' ws://127.0.0.1:* ws://localhost:*; frame-ancestors 'none'")
+        return resp
+
+    async def image(self, request: web.Request) -> web.StreamResponse:
+        p = self.core.images.path_of(request.match_info["name"])
+        if not p:
+            raise web.HTTPNotFound()
+        return web.FileResponse(p)
+
+    async def api(self, request: web.Request) -> web.Response:
+        method = request.match_info["method"]
+        try:
+            body = await request.json() if request.can_read_body else {}
+        except json.JSONDecodeError:
+            body = {}
+        args = body.get("args") or {}
+        try:
+            if method == "pick":
+                if not self.pick:
+                    return web.json_response({"ok": False, "unsupported": True})
+                res = await asyncio.get_running_loop().run_in_executor(None, self.pick, str(args.get("what", "files")))
+                return web.json_response({"ok": True, "paths": res or []})
+            if method == "image_name":
+                return web.json_response({"name": self.core.image_name(str(args.get("url", "")))})
+            if method == "open_url":
+                url = str(args.get("url", ""))
+                if urllib.parse.urlparse(url).scheme == "https":
+                    self.core.browser(url)
+                    return web.json_response({"ok": True})
+                return web.json_response({"ok": False})
+            if method == "check_gate":
+                ok, msg = await self.core.gate.check_health()
+                return web.json_response({"ok": ok, "message": msg})
+            if method == "wipe":
+                await self.core.shutdown()
+                removed = await asyncio.to_thread(cleanup.wipe)
+                if self.on_wipe:
+                    self.on_wipe()
+                return web.json_response({"ok": True, "removed": removed})
+            if method not in METHODS:
+                raise web.HTTPNotFound()
+            fn = getattr(self.core, method)
+            res = fn(**args)
+            if asyncio.iscoroutine(res):
+                res = await res
+            return web.json_response(res if isinstance(res, dict) else {"ok": True, "value": res})
+        except TypeError as e:
+            return web.json_response({"ok": False, "message": f"잘못된 요청: {e}"}, status=400)
+
+    async def events(self, request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse(heartbeat=30)
+        await ws.prepare(request)
+
+        async def push(msg: dict) -> None:
+            if not ws.closed:
+                try:
+                    await ws.send_json(msg, dumps=lambda o: json.dumps(o, ensure_ascii=False, default=str))
+                except Exception:
+                    pass
+        await push({"kind": "snapshot", "data": self.core.snapshot()})
+        self.core.subscribers.add(push)
+        try:
+            async for m in ws:
+                if m.type == WSMsgType.ERROR:
+                    break
+        finally:
+            self.core.subscribers.discard(push)
+        return ws

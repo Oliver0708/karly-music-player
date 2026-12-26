@@ -1,0 +1,47 @@
+# Karly Music Player
+
+혼자 들을 때는 내 PC에서 원음(하이레스)으로 듣고, **음악 공유**를 누르면 링크를 복사하거나 디스코드 봇 칼리로 통화방에서 다 같이 듣는 데스크톱 앱입니다. Mac과 윈도우에서 씁니다.
+
+칼리가 있는 디스코드 서버의 친구들이 쓰려고 만든 앱입니다. 다 같이 듣기는 그 서버에서 접속 주소를 받아야 됩니다. 혼자 듣기는 주소 없이도 됩니다.
+
+받기, 처음 열기, 지우기는 [packaging/FRIENDS.md](packaging/FRIENDS.md)를 보세요.
+
+## 이 PC에 남기는 것
+
+| 무엇 | Mac | 윈도우 |
+|---|---|---|
+| 로그인 토큰 | 키체인 'Karly Music Player' | 자격 증명 관리자 'Karly Music Player' |
+| 설정 | ~/Library/Application Support/Karly | %APPDATA%\Karly |
+| 캐시 | ~/Library/Caches/Karly | %LOCALAPPDATA%\Karly\Cache |
+| 기록 | ~/Library/Logs/Karly | %LOCALAPPDATA%\Karly\Logs |
+
+채팅 내용은 저장하지 않습니다. 앱의 **설정 → 모두 지우고 닫기**나 같이 들어 있는 지우기 파일로 전부 지워집니다. 디스코드와 칼리는 건드리지 않습니다.
+
+## 소스로 켜기
+
+파이썬 3.10 이상과 ffmpeg가 필요합니다.
+
+```bash
+bash install_dev.sh               # 이 폴더에 .venv 하나만 만듦
+.venv/bin/python -m karly_app
+bash uninstall_dev.sh             # .venv와 앱이 남긴 것 지우기
+```
+
+윈도우는 `install_dev.ps1`과 `uninstall_dev.ps1`입니다.
+
+## 묶기
+
+`.github/workflows/build.yml`이 Mac 둘(애플칩, 인텔)과 윈도우용을 묶고, 묶은 앱이 스스로 검사(`--selftest`)를 통과해야 결과를 남깁니다. `v0.1.0` 같은 태그를 올리면 릴리스 초안까지 만들고, 공개는 사람이 합니다.
+
+직접 묶을 때는 `packaging/build_mac.sh`나 `packaging\build_windows.ps1`을 씁니다. 접속 주소와 지문은 `defaults.json`에 넣지 않습니다. 들어 있으면 GitHub 묶기가 멈춥니다.
+
+## 폴더
+
+```
+karly_app/    앱 (core 중심, gate 칼리 연결, player 재생, media 곡 정보, encoder 인코딩, ui 화면)
+packaging/    묶기
+uninstall/    설치와 지우기
+tests/        시험
+```
+
+같이 들어 있는 다른 프로그램은 [THIRD_PARTY.md](THIRD_PARTY.md)에 있습니다.

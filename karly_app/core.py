@@ -1,0 +1,763 @@
+"""앱의 중심: 대기열과 혼자 듣기, 칼리 연결, 다 같이 듣기, 채팅, 같이 듣는 사람, 상태 표시, 새 버전 안내.
+
+화면(ui/)은 server.py를 거쳐 이 클래스의 메서드를 부르고, 바뀐 상태는 emit으로 받습니다.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import re
+import time
+import webbrowser
+from collections import deque
+from typing import Awaitable, Callable, Optional
+
+from . import APP_NAME, APP_VERSION, media, updater
+from .cache import ImageCache, emoji_url
+from .gate import SHARE_REASONS, GateLink, ShareRun, device_name
+from .media import Track
+from .player import LocalPlayer
+from .presence import Presence
+from .previews import Previewer, first_link
+from .settings import Settings
+from .vault import Vault
+
+log = logging.getLogger("karly.core")
+MAX_UPLOAD = 100 * 1024 * 1024
+CHAT_KEEP = 200
+EMOJI_RE = re.compile(r"<a?:(\w{2,32}):(\d{5,25})>")
+
+
+class Core:
+    def __init__(self, loop: Optional[asyncio.AbstractEventLoop] = None, presence: Optional[Presence] = None,
+                 browser: Callable[[str], object] = webbrowser.open):
+        self.loop = loop or asyncio.get_event_loop()
+        self.settings = Settings()
+        self.vault = Vault()
+        self.browser = browser
+        self.subscribers: set[Callable[[dict], Awaitable[None]]] = set()
+        self.images = ImageCache()
+        self.previewer = Previewer()
+        self.presence = presence or Presence()
+        self.presence.configure(self.settings.get("discord_client_id"), self.settings.get("presence"))
+        self.player = LocalPlayer(self._on_local_end, self.settings.get("volume"), self._on_local_error)
+        self.gate = GateLink(lambda: self.settings.get("gate_url"), lambda: self.settings.get("pin"),
+                             self.vault.get, self._on_gate_event)
+        self.queue: list[Track] = []
+        self.index = -1
+        self.conn: dict = {"state": "off"}
+        self.me: dict = {}
+        self.guilds: list[dict] = []
+        self.features: list[str] = []
+        self.update: dict = {"available": False, "required": False, "latest": None, "download": None}
+        self.together: Optional[dict] = None      # {"guild_id", "run": ShareRun, "phase", ...} 다 같이 듣는 중
+        self.share_state: dict = {}
+        self.share_checks: dict[str, dict] = {}
+        self.chat = {"guild_id": None, "joined": False, "messages": deque(maxlen=CHAT_KEEP), "muted_until": None,
+                     "listeners": [], "emojis": [], "notice": ""}
+        self.hidden: set[int] = set()            # 내가 신고해서 가린 메시지
+        self.busy = ""
+        self.preparing = ""             # 음원을 준비 중인 곡 id (재생 버튼을 또 눌러도 다시 시작하지 않게)
+        self._tick: Optional[asyncio.Task] = None
+        self.window_ops: dict[str, Callable[[], None]] = {}   # 앱 창: close, hide (main.py가 채움)
+
+    # ---------------------------------------------------------------- 시작과 끝
+    async def start(self) -> None:
+        self.gate.start()
+        self._tick = asyncio.create_task(self._ticker())
+        asyncio.create_task(self._check_update_url())
+
+    async def shutdown(self) -> None:
+        """앱을 닫을 때: 다 같이 듣는 중이면 칼리에게 넘기고(handoff) 끔."""
+        if self.together and self.together.get("run") and self.together["run"].phase in ("live", "paused"):
+            await self.together["run"].handoff()
+            await asyncio.sleep(0.3)
+        self.player.stop()
+        self.presence.shutdown()
+        if self._tick:
+            self._tick.cancel()
+        await self.gate.stop()
+
+    # ---------------------------------------------------------------- 화면으로 알리기
+    def emit(self, kind: str, data: Optional[dict] = None) -> None:
+        msg = {"kind": kind, "data": data if data is not None else {}}
+
+        def go():
+            for fn in list(self.subscribers):
+                asyncio.ensure_future(fn(msg))
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is self.loop:
+            go()
+        else:
+            self.loop.call_soon_threadsafe(go)
+
+    def snapshot(self) -> dict:
+        return {
+            "app": {"name": APP_NAME, "version": APP_VERSION},
+            "conn": self.conn, "me": self.me, "guilds": self.guilds, "features": self.features,
+            "queue": [t.public() for t in self.queue], "index": self.index,
+            "player": self._player_state(), "together": self._together_public(), "share": self.share_state,
+            "chat": self._chat_public(), "update": self.update,
+            "presence": self.presence.status, "settings": self.public_settings(), "busy": self.busy,
+            "token_store": self.vault.where,
+        }
+
+    def public_settings(self) -> dict:
+        s = dict(self.settings.values)
+        s["logged_in"] = bool(self.vault.get())
+        return s
+
+    def _together_public(self) -> Optional[dict]:
+        if not self.together:
+            return None
+        t = {k: v for k, v in self.together.items() if k != "run"}
+        run = self.together.get("run")
+        if run:
+            t.update(phase=run.phase, played_ms=run.played_ms, bitrate_k=run.bitrate_k, queue_pos=run.queue_pos,
+                     reason=run.reason, track_id=run.track.id)
+        return t
+
+    def _chat_public(self) -> dict:
+        c = dict(self.chat)
+        c["messages"] = [m for m in self.chat["messages"] if m.get("id") not in self.hidden]
+        c["listeners"] = [self._decorate_person(p) for p in self.chat["listeners"]]
+        c["emojis"] = [{**e, "img": self.images.local_name(emoji_url(e["id"], e.get("animated", False)))}
+                       for e in self.chat["emojis"] if str(e.get("id", "")).isdigit()]
+        return c
+
+    async def _ticker(self) -> None:
+        """재생 위치를 1초마다 화면에 알리고 상태 표시를 맞춤."""
+        last_presence = None
+        while True:
+            await asyncio.sleep(1.0)
+            self.emit("tick", {"player": self._player_state(), "together": self._together_public(),
+                               "presence": self.presence.status})
+            cur = self.current
+            run = self.together.get("run") if self.together else None
+            if cur and (self.player.playing or run):
+                paused = (run.phase == "paused") if run else self.player.paused
+                pos = run.played_ms if run else self.player.position_ms
+                key = (cur.id, paused, bool(run), pos // 15000)
+                if key != last_presence:
+                    self.presence.show(cur.title, cur.artist, pos, cur.duration_ms, bool(run), paused)
+                    last_presence = key
+            elif last_presence is not None:
+                self.presence.clear()
+                last_presence = None
+
+    # ---------------------------------------------------------------- 대기열과 혼자 듣기
+    @property
+    def current(self) -> Optional[Track]:
+        return self.queue[self.index] if 0 <= self.index < len(self.queue) else None
+
+    def _queue_changed(self) -> None:
+        self.emit("queue", {"queue": [t.public() for t in self.queue], "index": self.index})
+
+    async def add_files(self, files: list[str], play: bool = False) -> int:
+        tracks = []
+        for f in files:
+            if os.path.isfile(f):
+                tracks.append(await asyncio.to_thread(media.probe_file, f))
+        return await self._add(tracks, play)
+
+    async def add_web(self, query: str, play: bool = False) -> dict:
+        query = (query or "").strip()
+        if not query:
+            return {"ok": False, "message": "링크나 검색어를 넣어 주세요."}
+        self._busy("곡을 찾는 중…")
+        try:
+            t = await asyncio.to_thread(media.from_web, query)
+        except ImportError:
+            return {"ok": False, "message": "yt-dlp가 없어서 링크로 못 찾아요."}
+        except Exception as e:
+            return {"ok": False, "message": f"곡을 찾지 못했어요 ({type(e).__name__})"}
+        finally:
+            self._busy("")
+        await self._add([t], play)
+        return {"ok": True, "track": t.public()}
+
+    def _busy(self, text: str) -> None:
+        self.busy = text
+        self.emit("busy", {"text": text})
+
+    async def _add(self, tracks: list[Track], play: bool) -> int:
+        if not tracks:
+            return 0
+        first = len(self.queue)
+        self.queue.extend(tracks)
+        self._queue_changed()
+        asyncio.ensure_future(self._load_covers(tracks))
+        if play or self.index < 0:
+            await self.play_index(first)
+        return len(tracks)
+
+    async def _load_covers(self, tracks: list[Track]) -> None:
+        """앨범 커버는 재생을 막지 않게 뒤에서 받음. 못 받으면 지금처럼 색으로 그림."""
+        for t in tracks:
+            if t.kind == "web":
+                name = await self.images.fetch(t.thumb)
+            else:
+                name = await asyncio.to_thread(self.images.save_file_cover, t.src, media.extract_cover)
+            if name and self.images.path_of(name):
+                t.cover = name
+                self._queue_changed()
+
+    async def play_index(self, i: int, start_ms: int = 0) -> None:
+        if not 0 <= i < len(self.queue):
+            return
+        self.index = i
+        t = self.queue[i]
+        self._queue_changed()
+        if self.together:
+            await self._share_current(start_ms)
+            return
+        await self._play_local(t, start_ms)
+
+    async def _play_local(self, t: Track, start_ms: int = 0) -> None:
+        self._prep_gen = gen = getattr(self, "_prep_gen", 0) + 1       # 준비하는 사이 다른 곡을 누르면 앞의 것은 버림
+        if t.kind == "web":
+            self.player.stop()
+            self.preparing = t.id
+            self._busy("음원을 준비하는 중…")
+            self.emit("player", self._player_state())
+            try:
+                await asyncio.to_thread(media.get_ready, t, self._say_wait)
+            except Exception as e:
+                logging.getLogger("karly").warning("resolve failed: %s %s", type(e).__name__, e)
+                if gen == self._prep_gen:
+                    self.emit("toast", {"text": f"음원을 다시 찾지 못했어요 ({type(e).__name__})"})
+                return
+            finally:
+                if gen == self._prep_gen:
+                    self.preparing = ""
+                    self._busy("")
+                    self.emit("player", self._player_state())
+            if gen != self._prep_gen or self.together or self.current is not t:
+                return
+        self.player.play(t, start_ms)
+        self.emit("player", self._player_state())
+
+    def _say_wait(self, left: float) -> None:              # 작업 스레드에서 불림
+        self.loop.call_soon_threadsafe(self._busy, f"유튜브가 음원을 열어 주기를 기다리는 중… (약 {int(left) + 1}초)")
+
+    def _on_local_error(self, text: str) -> None:           # 재생 스레드에서 불림
+        def go():
+            if self.current:
+                self.current.found_at = 0.0                 # 다음에 누르면 주소를 새로 찾음
+            self.emit("toast", {"text": text})
+            self.emit("player", self._player_state())
+        self.loop.call_soon_threadsafe(go)
+
+    def _player_state(self) -> dict:
+        return {**self.player.state(), "preparing": bool(self.preparing)}
+
+    def _on_local_end(self, track: Track) -> None:      # 재생 스레드에서 불림
+        def nxt():
+            if self.current is track and not self.together:
+                asyncio.ensure_future(self.next())
+        self.loop.call_soon_threadsafe(nxt)
+
+    async def toggle(self) -> None:
+        run = self.together.get("run") if self.together else None
+        if run:
+            await (run.resume() if run.phase == "paused" else run.pause())
+            return
+        if self.preparing:
+            self._prep_gen += 1                             # 준비 중에 누르면 취소
+            self.preparing = ""
+            self._busy("")
+            self.emit("player", self._player_state())
+            return
+        if self.player.playing:
+            self.player.resume() if self.player.paused else self.player.pause()
+        elif self.current:
+            await self._play_local(self.current, self.player.position_ms if self.player.track is self.current else 0)
+        elif self.queue:
+            await self.play_index(0)
+        self.emit("player", self._player_state())
+
+    async def next(self) -> None:
+        if self.index + 1 < len(self.queue):
+            await self.play_index(self.index + 1)
+        else:
+            self.player.stop()
+            if self.together:
+                await self._end_together("대기열이 끝났어요.")
+            self.emit("player", self._player_state())
+
+    async def prev(self) -> None:
+        if self.player.position_ms > 4000 and not self.together:
+            self.player.seek(0)
+        elif self.index > 0:
+            await self.play_index(self.index - 1)
+
+    async def seek(self, pos_ms: int) -> None:
+        run = self.together.get("run") if self.together else None
+        if run:
+            await run.seek(pos_ms)
+        else:
+            self.player.seek(pos_ms)
+        self.emit("player", self._player_state())
+
+    def set_volume(self, v: float) -> None:
+        self.player.set_volume(v)
+        self.settings.update({"volume": self.player.volume})
+
+    async def remove(self, i: int) -> None:
+        if 0 <= i < len(self.queue):
+            if i == self.index:
+                self.player.stop()
+                self.queue.pop(i)
+                self.index = i if i < len(self.queue) else len(self.queue) - 1
+            else:
+                self.queue.pop(i)
+                if i < self.index:
+                    self.index -= 1
+            self._queue_changed()
+
+    async def move(self, i: int, j: int) -> None:
+        if 0 <= i < len(self.queue) and 0 <= j < len(self.queue):
+            cur = self.current
+            t = self.queue.pop(i)
+            self.queue.insert(j, t)
+            self.index = self.queue.index(cur) if cur in self.queue else -1
+            self._queue_changed()
+
+    async def library(self) -> dict:
+        folder = self.settings.get("music_dir")
+        if not folder or not os.path.isdir(folder):
+            return {"folder": folder, "files": [], "message": "내 음악 폴더를 골라 주세요."}
+        files = await asyncio.to_thread(media.scan_folder, folder)
+        return {"folder": folder, "files": files}
+
+    # ---------------------------------------------------------------- 공유: 링크 복사
+    def share_link(self) -> dict:
+        t = self.current
+        if not t:
+            return {"ok": False, "message": "지금 듣는 곡이 없어요."}
+        text = media.link_for(t, self.settings.get("share_link_template"))
+        return {"ok": True, "text": text, "has_link": bool(t.page_url),
+                "note": "" if t.page_url else "내 PC에만 있는 곡이라 링크가 없어서 곡 이름만 복사해요."}
+
+    # ---------------------------------------------------------------- 공유: 칼리로 다 같이 듣기
+    async def check_share(self, guild_id: str) -> dict:
+        guild_id = str(guild_id or "").strip()
+        if not guild_id.isdigit():
+            return {"ok": False, "reason": "no_guild", "message": "서버를 골라 주세요."}
+        if "share_check" not in self.features:
+            return {"ok": None, "message": "칼리 쪽 접속구가 미리 확인을 지원하지 않아요. 누르면 바로 확인해요."}
+        fut = self.loop.create_future()
+        self.share_checks[guild_id] = {"future": fut}
+        if not await self.gate.send({"type": "share_check", "guild_id": guild_id}):
+            return {"ok": False, "reason": "offline", "message": "칼리에 연결되어 있지 않아요."}
+        try:
+            res = await asyncio.wait_for(fut, 8)
+        except asyncio.TimeoutError:
+            return {"ok": None, "message": "칼리가 대답하지 않아요."}
+        res["message"] = "" if res.get("ok") else SHARE_REASONS.get(res.get("reason"), "지금은 칼리로 재생할 수 없어요.")
+        return res
+
+    async def start_together(self, guild_id: str) -> dict:
+        guild_id = str(guild_id or "").strip()
+        if not self.current:
+            return {"ok": False, "message": "먼저 곡을 골라 주세요."}
+        if not guild_id.isdigit():
+            return {"ok": False, "message": "서버를 골라 주세요."}
+        if not self.vault.get():
+            return {"ok": False, "message": "먼저 로그인해 주세요."}
+        if self.together and self.together.get("run"):
+            await self._stop_run(self.together["run"], handoff=False)
+        self.settings.update({"guild_id": guild_id})
+        name = next((g["name"] for g in self.guilds if g["id"] == guild_id), guild_id)
+        self.together = {"guild_id": guild_id, "guild_name": name, "message": ""}
+        self._prep_gen = getattr(self, "_prep_gen", 0) + 1      # 혼자 듣기를 준비 중이었으면 그만둠
+        self.preparing = ""
+        start = self.player.position_ms if self.player.track is self.current else 0
+        if not self.settings.get("hear_while_sharing"):
+            self.player.stop()                      # 앱 소리는 꺼서 통화방 소리와 두 번 들리지 않게
+        await self.join_chat(guild_id)
+        await self._share_current(start)
+        return {"ok": True}
+
+    async def _fallback_for(self, t: Track) -> tuple[Optional[str], str]:
+        """칼리가 이어받을 때 쓸 대체 링크. 링크 곡은 원래 링크, 내 PC 곡은 올리기나 같은 곡 찾기."""
+        if t.kind == "web":
+            return (t.page_url if t.page_url.startswith("https://") else None), ""
+        if self.settings.get("upload_local") and os.path.getsize(t.src) <= MAX_UPLOAD:
+            self._busy("칼리에 파일을 미리 올리는 중… (끊겨도 칼리가 이어서 틀 수 있게)")
+            try:
+                fb, err = await self.gate.upload(t.src, self.vault.get() or "")
+            finally:
+                self._busy("")
+            if fb:
+                return fb, ""
+            note = err
+        else:
+            note = "파일이 100MB보다 커서 칼리에 올리지 않았어요." if self.settings.get("upload_local") else ""
+        if self.settings.get("fallback_search"):
+            url = await asyncio.to_thread(media.find_fallback, t)
+            if url:
+                return url, ""
+        return None, (note + " " if note else "") + "끊기면 칼리가 이 곡을 이어서 틀 수 없어요(다음 곡으로 넘어가요)."
+
+    async def _share_current(self, start_ms: int = 0) -> None:
+        t = self.current
+        if not t or not self.together:
+            return
+        old = self.together.get("run")
+        if old and old.phase in ("starting", "queued", "live", "paused"):
+            await self._stop_run(old, handoff=False)
+        fallback, note = await self._fallback_for(t)
+        self.together["message"] = note
+
+        async def prepare(track: Track) -> Track:
+            if track.kind != "web":
+                return track
+            try:
+                return await asyncio.to_thread(media.get_ready, track, self._say_wait)
+            finally:
+                self._busy("")
+        run = ShareRun(self.settings.get("gate_url"), self.settings.get("pin"), self.vault.get() or "", t,
+                       self.together["guild_id"], start_ms, fallback, self._on_share, prepare=prepare)
+        self.together["run"] = run
+        run.start()
+        asyncio.create_task(self._after_run(run))
+        self.emit("together", self._together_public())
+
+    async def _stop_run(self, run: ShareRun, handoff: bool) -> None:
+        await (run.handoff() if handoff else run.stop())
+        try:
+            await asyncio.wait_for(run.wait(), 3)
+        except asyncio.TimeoutError:
+            if run.task:
+                run.task.cancel()
+
+    def _on_share(self, kind: str, data: dict) -> None:
+        self.share_state = data
+        self.emit("together", self._together_public())
+        if data.get("phase") == "karly" and data.get("now", {}).get("by") == "karly":
+            self.emit("toast", {"text": "칼리가 이 곡을 이어서 직접 틀어요."})
+
+    async def _after_run(self, run: ShareRun) -> None:
+        """한 곡이 끝났을 때: 끝까지 들었거나 스킵이면 다음 곡을 다시 내 PC에서 송출."""
+        await run.wait()
+        if not self.together or self.together.get("run") is not run:
+            return
+        if run.phase == "finished" and run.end_reason in ("finished", "skipped"):
+            if self.index + 1 < len(self.queue):
+                self.index += 1
+                self._queue_changed()
+                await self._share_current(0)
+            else:
+                await self._end_together("대기열의 곡을 다 틀었어요.")
+        elif run.phase == "finished" and run.end_reason in ("stopped", "stopped_by_app"):
+            await self._end_together("서버 재생을 끝냈어요." if run.end_reason == "stopped_by_app"
+                                     else "통화방에서 누군가 정지를 눌렀어요.", resume_local=False)
+        elif run.phase == "denied":
+            await self._end_together(run.reason, keep_message=True)
+        elif run.phase == "karly":
+            self.together["message"] = "칼리가 지금 곡을 이어서 틀고 있어요. 다음 곡을 다시 내 PC에서 송출할 수 있어요."
+            self.together["can_resend"] = True
+            self.emit("together", self._together_public())
+        elif run.phase == "error":
+            run.track.found_at = 0.0                        # 다시 송출하면 주소를 새로 찾음
+            self.together["message"] = run.reason
+            self.together["can_resend"] = True
+            self.emit("together", self._together_public())
+
+    async def resend(self) -> dict:
+        """끊긴 뒤 '다시 송출하기': 다음 곡부터 내 PC에서. 칼리가 틀고 있는 곡 뒤 대기열로 들어감."""
+        if not self.together:
+            return {"ok": False}
+        self.together.pop("can_resend", None)
+        run = self.together.get("run")
+        if run and run.phase == "error" and run.end_reason == "":
+            await self._share_current(run.played_ms)         # 연결만 끊겼던 곡이면 그 자리부터
+        elif self.index + 1 < len(self.queue):
+            self.index += 1
+            self._queue_changed()
+            await self._share_current(0)
+        else:
+            await self._end_together("다음 곡이 없어요.")
+        return {"ok": True}
+
+    async def handoff(self) -> dict:
+        """칼리에게 넘기기: 칼리가 지금 자리부터 직접 틀고, 내 PC는 송출을 멈춤."""
+        run = self.together.get("run") if self.together else None
+        if run and run.phase in ("live", "paused"):
+            if not run.fallback:
+                return {"ok": False, "message": "이 곡은 대체 링크가 없어서 칼리가 이어서 틀 수 없어요."}
+            await run.handoff()
+            await self._end_together("칼리에게 넘겼어요. 칼리가 이 곡을 마저 틀어요.", resume_local=False)
+            return {"ok": True}
+        return {"ok": False}
+
+    async def stop_together(self) -> dict:
+        run = self.together.get("run") if self.together else None
+        if run and run.phase in ("starting", "queued", "live", "paused"):
+            await self._stop_run(run, handoff=False)
+        await self._end_together("서버 재생을 끝냈어요.", resume_local=False)
+        return {"ok": True}
+
+    async def _end_together(self, message: str, resume_local: bool = False, keep_message: bool = False) -> None:
+        pos = self.together["run"].played_ms if self.together and self.together.get("run") else 0
+        self.together = None
+        self.emit("together", None)
+        self.emit("toast", {"text": message})
+        if resume_local and self.current:
+            await self._play_local(self.current, pos)
+        elif self.current:
+            self.player.track, self.player._base_ms = self.current, pos    # 다시 재생 누르면 그 자리부터
+
+    # ---------------------------------------------------------------- 칼리 연결 이벤트
+    def _on_gate_event(self, kind: str, data: dict) -> None:
+        if kind == "conn":
+            self.conn = data
+            if data.get("state") in ("update_required",):
+                self.update.update(required=True, download=data.get("download") or self.settings.get("download_url"),
+                                   latest=data.get("latest"))
+                self.emit("update", self.update)
+            self.emit("conn", data)
+        elif kind == "hello":
+            self.me = {"user_id": data.get("user_id"), "name": data.get("name"), "avatar": data.get("avatar"),
+                       "days_left": data.get("days_left"),
+                       "img": self.images.local_name(data.get("avatar") or "")}
+            self.features = list(data.get("features") or [])
+            self.guilds = list(data.get("guilds") or [])
+            if updater.newer(data.get("latest_app")):
+                self.update.update(available=True, latest=data.get("latest_app"),
+                                   download=data.get("download") or self.settings.get("download_url"))
+                self.emit("update", self.update)
+            self.emit("me", {"me": self.me, "guilds": self.guilds, "features": self.features})
+            asyncio.ensure_future(self._cache_people([self.me] + [{"avatar": g.get("icon")} for g in self.guilds]))
+        elif kind == "login_expired":
+            self.vault.delete()                       # 저장한 토큰을 지우고 로그인 화면으로
+            self.me = {}
+            self.emit("me", {"me": {}, "guilds": [], "features": []})
+        elif kind == "gate":
+            self._on_gate_msg(data)
+
+    def _on_gate_msg(self, d: dict) -> None:
+        kind = d.get("type")
+        if kind == "share_check":
+            pending = self.share_checks.pop(str(d.get("guild_id")), None)
+            if pending and not pending["future"].done():
+                pending["future"].set_result(dict(d))
+        elif kind == "chat_joined":
+            self.chat.update(guild_id=d.get("guild_id"), joined=True, muted_until=d.get("muted_until"),
+                             listeners=list(d.get("listeners") or []), emojis=list(d.get("emojis") or []), notice="")
+            self.emit("chat", self._chat_public())
+            asyncio.ensure_future(self._cache_people(self.chat["listeners"]))
+            asyncio.ensure_future(self._cache_emojis(self.chat["emojis"]))
+        elif kind == "chat_join_denied":
+            self.chat.update(joined=False, notice=SHARE_REASONS.get(d.get("reason"), "채팅방에 들어가지 못했어요.")
+                             if d.get("reason") != "not_in_voice" else "통화방에 들어가면 같이 듣는 사람과 채팅할 수 있어요.")
+            self.emit("chat", self._chat_public())
+        elif kind == "chat":
+            m = {"id": d.get("id"), "user_id": d.get("user_id"), "name": d.get("name") or f"멤버 {str(d.get('user_id'))[-4:]}",
+                 "avatar": d.get("avatar"), "text": d.get("text", ""), "at": d.get("at") or int(time.time()),
+                 "mine": str(d.get("user_id")) == str(self.me.get("user_id"))}
+            self._decorate_msg(m)
+            self.chat["messages"].append(m)
+            self.emit("chat_msg", m)
+            asyncio.ensure_future(self._cache_people([m]))
+            found = [{"id": mm.group(2), "animated": mm.group(0).startswith("<a:")} for mm in EMOJI_RE.finditer(m["text"])]
+            if found:                                   # 다른 서버 이모지도 받는 내 앱이 직접 받아 둠
+                asyncio.ensure_future(self._cache_emojis(found[:20]))
+            link = first_link(m["text"])
+            if link and self.settings.get("link_previews"):
+                asyncio.ensure_future(self._preview(m, link))
+        elif kind == "chat_denied":
+            text = "너무 빨라요. 잠깐 뒤에 보내 주세요." if d.get("reason") == "too_fast" else "채팅이 잠시 막혀 있어요."
+            if d.get("reason") == "muted":
+                self.chat["muted_until"] = d.get("until")
+            self.emit("toast", {"text": text})
+            self.emit("chat", self._chat_public())
+        elif kind == "chat_muted":
+            self.chat["muted_until"] = d.get("until")
+            self.emit("chat", self._chat_public())
+        elif kind == "chat_report_ok":
+            self.emit("toast", {"text": "신고했어요. 관리자에게 그 메시지만 전달돼요."})
+        elif kind == "chat_report_failed":
+            self.emit("toast", {"text": "10분이 지난 메시지는 신고할 수 없어요."})
+        elif kind == "listeners":
+            if str(d.get("guild_id")) == str(self.chat.get("guild_id")):
+                self.chat["listeners"] = list(d.get("people") or [])
+                self.emit("chat", self._chat_public())
+                asyncio.ensure_future(self._cache_people(self.chat["listeners"]))
+
+    async def _preview(self, m: dict, link: str) -> None:
+        p = await self.previewer.preview(link)
+        if p:
+            m["preview"] = p
+            self.emit("chat_preview", {"id": m["id"], "preview": p})
+
+    async def _cache_people(self, people: list[dict]) -> None:
+        changed = False
+        for p in people:
+            url = p.get("avatar")
+            if url and await self.images.fetch(url):
+                changed = True
+        if changed:
+            self.emit("images", {})
+
+    async def _cache_emojis(self, emojis: list[dict]) -> None:
+        for e in emojis[:300]:
+            try:
+                await self.images.fetch(emoji_url(e["id"], e.get("animated", False)))
+            except (KeyError, ValueError):
+                continue
+        self.emit("images", {})
+
+    def image_name(self, url: str) -> Optional[str]:
+        return self.images.local_name(url)
+
+    def _decorate_person(self, p: dict) -> dict:
+        p = dict(p)
+        p["img"] = self.images.local_name(p.get("avatar") or "")
+        return p
+
+    def _decorate_msg(self, m: dict) -> dict:
+        m["img"] = self.images.local_name(m.get("avatar") or "")
+        m["emoji_imgs"] = {mm.group(2): self.images.local_name(emoji_url(mm.group(2), mm.group(0).startswith("<a:")))
+                           for mm in EMOJI_RE.finditer(m["text"])}
+        return m
+
+    # ---------------------------------------------------------------- 채팅
+    async def join_chat(self, guild_id: str) -> None:
+        if self.chat.get("guild_id") != guild_id:
+            self.chat.update(guild_id=guild_id, joined=False, listeners=[], emojis=[])
+            self.chat["messages"].clear()
+        await self.gate.join_chat(str(guild_id))
+
+    async def send_chat(self, text: str) -> dict:
+        text = (text or "").strip()
+        if not text:
+            return {"ok": False}
+        if not self.chat.get("joined"):
+            return {"ok": False, "message": self.chat.get("notice") or "채팅방에 들어가 있지 않아요."}
+        if len(text) > 500:
+            return {"ok": False, "message": "500자까지 보낼 수 있어요."}
+        ok = await self.gate.send({"type": "chat", "text": text})
+        return {"ok": ok, "message": "" if ok else "칼리에 연결되어 있지 않아요."}
+
+    async def report(self, msg_id: int, reason: str = "") -> dict:
+        self.hidden.add(int(msg_id))                 # 신고한 메시지는 내 화면에서 바로 가림
+        self.emit("chat", self._chat_public())
+        ok = await self.gate.send({"type": "chat_report", "id": int(msg_id), "reason": reason[:100]})
+        return {"ok": ok}
+
+    # ---------------------------------------------------------------- 로그인
+    async def login(self) -> dict:
+        if not self.settings.get("gate_url"):
+            return {"ok": False, "message": "설정에서 칼리 접속 주소를 먼저 넣어 주세요."}
+        try:
+            res = await self.gate.login(device_name(self.settings.get("device_name")), browser=self.browser)
+        except OSError as e:
+            logging.getLogger("karly").warning("login failed: %s %s", type(e).__name__, e)
+            if getattr(e, "errno", None) in (48, 98, 10048):     # 로그인용 포트가 사용 중(Mac, Linux, Windows)
+                return {"ok": False, "message": "다른 프로그램이 로그인용 포트(53682)를 쓰고 있어요. 잠시 뒤 다시 눌러 주세요."}
+            return {"ok": False, "message": f"칼리에 연결할 수 없어요 ({type(e).__name__})"}
+        except Exception as e:
+            return {"ok": False, "message": f"칼리에 연결할 수 없어요 ({type(e).__name__})"}
+        return self._paired(res)
+
+    async def pair(self, code: str) -> dict:
+        try:
+            res = await self.gate.pair(code, device_name(self.settings.get("device_name")))
+        except Exception as e:
+            return {"ok": False, "message": f"칼리에 연결할 수 없어요 ({type(e).__name__})"}
+        return self._paired(res)
+
+    def _paired(self, res: dict) -> dict:
+        if res.get("type") == "paired" and res.get("token"):
+            self.vault.set(res["token"])
+            self.gate.reconnect()
+            self.emit("settings", self.public_settings())
+            return {"ok": True}
+        reason = res.get("reason") or res.get("type")
+        return {"ok": False, "reason": reason, "message": {
+            "oauth_off": "칼리 쪽에 디스코드 로그인 창이 아직 설정되지 않았어요. 관리자에게 받은 연결 코드를 넣어 주세요.",
+            "no_karly_server": "칼리가 있는 서버의 멤버만 로그인할 수 있어요.",
+            "discord": "디스코드 확인에 실패했어요. 다시 해 주세요.",
+            "use_login": "연결 코드 대신 디스코드로 로그인해 주세요.",
+            "pair_failed": "코드가 틀렸거나 5분이 지났어요.",
+            "timeout": "로그인 창에서 승인하지 않아 취소됐어요.",
+            "cancelled": "로그인이 취소됐어요.",
+            "replaced": "새로 연 로그인 창에서 승인해 주세요.",
+            "update_required": "Karly 앱이 옛 버전이에요. 새 버전을 받아 주세요.",
+            "gate_outdated": "칼리 쪽 접속구가 옛 버전이에요.",
+        }.get(reason, "연결하지 못했어요.")}
+
+    async def logout(self) -> dict:
+        """이 기기만 로그아웃: 칼리 쪽 토큰과 이 PC의 키체인 항목을 지움."""
+        if self.together:
+            await self.stop_together()
+        await self.gate.logout()
+        self.vault.delete()
+        self.me, self.guilds = {}, []
+        self.chat.update(guild_id=None, joined=False, listeners=[], emojis=[])
+        self.chat["messages"].clear()
+        self.gate.reconnect()
+        self.emit("me", {"me": {}, "guilds": [], "features": []})
+        return {"ok": True}
+
+    # ---------------------------------------------------------------- 설정과 새 버전
+    async def save_settings(self, changes: dict) -> dict:
+        before = (self.settings.get("gate_url"), self.settings.get("pin"))
+        joined = str(changes.get("gate_url") or "").strip()
+        if "#" in joined:                       # 한 줄 접속 주소: wss://주소:포트/karly#지문 (친구들이 한 번만 붙여넣게)
+            changes["gate_url"], _, changes["pin"] = joined.partition("#")
+        pin = str(changes.get("pin", self.settings.get("pin")) or "").replace(":", "").strip()
+        if pin and not re.fullmatch(r"[0-9a-fA-F]{64}", pin):
+            return {"ok": False, "message": "인증서 지문은 SHA-256(16진수 64자리)이에요."}
+        url = str(changes.get("gate_url", self.settings.get("gate_url")) or "").strip()
+        if url and not re.match(r"^wss?://", url):
+            return {"ok": False, "message": "접속 주소는 wss:// 로 시작해요(같은 PC 시험은 ws://)."}
+        if "pin" in changes:
+            changes["pin"] = pin.lower()
+        self.settings.update(changes)
+        self.player.set_volume(self.settings.get("volume"))
+        self.presence.configure(self.settings.get("discord_client_id"), self.settings.get("presence"))
+        if before != (self.settings.get("gate_url"), self.settings.get("pin")):
+            self.gate.reconnect()
+            self.gate.start()
+        self.emit("settings", self.public_settings())
+        return {"ok": True}
+
+    async def _check_update_url(self) -> None:
+        while True:
+            url = self.settings.get("update_url")
+            if url:
+                info = await updater.check_url(url)
+                if info and updater.newer(info["latest"]):
+                    self.update.update(available=True, latest=info["latest"],
+                                       download=info.get("download") or self.update.get("download")
+                                       or self.settings.get("download_url"))
+                    self.emit("update", self.update)
+            await asyncio.sleep(6 * 3600)
+
+    async def close_app(self, mode: str = "handoff") -> dict:
+        """다 같이 듣는 중에 창을 닫을 때: handoff(칼리에게 넘기고 닫기) / hide(창만 숨기기) / cancel."""
+        if mode == "hide" and "hide" in self.window_ops:
+            self.window_ops["hide"]()
+            return {"ok": True}
+        if mode == "handoff":
+            run = self.together.get("run") if self.together else None
+            if run and run.phase in ("live", "paused"):
+                await run.handoff()
+                await asyncio.sleep(0.3)
+            if "close" in self.window_ops:
+                self.window_ops["close"]()
+        return {"ok": True}
+
+    def open_download(self) -> dict:
+        url = self.update.get("download") or self.settings.get("download_url")
+        if url and str(url).startswith("https://"):
+            self.browser(url)
+            return {"ok": True}
+        return {"ok": False, "message": "받는 곳이 아직 정해지지 않았어요. 칼리 관리자에게 물어봐 주세요."}

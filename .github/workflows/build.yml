@@ -1,0 +1,143 @@
+name: build
+# Mac(애플칩, 인텔)과 Windows용을 묶고, 묶은 앱이 스스로 검사(--selftest)를 통과하고 창이 실제로 떠야만 결과를 남깁니다.
+# v로 시작하는 태그(v0.1.0)를 올리면 릴리스 '초안'까지 만듭니다. 공개는 사람이 GitHub에서 Publish를 눌러야 됩니다.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env: {HOMEBREW_NO_AUTO_UPDATE: "1", PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - name: ffmpeg from source
+        run: |
+          command -v pkg-config || brew install pkgconf
+          [ "$(uname -m)" = arm64 ] || command -v nasm || brew install nasm
+          bash packaging/build_ffmpeg_mac.sh "$RUNNER_TEMP/ff"
+      - name: tests
+        run: |
+          export PATH="$RUNNER_TEMP/ff:$PATH"
+          python -m pip install -q -r requirements.txt
+          for t in covers login speaker; do python tests/test_$t.py; done
+      - name: release address
+        run: python packaging/set_release.py "$GITHUB_REPOSITORY"
+      - run: bash packaging/build_mac.sh --ffmpeg "$RUNNER_TEMP/ff"
+      - name: oldest macOS that can open it
+        run: |
+          find "packaging/dist/Karly Music Player.app" -type f -print0 | while IFS= read -r -d '' f; do
+            file -b "$f" | grep -q Mach-O || continue
+            v="$(vtool -show-build -arch "$(uname -m)" "$f" 2>/dev/null | awk '/minos|^ *version /{print $2; exit}')"; echo "${v:-?} ${f#*.app/}"
+          done | sort -t. -k1,1n -k2,2n > minos.txt
+          tail -5 minos.txt; [ "$(tail -1 minos.txt | cut -d. -f1)" -le 11 ]
+      - name: selftest without Homebrew and Python
+        run: |
+          sudo mv "$(brew --prefix)/Cellar" "$(brew --prefix)/Cellar.off"
+          sudo mv "$RUNNER_TEMP/ff" "$RUNNER_TEMP/ff.off"
+          sudo mv "$pythonLocation" "$pythonLocation.off"
+          [ ! -d /Library/Frameworks/Python.framework ] || sudo mv /Library/Frameworks/Python.framework /Library/Frameworks/Python.off
+          mkdir t && ditto -x -k packaging/dist/Karly-Music-Player-mac-*.zip t
+          env -u SSL_CERT_FILE PATH=/usr/bin:/bin "$(ls -d t/*/"Karly Music Player.app")/Contents/MacOS/Karly Music Player" --selftest "$PWD/r.txt" || (cat r.txt; exit 1)
+          cat r.txt; du -sh packaging/dist/*.zip
+      - name: open the app, then uninstall
+        run: |
+          mkdir -p ~/Applications && ditto t/*/"Karly Music Player.app" ~/Applications/"Karly Music Player.app"
+          security add-generic-password -s "Karly Music Player" -a device-token -w test
+          open ~/Applications/"Karly Music Player.app"; sleep 25
+          pgrep -f "Karly Music Player.app/Contents/MacOS" || { echo "app is not running"; cat ~/Library/Logs/Karly/karly.log; exit 1; }
+          screencapture -x screen.png || true
+          osascript -e 'tell application "System Events" to get name of windows of process "Karly Music Player"' || true
+          cat ~/Library/Logs/Karly/karly.log
+          if grep -E 'ERROR|CRITICAL|Traceback' ~/Library/Logs/Karly/karly.log; then exit 1; fi
+          pkill -f "Karly Music Player.app/Contents/MacOS"; sleep 3
+          echo "--- left by the app"; find ~/Library -iname '*karly*' -prune 2>/dev/null || true
+          bash t/*/uninstall_mac.sh --yes; sleep 2
+          left="$(find ~/Library ~/Applications -iname '*karly*' -prune 2>/dev/null || true)"
+          if security find-generic-password -s "Karly Music Player" >/dev/null 2>&1; then left="$left keychain"; fi
+          [ -z "$left" ] || { echo "uninstall left: $left"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: "screen-${{ matrix.os }}", path: "screen.png", if-no-files-found: ignore}
+      - uses: actions/upload-artifact@v7
+        with: {name: "${{ matrix.os }}", path: "packaging/dist/*.zip", if-no-files-found: error}
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: choco install ffmpeg -y --no-progress
+      - name: tests
+        shell: pwsh
+        run: |
+          python -m pip install -q -r requirements.txt
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($t in "covers","login","speaker") { python tests/test_$t.py; if ($LASTEXITCODE) { exit 1 } }
+      - name: release address
+        run: python packaging/set_release.py $env:GITHUB_REPOSITORY
+      - name: build with Windows PowerShell
+        shell: powershell
+        run: |
+          $ff = Get-ChildItem C:\ProgramData\chocolatey\lib\ffmpeg* -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          .\packaging\build_windows.ps1 -FfmpegDir $ff.DirectoryName
+          Get-ChildItem packaging\dist\*.zip | ForEach-Object { "$($_.Name) $([math]::Round($_.Length / 1MB)) MB" }
+      - name: install, selftest, open, uninstall
+        shell: powershell
+        run: |
+          Expand-Archive packaging\dist\Karly-Music-Player-windows.zip t
+          powershell -NoProfile -ExecutionPolicy Bypass -File "t\Karly Music Player\install_windows.ps1"
+          $dest = "$env:LOCALAPPDATA\Programs\Karly Music Player"
+          $lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Karly Music Player.lnk"
+          if (-not (Test-Path $lnk)) { Write-Host "no start menu shortcut"; exit 1 }
+          $py = (Get-Command python).Source
+          & $py -c "import keyring; keyring.set_password('Karly Music Player', 'device-token', 'test')"
+          $env:PATH = "C:\Windows\System32;C:\Windows"; Remove-Item Env:PYTHONUTF8
+          $p = Start-Process -Wait -PassThru "$dest\Karly Music Player.exe" -ArgumentList "--selftest","$PWD\r.txt"
+          Get-Content r.txt -Encoding UTF8
+          if ($p.ExitCode -ne 0) { exit 1 }
+          $app = Start-Process -PassThru "$dest\Karly Music Player.exe"; Start-Sleep 25
+          $app.Refresh(); $log = "$env:LOCALAPPDATA\Karly\Logs\karly.log"
+          Get-Content $log -Encoding UTF8
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          try { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+            [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size); $bmp.Save("$PWD\screen.png") } catch { Write-Host $_ }
+          if ($app.HasExited) { Write-Host "app is not running: $($app.ExitCode)"; exit 1 }
+          Write-Host "window: $($app.MainWindowTitle)"
+          if (Select-String -Path $log -Pattern "ERROR|CRITICAL|Traceback") { exit 1 }
+          Stop-Process -Id $app.Id -Force; Start-Sleep 5
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$dest\uninstall_windows.ps1" -Yes
+          $all = $dest, $lnk, "$env:APPDATA\Karly", "$env:LOCALAPPDATA\Karly", "$env:TEMP\karly_uninstall.ps1"
+          for ($i = 0; $i -lt 30 -and ($all | Where-Object { Test-Path $_ }); $i++) { Start-Sleep 1 }
+          $left = @($all | Where-Object { Test-Path $_ })
+          if (cmdkey /list | Select-String "Karly") { $left += "credential" }
+          if ($left) { Write-Host "uninstall left: $left"; exit 1 }
+          Write-Host "uninstall left nothing"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: screen-windows, path: "screen.png", if-no-files-found: ignore}
+      - uses: actions/upload-artifact@v7
+        with: {name: windows, path: "packaging/dist/*.zip", if-no-files-found: error}
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {path: out, merge-multiple: true}
+      - run: gh release create "$GITHUB_REF_NAME" out/*.zip --draft --title "Karly Music Player $GITHUB_REF_NAME" --notes-file packaging/FRIENDS.md
+        env: {GH_TOKEN: "${{ github.token }}"}

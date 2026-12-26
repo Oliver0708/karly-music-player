@@ -1,0 +1,21 @@
+﻿# Windows용 "Karly Music Player" 폴더 만들기 (Windows PC에서 실행). 결과: packaging\dist\Karly Music Player\ 와 .zip
+#   .\packaging\build_windows.ps1                       ffmpeg 없이 묶음
+#   .\packaging\build_windows.ps1 -FfmpegDir C:\ffmpeg\bin   그 폴더의 ffmpeg.exe, ffprobe.exe를 넣음
+#   .\packaging\build_windows.ps1 -Clean                빌드 파일 모두 지움 (이 스크립트가 만든 것만)
+param([string]$FfmpegDir = "", [switch]$Clean)
+$ErrorActionPreference = "Stop"
+$Here = $PSScriptRoot; $Root = Split-Path $Here
+if ($Clean) { Remove-Item -Recurse -Force "$Here\.buildenv", "$Here\build", "$Here\dist" -ErrorAction SilentlyContinue; Write-Host "빌드 파일을 지웠어요."; exit 0 }
+py -3 -m venv "$Here\.buildenv"
+& "$Here\.buildenv\Scripts\python" -m pip install -q --no-cache-dir --upgrade pip
+& "$Here\.buildenv\Scripts\pip" install -q --no-cache-dir -r "$Root\requirements.txt" pyinstaller
+$add = @("--add-data", "$Root\karly_app\ui;karly_app\ui", "--add-data", "$Root\karly_app\defaults.json;karly_app")
+if ($FfmpegDir) { $add += @("--add-binary", "$FfmpegDir\ffmpeg.exe;karly_app\bin", "--add-binary", "$FfmpegDir\ffprobe.exe;karly_app\bin")
+  Write-Host "ffmpeg는 GPL이라 소스 안내(THIRD_PARTY.md)를 zip에 같이 넣어요." }
+Set-Location $Here
+& "$Here\.buildenv\Scripts\pyinstaller" --noconfirm --windowed --name "Karly Music Player" --distpath "$Here\dist" `
+  --workpath "$Here\build\pyi" --specpath "$Here\build" --collect-submodules yt_dlp @add "$Here\launch.py"
+if ($LASTEXITCODE -ne 0) { throw "pyinstaller 실패" }
+Copy-Item "$Root\uninstall\*windows.ps1", "$Root\uninstall\*.cmd", "$Root\THIRD_PARTY.md" "$Here\dist\Karly Music Player\"
+Compress-Archive -Force "$Here\dist\Karly Music Player" "$Here\dist\Karly-Music-Player-windows.zip"
+Write-Host "만들었어요: $Here\dist\Karly-Music-Player-windows.zip"

@@ -1,0 +1,132 @@
+"""Karly Music Player 시작점.
+
+  python -m karly_app                 앱 창으로 켜기 (pywebview)
+  python -m karly_app --browser       앱 창 대신 기본 브라우저로 화면 열기 (개발용)
+  python -m karly_app --uninstall-data [--yes]   이 PC에 남긴 토큰·설정·캐시 지우기
+  python -m karly_app --version
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import logging.handlers
+import sys
+import threading
+import webbrowser
+
+from . import APP_NAME, APP_VERSION, cleanup, paths
+
+
+def _logging() -> None:
+    d = paths.log_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    h = logging.handlers.RotatingFileHandler(d / "karly.log", maxBytes=512 * 1024, backupCount=2, encoding="utf-8")
+    handlers: list[logging.Handler] = [h] + ([logging.StreamHandler()] if sys.stderr is not None else [])
+    logging.basicConfig(level=logging.INFO, handlers=handlers,
+                        format="%(asctime)s %(name)s %(levelname)s %(message)s")
+
+
+def main() -> None:
+    paths.use_bundled_certs()
+    ap = argparse.ArgumentParser(prog="karly")
+    ap.add_argument("--browser", action="store_true")
+    ap.add_argument("--uninstall-data", action="store_true")
+    ap.add_argument("--yes", action="store_true")
+    ap.add_argument("--version", action="store_true")
+    ap.add_argument("--selftest", metavar="결과파일", help="묶은 앱이 제대로 도는지 스스로 확인(배포 전 검사용)")
+    a = ap.parse_args()
+    if a.selftest:
+        from .selftest import run
+        sys.exit(run(a.selftest))
+    if a.version:
+        print(APP_NAME, APP_VERSION)
+        return
+    if a.uninstall_data:
+        sys.exit(cleanup.cli(a.yes))
+    _logging()
+
+    from .core import Core
+    from .server import UIServer
+
+    loop = asyncio.new_event_loop()
+    ready = threading.Event()
+    holder: dict = {}
+    window_box: dict = {}
+
+    def pick(what: str) -> list[str]:
+        w = window_box.get("w")
+        if w is None:
+            return []
+        import webview
+        if what == "folder":
+            res = w.create_file_dialog(webview.FOLDER_DIALOG)
+        else:
+            res = w.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=True,
+                                       file_types=("음악 파일 (*.flac;*.wav;*.mp3;*.m4a;*.aac;*.ogg;*.opus;*.aiff;*.alac)",
+                                                   "모든 파일 (*.*)"))
+        return list(res or [])
+
+    def quit_all() -> None:
+        w = window_box.get("w")
+        if w is not None:
+            w.destroy()
+
+    def run_loop() -> None:
+        asyncio.set_event_loop(loop)
+        core = Core(loop)
+        server = UIServer(core, pick=pick, on_wipe=lambda: loop.call_later(1.5, quit_all))
+        loop.run_until_complete(server.start())
+        loop.run_until_complete(core.start())
+        holder.update(core=core, server=server)
+        ready.set()
+        loop.run_forever()
+
+    threading.Thread(target=run_loop, daemon=True).start()
+    ready.wait(20)
+    core, server = holder["core"], holder["server"]
+
+    def shutdown() -> None:
+        fut = asyncio.run_coroutine_threadsafe(core.shutdown(), loop)
+        try:
+            fut.result(5)
+        except Exception:
+            pass
+
+    use_window = not a.browser
+    if use_window:
+        try:
+            import webview
+        except ImportError:
+            print("pywebview가 없어서 브라우저로 열어요.")
+            use_window = False
+    if not use_window:
+        webbrowser.open(server.url)
+        if sys.stdout is not None:
+            print("Karly 화면:", server.url, "(Ctrl+C로 끄기)")
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            pass
+        shutdown()
+        return
+
+    w = webview.create_window(APP_NAME, server.url, width=1200, height=780, min_size=(900, 600),
+                              background_color="#0E0E12")
+    window_box["w"] = w
+
+    def on_closing():
+        # 다 같이 듣는 중이면 닫기 전에 물어봄(화면이 '넘기고 닫기 / 숨겨 두기'를 보여 줌)
+        if core.together and core.together.get("run") and core.together["run"].phase in ("live", "paused") \
+                and not window_box.get("confirmed"):
+            core.emit("confirm_close", {})
+            return False
+        return True
+    w.events.closing += on_closing
+
+    def confirm_close() -> None:
+        window_box["confirmed"] = True
+        w.destroy()
+    core.window_ops = {"close": confirm_close, "hide": w.hide}
+    webview.start(private_mode=True, storage_path=str(paths.cache_dir() / "webview"))
+    shutdown()

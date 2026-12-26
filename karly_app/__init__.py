@@ -1,0 +1,7 @@
+"""Karly Music Player - 혼자 고음질로 듣고, 칼리로 디스코드 통화방에서 다 같이 듣는 데스크톱 앱."""
+
+APP_NAME = "Karly Music Player"
+APP_VERSION = "0.1.0"
+PROTO = 2                     # 칼리 접속구(karly_gate.PROTOCOL_VERSION)와 맞추는 통신 규칙 번호
+KEYCHAIN_SERVICE = "Karly Music Player"
+KEYCHAIN_ACCOUNT = "device-token"

@@ -1,0 +1,115 @@
+"""묶은 앱 검사: 부품이 다 들어갔는지, 화면이 뜨는지, 같이 넣은 ffmpeg가 이 PC에 따로 설치 없이 도는지.
+  "Karly Music Player" --selftest 결과.txt      끝나면 0(정상) 또는 1. 임시 폴더만 쓰고 지움.
+창 앱은 글자를 화면에 못 찍으므로 결과를 파일에 적습니다.
+"""
+from __future__ import annotations
+
+import asyncio
+import importlib
+import os
+import subprocess
+import tempfile
+import traceback
+
+
+def run(out: str) -> int:
+    lines, bad = [], 0
+
+    def step(name, fn):
+        nonlocal bad
+        try:
+            lines.append(f"OK   {name}: {fn() or ''}")
+        except BaseException:
+            bad += 1
+            lines.append(f"FAIL {name}\n{traceback.format_exc()}")
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        os.environ["KARLY_HOME"] = tmp
+        for m in ("aiohttp", "numpy", "sounddevice", "keyring", "yt_dlp", "webview", "pypresence"):
+            step(f"import {m}", lambda m=m: getattr(importlib.import_module(m), "__version__", ""))
+        step("webview window", _webview)
+        step("keyring", lambda: type(importlib.import_module("keyring").get_keyring()).__module__)
+        step("yt-dlp youtube", _ytdlp)
+        step("https", lambda: asyncio.run(_https()))
+        step("ffmpeg", lambda: _ffmpeg(tmp))
+        step("ui", lambda: asyncio.run(_ui()))
+    lines.append("RESULT " + ("FAIL" if bad else "OK"))
+    with open(out, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return 1 if bad else 0
+
+
+def _webview() -> str:
+    from webview.guilib import initialize
+    return initialize().__name__
+
+
+def _ytdlp() -> str:
+    import yt_dlp
+    with yt_dlp.YoutubeDL({"quiet": True}) as y:
+        return y.get_info_extractor("Youtube").IE_NAME
+
+
+def _ffmpeg(tmp: str) -> str:
+    from . import media, paths
+    tone, cover = os.path.join(tmp, "a.flac"), os.path.join(tmp, "a.opus")
+    ff = media.tool("ffmpeg")
+    if not ff or not str(ff).startswith(str(paths.resource("bin"))):
+        raise RuntimeError(f"앱 안의 ffmpeg가 아님: {ff}")
+    kw = {"check": True, "timeout": 60, "capture_output": True, **media._no_window()}
+    subprocess.run([ff, "-y", "-f", "lavfi", "-i", "sine=d=1:r=96000", "-sample_fmt", "s32", "-metadata", "title=한글 제목 ♪", tone], **kw)
+    subprocess.run([ff, "-y", "-i", tone, "-af", "loudnorm", "-c:a", "libopus", cover], **kw)
+    if b"https" not in subprocess.run([ff, "-protocols"], **kw).stdout:
+        raise RuntimeError("https를 못 여는 ffmpeg")
+    # 유튜브 음원을 여는 것과 같은 방식으로 https를 실제로 열어 봄(작은 그림 하나)
+    web = media.Track(title="", src="https://github.githubassets.com/favicons/favicon.png", kind="web", headers={"User-Agent": "Karly"})
+    p = subprocess.run([ff, "-loglevel", "error", "-nostdin", *media.ffmpeg_input_args(web, 0), "-f", "null", "-"],
+                       timeout=60, capture_output=True, **media._no_window())
+    if p.returncode:
+        raise RuntimeError("ffmpeg가 https를 못 엶: " + p.stderr.decode("utf-8", "replace")[-300:])
+    t = media.probe_file(tone)
+    if t.sample_rate != 96000 or not t.hires:
+        raise RuntimeError(f"ffprobe 결과가 이상함: {t.fmt}")
+    if t.title != "한글 제목 ♪":
+        raise RuntimeError(f"한글 제목이 깨짐: {t.title}")
+    return t.fmt
+
+
+async def _https() -> str:
+    """새 버전 확인, 앨범 그림, 링크 미리보기가 쓰는 두 길 모두 인증서를 제대로 확인하며 열리는지."""
+    import ssl
+    import sys
+    import urllib.request
+    import aiohttp
+    url = "https://pypi.org/simple/pip/"
+    where = ssl.get_default_verify_paths().cafile
+    if getattr(sys, "frozen", False) and sys.platform == "darwin" and not str(where).startswith(sys._MEIPASS):
+        raise RuntimeError(f"앱 밖의 인증서를 봄: {where}")
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as h:
+        async with h.get(url) as r:
+            a = r.status
+    with urllib.request.urlopen(url, timeout=30) as r:
+        b = r.status
+    if (a, b) != (200, 200):
+        raise RuntimeError(f"응답 {a}, {b}")
+    return str(where or "윈도우 인증서")
+
+
+async def _ui() -> str:
+    import aiohttp
+    from .core import Core
+    from .server import UIServer
+    core = Core(asyncio.get_running_loop())
+    s = UIServer(core)
+    await s.start()
+    try:
+        async with aiohttp.ClientSession() as h:
+            async with h.get(s.url) as r:
+                page = await r.text()
+            async with h.get(f"http://127.0.0.1:{s.port}/ui/app.js") as r:
+                js = r.status
+        if "np-title" not in page or js != 200:
+            raise RuntimeError("화면 파일이 빠짐")
+        return f"{len(page)} bytes"
+    finally:
+        await s.stop()

@@ -1,0 +1,9 @@
+{
+  "_설명": "앱에 처음부터 들어가는 값. 비워 두면 앱 설정에서 넣음. 칼리 접속 주소와 지문은 공개 파일에 넣지 않음.",
+  "gate_url": "",
+  "pin": "",
+  "update_url": "",
+  "download_url": "",
+  "discord_client_id": "",
+  "share_link_template": ""
+}
