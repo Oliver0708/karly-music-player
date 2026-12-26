@@ -252,7 +252,7 @@ class GateLink:
             return login_page.page("ok" if request.query.get("code") else "cancel")
         app = web.Application()
         app.router.add_get(redirect.path or "/", callback)
-        runner = web.AppRunner(app, access_log=None)          # 로그인 코드가 기록 파일에 남지 않게
+        runner = web.AppRunner(app, access_log=None, tcp_keepalive=False)          # 로그인 코드가 기록 파일에 남지 않게
         await runner.setup()
         await web.TCPSite(runner, "127.0.0.1", redirect.port or 80).start()   # 내 PC 안에서만 받음
         try:
@@ -503,9 +503,13 @@ class ShareRun:
                         break
                     if self._seek_to is not None:
                         continue
-                if seq >= PREBUFFER_FRAMES:
-                    due = t0 + (seq - PREBUFFER_FRAMES) * FRAME_MS / 1000
-                    await asyncio.sleep(max(0.0, due - time.monotonic()))
+                # 늦은 만큼 전부 몰아 보내면 칼리 버퍼(2초)가 넘쳐 곡이 건너뜀. 늦었으면 1초 분량만 채우고 다시 제 속도로
+                due = t0 + (seq - PREBUFFER_FRAMES) * FRAME_MS / 1000
+                late = time.monotonic() - due
+                if late > PREBUFFER_FRAMES * FRAME_MS / 1000:
+                    t0 += late - PREBUFFER_FRAMES * FRAME_MS / 1000
+                elif late < 0:
+                    await asyncio.sleep(-late)
                 frame_pos = pos_ms + seq * FRAME_MS
                 await self.ws.send_bytes(HEADER.pack(seq, frame_pos) + opus)
                 self.sent_ms = frame_pos + FRAME_MS

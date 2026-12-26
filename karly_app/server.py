@@ -46,7 +46,8 @@ class UIServer:
         return app
 
     async def start(self, port: int = 0) -> None:
-        self.runner = web.AppRunner(self.app(), access_log=None)
+        # keepalive는 PC 안 연결에는 필요 없고, Mac에서 창이 연결을 바로 끊으면 기록에 오류를 남김
+        self.runner = web.AppRunner(self.app(), access_log=None, tcp_keepalive=False)
         await self.runner.setup()
         site = web.TCPSite(self.runner, "127.0.0.1", port)
         await site.start()
