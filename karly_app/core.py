@@ -429,6 +429,7 @@ class Core:
         self.emit("together", self._together_public())
 
     async def _stop_run(self, run: ShareRun, handoff: bool) -> None:
+        run.replaced = True                          # 앱이 직접 멈춘 곡: 뒤처리는 멈춘 쪽이 함(_after_run이 또 끝내지 않게)
         await (run.handoff() if handoff else run.stop())
         try:
             await asyncio.wait_for(run.wait(), 3)
@@ -445,7 +446,7 @@ class Core:
     async def _after_run(self, run: ShareRun) -> None:
         """한 곡이 끝났을 때: 끝까지 들었거나 스킵이면 다음 곡을 다시 내 PC에서 송출."""
         await run.wait()
-        if not self.together or self.together.get("run") is not run:
+        if run.replaced or not self.together or self.together.get("run") is not run:
             return
         if run.phase == "finished" and run.end_reason in ("finished", "skipped"):
             if self.index + 1 < len(self.queue):
@@ -496,15 +497,19 @@ class Core:
             return {"ok": True}
         return {"ok": False}
 
-    async def stop_together(self) -> dict:
+    async def stop_together(self, resume_local: bool = True) -> dict:
+        """서버 재생 끝내기: 통화방은 멈추고, 듣던 자리부터 내 PC에서 이어서 들음. 일시정지였으면 그 자리에 멈춘 채로."""
         run = self.together.get("run") if self.together else None
+        playing = bool(run) and run.phase in ("starting", "queued", "live")
         if run and run.phase in ("starting", "queued", "live", "paused"):
             await self._stop_run(run, handoff=False)
-        await self._end_together("서버 재생을 끝냈어요.", resume_local=False)
+        await self._end_together("서버 재생을 끝냈어요.", resume_local=resume_local and playing)
         return {"ok": True}
 
     async def _end_together(self, message: str, resume_local: bool = False, keep_message: bool = False) -> None:
-        pos = self.together["run"].played_ms if self.together and self.together.get("run") else 0
+        if not self.together:                        # 이미 끝남: 다시 하면 듣던 자리가 처음으로 돌아가 버림
+            return
+        pos = self.together["run"].played_ms if self.together.get("run") else 0
         self.together = None
         self.emit("together", None)
         self.emit("toast", {"text": message})
@@ -512,6 +517,7 @@ class Core:
             await self._play_local(self.current, pos)
         elif self.current:
             self.player.track, self.player._base_ms = self.current, pos    # 다시 재생 누르면 그 자리부터
+            self.emit("player", self._player_state())
 
     # ---------------------------------------------------------------- 칼리 연결 이벤트
     def _on_gate_event(self, kind: str, data: dict) -> None:
@@ -696,7 +702,7 @@ class Core:
     async def logout(self) -> dict:
         """이 기기만 로그아웃: 칼리 쪽 토큰과 이 PC의 키체인 항목을 지움."""
         if self.together:
-            await self.stop_together()
+            await self.stop_together(resume_local=False)
         await self.gate.logout()
         self.vault.delete()
         self.me, self.guilds = {}, []

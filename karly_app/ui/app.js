@@ -41,10 +41,12 @@ function handle({kind, data}) {
   if (kind === "snapshot") { S.snap = data; renderAll(); return; }
   if (!s) return;
   switch (kind) {
-    case "tick": Object.assign(s, {player: data.player, together: data.together, presence: data.presence}); renderProgress(); renderConn(); break;
+    case "tick": { const was = !!s.together; Object.assign(s, {player: data.player, together: data.together, presence: data.presence});
+      if (was !== !!s.together) { renderTogether(); renderNow(); } else renderProgress(); renderConn(); break; }
     case "queue": s.queue = data.queue; s.index = data.index; renderQueue(); renderNow(); break;
     case "player": s.player = data; renderNow(); break;
-    case "together": s.together = data; renderTogether(); renderNow(); break;
+    case "together": s.together = data && data.guild_id ? data : null;   // 끝나면 빈 값이 옴: 있다고 보면 막대가 안 사라짐
+      renderTogether(); renderNow(); break;
     case "conn": s.conn = data; renderConn(); maybeLogin(); break;
     case "me": Object.assign(s, data); renderConn(); renderGuilds(); renderSettings(); break;
     case "chat": s.chat = data; renderChat(); renderPeople(); break;

@@ -330,6 +330,7 @@ class ShareRun:
         self.queue_pos = 0
         self._paused = False
         self._stop = False
+        self.replaced = False        # 앱이 다른 곡으로 바꾸거나 끝내려고 멈춘 곡
         self._seek_to: Optional[int] = None
         self._ok = asyncio.Event()
         self._done = asyncio.Event()
