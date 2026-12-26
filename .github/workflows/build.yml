@@ -36,10 +36,13 @@ jobs:
         run: |
           export PATH="$PWD/ff:$PATH"
           python -m pip install -q -r requirements.txt
-          python tests/run.py covers login speaker quit look order fade sound speed related plays days find lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame safety access winready
+          python tests/run.py covers login speaker quit look order fade sound speed related plays days find lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready
           node tests/test_ui.js
           node tests/test_chat_ui.js
           node tests/test_pick.js
+      - name: sound follows the output device
+        timeout-minutes: 4
+        run: PATH="$PWD/ff:$PATH" python packaging/check_sound.py
       - name: release address
         run: python packaging/set_release.py "$GITHUB_REPOSITORY"
       - run: bash packaging/build_mac.sh --ffmpeg "$PWD/ff"
@@ -141,7 +144,8 @@ jobs:
         run: |
           python -m pip install -q -r requirements.txt
           if ($LASTEXITCODE) { exit 1 }
-          python tests/run.py covers login speaker quit look order fade sound speed related plays days find lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame safety access winready; if ($LASTEXITCODE) { exit 1 }
+          python tests/run.py covers login speaker quit look order fade sound speed related plays days find lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready; if ($LASTEXITCODE) { exit 1 }
+          python packaging/check_sound.py; if ($LASTEXITCODE) { exit 1 }
       - name: release address
         run: python packaging/set_release.py $env:GITHUB_REPOSITORY
       - name: build with Windows PowerShell
@@ -193,6 +197,7 @@ jobs:
           if ($app.ExitCode -ne 0) { Write-Host "size test failed: $($app.ExitCode)"; exit 1 }
           # 소리를 트는 중에 창을 닫아도 조용히 끝나야 함
           & "$((Get-ChildItem $dest -Recurse -Filter ffmpeg.exe)[0].FullName)" -loglevel error -f lavfi -i "sine=d=120" tone.wav
+          $null = New-Item -Force -ItemType Directory "$env:APPDATA\Karly"; Set-Content -Encoding ascii "$env:APPDATA\Karly\settings.json" '{"close_to": "quit"}'     # 닫을 때 묻는 것은 check_frame.py가 봄
           $app = Start-Process -PassThru "$dest\Karly Music Player.exe" -ArgumentList "--play-test","$PWD\tone.wav"; $null = $app.Handle; Start-Sleep 15
           $app.Refresh(); $null = $app.CloseMainWindow()
           if (-not $app.WaitForExit(20000) -or $app.ExitCode -ne 0) { Write-Host "quit failed: $($app.ExitCode)"; exit 1 }

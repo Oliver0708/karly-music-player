@@ -204,6 +204,11 @@
           <p class="muted small">앱이 켜져 있는 동안 바뀌어요. 시작 메뉴와 꺼 둔 앱의 그림은 보라 그대로예요.</p></div>
         <label class="check" id="own-bar-row" hidden><input type="checkbox" id="s-own_bar"> 맨 위 창틀을 앱 색으로 그리기</label>
         <p class="muted small" id="own-bar-why" hidden>이 컴퓨터에서는 원래 창틀로 보여요.</p>
+        <div class="set-group" id="close-row" hidden><div class="set-label">창을 닫으면</div>
+          <div class="seg" role="group" aria-label="창을 닫으면"><button data-act="close_to" data-to="">물어보기</button><button data-act="close_to" data-to="tray">창만 닫기</button><button data-act="close_to" data-to="quit">완전히 종료</button></div></div>
+        <div class="set-group" id="mini-row" hidden><div class="set-label">작은 플레이어 크기</div>
+          <div class="seg" role="group" aria-label="작은 플레이어 크기"><button data-act="mini_size" data-to="small">작게</button><button data-act="mini_size" data-to="big">크게</button></div>
+          <p class="muted small">시계 옆의 Karly 아이콘을 누르면 나오는 플레이어예요.</p></div>
         <label class="check"><input type="checkbox" id="s-ticker"> 맨 아래에 소식 지나가게 하기</label>
         <label class="check"><input type="checkbox" id="s-chat_tip"> 채팅 위에 안내 한 줄 보이기</label>
         <div class="row"><button class="btn ghost" data-act="look_start">화면을 처음 모양으로</button></div>
@@ -298,6 +303,7 @@
 <!-- 곡 메뉴: 재생 화면의 점 세 개 버튼 -->
 <div class="more-panel" id="more-panel" role="dialog" aria-label="곡 메뉴" hidden>
   <div class="more-save"><button class="chip-btn" id="fav-btn" data-act="fav" aria-pressed="false"></button><button class="chip-btn" data-act="open_pl">플레이리스트에 담기</button><button class="chip-btn" id="mp3-btn" data-act="mp3" hidden>MP3로 저장</button></div>
+  <button class="out-row" id="more-out" data-act="outputs"><b>출력 장치</b><small id="more-out-name"></small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
   <label class="switch"><span><b>연관 재생</b><small id="more-related">대기열이 끝나 가면 비슷한 곡을 이어 붙여요</small></span><input type="checkbox" id="m-related"></label>
   <label class="switch"><span><b>가사 보기</b><small id="more-lyrics"></small></span><input type="checkbox" id="m-lyrics"></label>
   <div class="sync" id="more-sync" hidden><span id="sync-num">싱크 0초</span>
@@ -308,6 +314,13 @@
     <div class="speed-scale" aria-hidden="true"><span style="--at:0">0.75</span><span style="--at:.2">1</span><span style="--at:.6">1.5</span><span style="--at:1">2</span></div></div>
   <label class="switch"><span><b>음정 그대로</b><small>끄면 목소리 높이도 바뀌고, 가장 깨끗해요</small></span><input type="checkbox" id="m-keep_pitch"></label>
   <p class="muted small">가사는 LRCLIB에서 찾고(곡 이름, 가수를 보내요), 건너뛸 구간과 가사를 맞출 구간은 SponsorBlock에서 찾아요(영상 번호를 그대로 보내지 않아요).</p>
+</div>
+
+<!-- 출력 장치: 음량 옆의 스피커를 누르면. 좁은 창에서는 곡 메뉴에서 -->
+<div class="more-panel out-panel" id="out-panel" role="dialog" aria-label="출력 장치" hidden>
+  <b>출력 장치</b>
+  <div class="out-list" id="out-list" role="radiogroup" aria-label="출력 장치"></div>
+  <p class="muted small" id="out-note" role="status" hidden></p>
 </div>
 
 <!-- 재생바: 어느 화면에서든 맨 아래에. 잠금 화면에서는 안 보임 -->
@@ -323,7 +336,7 @@
       <button class="icon-btn mode" id="repeat-btn" data-act="repeat" aria-pressed="false" aria-label="반복 재생" title="반복 꺼짐"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 2 3.5 3.5L16 9M19.5 5.5H7A4 4 0 0 0 3 9.5V12M8 22l-3.5-3.5L8 15M4.5 18.5H17a4 4 0 0 0 4-4V12"/></svg><span class="one" id="repeat-one" aria-hidden="true" hidden>1</span><span class="tag" id="repeat-tag" aria-hidden="true"></span></button>
     </div>
     <div class="ctl-right">
-      <label class="vol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg><input type="range" id="volume" min="0" max="100" value="70" aria-label="음량"><output id="vol-num" for="volume">70%</output></label>
+      <div class="vol"><button class="out-btn" id="out-btn" data-act="outputs" aria-label="출력 장치 고르기" aria-expanded="false" title="출력 장치 고르기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button><input type="range" id="volume" min="0" max="100" value="70" aria-label="음량"><output id="vol-num" for="volume">70%</output></div>
       <button class="btn discord" data-act="open_share" aria-label="음악 공유" title="음악 공유"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg><span>음악 공유</span></button>
       <button class="icon-btn mode" id="more-btn" data-act="more" aria-label="곡 메뉴" aria-expanded="false" title="연관 재생, 가사, 배속"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/></svg></button>
     </div>
@@ -407,6 +420,17 @@
     <h2>지금 송출 중이에요</h2>
     <p class="muted" id="close-text">닫으면 칼리가 이 곡을 이어서 직접 틀어요.</p>
     <div class="dialog-actions"><button class="btn ghost" data-act="close_hide">숨겨 두기</button><button class="btn" data-act="close_handoff">넘기고 닫기</button></div>
+  </div>
+</div>
+
+<!-- 창의 X를 처음 눌렀을 때(윈도우). 고른 것은 설정의 close_to -->
+<div class="modal" id="leave-modal" hidden role="dialog" aria-modal="true" aria-labelledby="leave-title">
+  <div class="dialog small">
+    <h2 id="leave-title">창을 닫으면 어떻게 할까요?</h2>
+    <button class="share-opt leave-opt" data-act="leave" data-to="tray" id="leave-tray"><b id="leave-where">작업표시줄에 남기기</b><span id="leave-how">노래가 계속 나와요. 시계 옆 아이콘을 누르면 다시 열려요.</span></button>
+    <button class="share-opt leave-opt" data-act="leave" data-to="quit"><b>완전히 종료</b><span>노래를 멈추고 앱을 꺼요.</span></button>
+    <label class="check"><input type="checkbox" id="leave-keep"> 다음부터 묻지 않기 (설정에서 바꿀 수 있어요)</label>
+    <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">취소</button></div>
   </div>
 </div>
 

@@ -147,11 +147,139 @@ def mac_bar(w, on: bool) -> bool:
         down = ask(win.isMiniaturized)
         ask(lambda: win.deminiaturize_(None)); time.sleep(2)
         step("접었다 펴기", bool(down) and ask(rect) == first, f"{down} {ask(rect)}")
+        if on:                                    # 빨간 버튼: 물어보고, 켜 두면 창만 사라졌다가 다시 나옴
+            up = lambda: ask(lambda: bool(win.isVisible()))
+            asking = lambda: str(w.run_js("String(!document.getElementById('leave-modal').hidden)")) == "true"
+            ask(lambda: win.performClose_(None)); time.sleep(1.5)
+            step("빨간 버튼은 물어봄", up() and asking(), f"{up()} {asking()}")
+            w.run_js("(function(){ACTIONS.close_modal();return ''})()"); time.sleep(1)
+            ask(lambda: win.performClose_(None)); time.sleep(1.5); again = up() and asking()
+            w.run_js("(function(){document.getElementById('leave-tray').click();return ''})()"); time.sleep(1.5)
+            gone = not up(); w.show(); time.sleep(1.5)
+            step("켜 두기를 고르면 창만 닫힘", again and gone and up() and not asking(), f"{again} {gone} {up()} {asking()}")
         # 안쪽(화면)은 제목 줄 아래에서 시작해야 함: 버튼이 화면을 가리지 않게
         step("화면 자리", ask(lambda: win.frame().size.height - win.contentView().frame().size.height) >= 20)
     except Exception as e:
         step("검사", False, f"{type(e).__name__} {e}")
     log.info("창틀 결과: %s", "BAD " + ", ".join(bad) if bad else "GOOD")
+    return not bad
+
+
+def tray(w, mini, icon, core) -> bool:
+    """윈도우: 작업표시줄의 작은 플레이어와 오른쪽 버튼 메뉴를 진짜로 열고 닫아 봄. 마우스를 움직이므로 그동안 컴퓨터를 만지지 말 것. 결과는 기록에."""
+    import ctypes
+    import logging
+    import threading
+    import time
+    import System.Windows.Forms as Forms
+    from System import Action
+    from System.Drawing import Point
+    log, bad, u = logging.getLogger("karly"), [], ctypes.windll.user32
+
+    def ui(fn):
+        """창의 스레드에서 하고 답을 기다림."""
+        got, done = [], threading.Event()
+
+        def go():
+            try:
+                got.append(fn())
+            except Exception as e:
+                log.warning("작은 플레이어 검사: %s %s", type(e).__name__, e)
+            finally:
+                done.set()
+        w.native.BeginInvoke(Action(go))
+        done.wait(15)
+        return got[0] if got else None
+
+    def step(name, ok, more="", must=True):
+        log.info("작은 플레이어 %s: %s %s", name, "GOOD" if ok else "BAD" if must else "INFO", more)
+        if not ok and must:
+            bad.append(name)
+
+    def wait(fn, sec=10):
+        end = time.monotonic() + sec
+        while time.monotonic() < end:
+            if fn():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def shot(name):
+        log.info("시험 사진: %s", name)          # check_frame.py가 이 줄을 보고 화면을 찍음
+        time.sleep(7)
+
+    def press(*flags):
+        for f in flags:
+            u.mouse_event(f, 0, 0, 0, 0)
+            time.sleep(0.05)
+
+    def js(code):
+        return str(mini.win.run_js(f"(function(){{{code}}})()"))
+    screen = Forms.Screen.PrimaryScreen
+    side = screen.Bounds.Right - 160, screen.Bounds.Bottom - 12
+    try:
+        time.sleep(3)
+        step("처음에는 안 만듦", mini.form is None and len(core.subscribers) == 1)
+        shot("tray-0")
+        u.SetCursorPos(*side)
+        t = time.monotonic(); ui(mini.click); ok = wait(lambda: mini.up); took = time.monotonic() - t
+        step("처음 열기", ok, f"{took:.1f}초")
+        time.sleep(1)
+        form, s = mini.form, ui(lambda: u.GetDpiForWindow(ctypes.c_void_p(int(mini.form.Handle.ToInt64())))) / 96
+        box = lambda: ui(lambda: (form.Left, form.Top, form.Right, form.Bottom))
+        a, b = screen.WorkingArea, box()
+        step("자리", b[0] >= a.Left and b[1] >= a.Top and b[2] <= a.Right and a.Bottom - 12 * s <= b[3] <= a.Bottom and b[2] - b[0] == round(290 * s), f"{b} {a.Right}x{a.Bottom} 배율 {s}")
+        step("앞에 나옴", u.GetForegroundWindow() == ui(lambda: int(form.Handle.ToInt64())), must=False)
+        step("작업표시줄과 Alt+Tab에는 없음", ui(lambda: u.GetWindowLongW(ctypes.c_void_p(int(form.Handle.ToInt64())), -20)) & 0x40080 == 0x80)
+        step("화면", js("return innerWidth+' '+$('title').textContent+' '+!!M.ws") == "290 곡을 골라 주세요 true", js("return innerWidth+' '+$('title').textContent+' '+!!M.ws"))
+        js("M.snap.access=null;handle({kind:'queue',data:{queue:Array.from({length:201},(_,i)=>({id:'t'+i,title:'시험 곡 '+i,artist:'가수',duration_ms:200000})),index:0,next:Array.from({length:200},(_,i)=>i+1),shuffle:false,repeat:'off'}});return ''")
+        time.sleep(1); b = box()
+        high = int(js("return document.body.offsetHeight"))
+        step("긴 대기열", abs(b[3] - b[1] - high * s) <= 2 and 225 <= high <= 262 and js("return $('list').children.length") == "200" and b[3] <= a.Bottom, f"{b} {high}")
+        u.SetCursorPos((b[0] + b[2]) // 2, b[3] - round(40 * s)); time.sleep(0.3); u.mouse_event(0x800, 0, 0, ctypes.c_uint32(-360).value, 0); time.sleep(1)
+        step("휠로 내리기", float(js("return $('list').scrollTop")) > 50, js("return $('list').scrollTop"))
+        shot("tray-small")
+        js("handle({kind:'settings',data:{...M.snap.settings,mini_size:'big',bar_look:'#f6f3ea #1b1b1e'}});return ''"); time.sleep(1); b = box()
+        step("크게", b[2] - b[0] == round(340 * s) and b[2] <= a.Right and b[1] >= a.Top and b[3] <= a.Bottom, str(b))
+        shot("tray-big")
+        u.SetCursorPos(a.Left + 6, a.Bottom - 6); press(2, 4)
+        step("바깥을 누르면 닫힘", wait(lambda: not mini.up, 3) and wait(lambda: len(core.subscribers) == 1, 5), f"이어진 화면 {len(core.subscribers)}")
+        time.sleep(1); u.SetCursorPos(*side)
+        t = time.monotonic(); ui(mini.click); ok = wait(lambda: mini.up); took = time.monotonic() - t
+        time.sleep(0.7); u.keybd_event(0x1B, 0, 0, 0); u.keybd_event(0x1B, 0, 2, 0)
+        step("다시 열고 Esc로 닫기", ok and wait(lambda: not mini.up, 3), f"{took:.2f}초"); ui(mini.hide)
+        time.sleep(1); w.hide(); time.sleep(0.5); ui(mini.click); ok = wait(lambda: mini.up); time.sleep(0.5)
+        step("큰 창을 숨긴 채로", ok and not ui(lambda: w.native.Visible)); ui(mini.big); time.sleep(1)
+        step("큰 창 열기", ui(lambda: w.native.Visible) and not mini.up)
+        menu = icon.ContextMenuStrip
+        for name in ("dark", "light"):
+            core.settings.update({"bar_look": "#0a0a0d #eceaf2" if name == "dark" else "#f6f3ea #1b1b1e"})
+            time.sleep(0.5); ui(lambda: menu.Show(Point(screen.Bounds.Right - 300, screen.Bounds.Bottom - 200))); time.sleep(0.5)
+            u.SetCursorPos(screen.Bounds.Right - 270, screen.Bounds.Bottom - 185)
+            step(f"메뉴 {name}", ui(lambda: menu.Visible) and [str(i.Text) for i in menu.Items] == ["Karly 열기", "끝내기"] and menu.BackColor.R == (10 if name == "dark" else 246), str(menu.BackColor))
+            shot(f"tray-menu-{name}"); ui(menu.Close)
+        # 진짜 아이콘을 마우스로. 아이콘이 ^ 안에 접혀 있거나 자리를 못 찾으면 적기만
+        try:
+            from System.Reflection import BindingFlags
+            part = lambda n: next(f for f in (icon.GetType().GetField(k + n, BindingFlags.NonPublic | BindingFlags.Instance) for k in ("", "_")) if f).GetValue(icon)
+
+            class ID(ctypes.Structure):
+                _fields_ = [("size", ctypes.c_uint32), ("h", ctypes.c_void_p), ("id", ctypes.c_uint32), ("guid", ctypes.c_byte * 16)]
+            r = (ctypes.c_long * 4)()
+            d = ID(ctypes.sizeof(ID), int(part("window").Handle.ToInt64()), int(part("id")))
+            got = ctypes.windll.shell32.Shell_NotifyIconGetRect(ctypes.byref(d), r)
+            u.SetCursorPos((r[0] + r[2]) // 2, (r[1] + r[3]) // 2); time.sleep(0.5); press(2, 4)
+            step("진짜 아이콘을 누름", got == 0 and wait(lambda: mini.up, 4), f"{got} {list(r)}", must=False)
+            shot("tray-icon"); ui(mini.hide)
+        except Exception as e:
+            step("진짜 아이콘을 누름", False, f"{type(e).__name__} {e}", must=False)
+        time.sleep(1); w.hide(); real, mini._js = mini._js, lambda code: None; ui(mini.click)          # 화면이 멈춘 척
+        step("안 뜨면 큰 창이 열림", wait(lambda: ui(lambda: w.native.Visible), 6) and mini.form is None); mini._js = real
+        time.sleep(1); u.SetCursorPos(*side); ui(mini.click)
+        step("그다음에 새로 만듦", wait(lambda: mini.up) and mini.bad == 0)          # 열린 채로 앱을 끝냄: 같이 닫히는지는 check_frame.py가 봄
+    except Exception as e:
+        step("검사", False, f"{type(e).__name__} {e}")
+    log.info("작은 플레이어 결과: %s", "BAD " + ", ".join(bad) if bad else "GOOD")
     return not bad
 
 

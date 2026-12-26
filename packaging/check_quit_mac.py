@@ -40,7 +40,12 @@ def explain(path):
     return "\n".join(out)
 
 
+SET = os.path.expanduser("~/Library/Application Support/Karly/settings.json")
+
+
 def one(play, how):
+    os.makedirs(os.path.dirname(SET), exist_ok=True)
+    json.dump({"discord_start": False, "close_to": "quit" if how == "close" else ""}, open(SET, "w"))      # Cmd+Q는 물어보기로 두어도 안 물어야 함
     before = reports()
     if os.path.exists(LOG):
         os.remove(LOG)

@@ -18,6 +18,9 @@ DEFAULTS: dict[str, Any] = {
     "guild_id": "",            # 마지막으로 고른 서버
     "music_dir": "",           # 내 음악 폴더
     "volume": 0.7,
+    "close_to": "",            # 창의 X: 비우면 물어봄, tray(앱은 켜 두고 창만 닫기), quit(완전히 종료). leave.py
+    "mini_size": "small",       # 작업표시줄의 작은 플레이어: small, big
+    "output": {},              # 직접 고른 출력 장치 {id, name}. 비우면 컴퓨터의 기본 장치(speaker.py)
     "presence": True,          # 디스코드 상태 표시
     "discord_start": True,     # 디스코드가 켜지면 Karly도 최소화해서 열기(autostart.py)
     "discord_start_told": False,  # 위 기능을 처음 한 번 알렸는지
@@ -100,6 +103,8 @@ class Settings:
                 v = max(0.0, min(1.0, float(v)))
             elif want is int:
                 v = max(0, min(15, int(float(v))))
+            elif want is dict:
+                v = dict(v) if isinstance(v, dict) else {}
             else:
                 v = str(v).strip()
             self.values[k] = v

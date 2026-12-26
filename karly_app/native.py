@@ -113,12 +113,12 @@ def settle(w, asked: Callable[[], None]) -> None:
         _dock(True)
 
 
-def attach(w, quiet: bool, quit_: Callable[[], None], which: Callable[[], str] = lambda: PICTURE) -> Callable[[], None]:
-    """창에 붙임. 창을 앞으로 가져오는 함수를 돌려줌."""
+def attach(w, quiet: bool, quit_: Callable[[], None], which: Callable[[], str] = lambda: PICTURE, mini=None) -> Callable[[], None]:
+    """창에 붙임. 창을 앞으로 가져오는 함수를 돌려줌. mini(show)는 윈도우 아이콘을 누르면 나올 작은 플레이어(tray.Mini)를 만듦."""
     def show() -> None:
         _show(w)
     if WIN:
-        w.events.before_show += lambda: _tray(w, show, quit_, which)
+        w.events.before_show += lambda: _tray(w, show, quit_, which, mini)
         threading.Thread(target=_listen, args=(w, show), daemon=True).start()
     if MAC:
         _dock(quiet)                              # 앱이 delegate를 정하기 전에. quiet면 창은 숨은 채로 두고(window_args), 독의 아이콘을 누르면 나옴
@@ -144,6 +144,37 @@ def _show(w) -> None:
         if MAC:
             w.restore()
         w.show()
+
+
+STAY = "tray" if WIN else "dock" if MAC else ""      # 창만 닫으면 앱이 남는 곳
+_red = False                                          # Mac: 창의 빨간 버튼을 받아 왔는지
+
+
+def can_stay() -> bool:
+    """창을 닫아도 다시 열 길이 있는지: 윈도우는 작업표시줄 오른쪽 아이콘, Mac은 독."""
+    return bool(_icon and _icon.Visible) if WIN else _red
+
+
+def stay(w) -> None:
+    """창만 닫고 앱은 켜 둠."""
+    w.hide()
+
+
+@soft
+def on_red(kept: Callable[[], bool]) -> None:
+    """Mac: 창의 빨간 버튼과 Cmd+W. kept가 True면 창을 안 닫음(숨겼거나 묻는 중). Cmd+Q와 독의 종료는 여기로 안 옴."""
+    global _red
+    if not MAC:
+        return
+    import objc
+    from webview.platforms import cocoa
+    view = cocoa.BrowserView
+
+    def windowShouldClose_(self, window):
+        i = view.get_instance("window", window)
+        return False if kept() else bool(view.should_close(i.pywebview_window))
+    objc.classAddMethods(view.WindowDelegate, [objc.selector(windowShouldClose_, signature=b"Z@:@")])
+    _red = True
 
 
 def hide(w) -> None:
@@ -238,8 +269,8 @@ def redraw(root) -> None:
 
 
 @soft
-def _tray(w, show: Callable[[], None], quit_: Callable[[], None], which: Callable[[], str]) -> None:
-    """윈도우: 작업표시줄 오른쪽의 작은 아이콘. 누르면 창이 나오고, 오른쪽 버튼을 누르면 끝낼 수 있음. 창과 같은 스레드에서 불림."""
+def _tray(w, show: Callable[[], None], quit_: Callable[[], None], which: Callable[[], str], mini=None) -> None:
+    """윈도우: 작업표시줄 오른쪽의 작은 아이콘. 누르면 작은 플레이어가(없으면 창이) 나오고, 오른쪽 버튼을 누르면 끝낼 수 있음. 창과 같은 스레드에서 불림."""
     global _icon
     import System.Windows.Forms as Forms
     form = w.native
@@ -248,21 +279,35 @@ def _tray(w, show: Callable[[], None], quit_: Callable[[], None], which: Callabl
     def closing(_, e):
         global _ending
         _ending = e.CloseReason == Forms.CloseReason.WindowsShutDown
+        if _ending or e.CloseReason == Forms.CloseReason.TaskManagerClosing:
+            e.Cancel = False                      # 묻느라 컴퓨터 끄기를 막지 않게(이 함수는 앱이 묻는 것보다 나중에 불림)
     form.FormClosing += closing
     menu = Forms.ContextMenuStrip()
     for text, fn in (("Karly 열기", show), ("끝내기", quit_)):
         item = Forms.ToolStripMenuItem(text)
         item.Click += lambda _s, _e, fn=fn: fn()
         menu.Items.Add(item)
+    try:
+        small_one = mini(show) if mini else None
+        if small_one:
+            from . import tray
+            tray.dress(menu, small_one.look)
+    except Exception as e:                        # 꾸미기가 안 돼도 열기와 끝내기는 있어야 함
+        log.warning("작업표시줄 메뉴 꾸미기: %s %s", type(e).__name__, e)
+        small_one = None
     icon = Forms.NotifyIcon()
     icon.Icon, icon.Text, icon.ContextMenuStrip = small or form.Icon, APP_NAME, menu
-    icon.MouseClick += lambda _s, e: show() if e.Button == Forms.MouseButtons.Left else None
+    icon.MouseClick += lambda _s, e: (small_one.click if small_one else show)() if e.Button == Forms.MouseButtons.Left else None
+    if small_one:
+        icon.MouseDoubleClick += lambda _s, e: small_one.big() if e.Button == Forms.MouseButtons.Left else None
     icon.Visible = True
     _icon = icon
 
     def closed(_s, _e):
         icon.Visible = False                      # 안 지우면 마우스를 올릴 때까지 빈 아이콘이 남음
         icon.Dispose()
+        if small_one:
+            small_one.end()
     form.FormClosed += closed
 
 

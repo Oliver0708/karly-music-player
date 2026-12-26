@@ -3,6 +3,7 @@
 장치가 그 샘플레이트를 받으면 하이레스(예: 96kHz)를 그대로 내보내고, 안 받으면 48kHz로 바꿉니다.
 곡이 저절로 끝날 때는 다음 곡과 겹치게 할 수 있습니다(plan_fade). 두 곡을 저마다 스피커로 내보내고 크기만 바꿉니다.
 소리 장치가 없거나 sounddevice가 없으면 시간만 흐르는 '무음 출력'으로 동작합니다(시험, 서버 PC).
+나가던 장치가 바뀌거나 빠지면 그 자리에서 새 장치로 옮기고, 무음 출력이다가 장치가 생기면 소리가 다시 나옵니다(speaker.py).
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import time
 from collections import deque
 from typing import Callable, Optional
 
+from . import speaker
 from .media import AudioError, Track, ffmpeg_input_args, tool
 from .timeline import Timeline
 
@@ -24,21 +26,7 @@ HOLD_MS = 10_000                # 겹치기 이만큼 전에 다음 곡을 미�
 LATE_MIN_MS = 1500              # 다음 곡이 늦게 열리면 남은 만큼만 겹침. 이만큼도 안 남았으면 겹치지 않음
 CUT_MS = 5000                   # 링크 곡이 끝까지 이만큼 넘게 남았는데 오류를 남기고 끝났으면 도중에 끊긴 것
 HOLD_MAX_S = 3.0                # 같이 듣기에서 시작 시각을 기다리는 시간
-SPEAKER = threading.Lock()      # 스피커를 열고, 켜고, 끊고, 닫는 건 한 번에 하나씩. 두 곡을 동시에 끊으면 Mac에서 서로 기다리다 멈출 수 있음
-
-
-def _pick_rate(want: int) -> int:
-    try:
-        import sounddevice as sd
-        for rate in [r for r in (want, 48000, 44100) if r]:
-            try:
-                sd.check_output_settings(samplerate=rate, channels=CHANNELS, dtype="float32")
-                return rate
-            except Exception:
-                continue
-    except Exception:
-        pass
-    return want or 48000
+MOVE_S = 1.5                    # 장치를 옮길 때 다른 곡이 스피커를 비켜 주기를 기다리는 시간
 
 
 def late_ms(fade_ms: int) -> int:
@@ -52,12 +40,13 @@ class Voice:
     def __init__(self, track: Track, start_ms: int, gen: int, speed: float = 1.0, keep_pitch: bool = True):
         self.line = Timeline(start_ms, speed, track.skips, keep_pitch)       # 배속과 건너뛸 구간: 내보낸 만큼이 곡의 어디인지
         self.track, self.base_ms, self.gen = track, self.line.start_ms, gen
-        self.rate = _pick_rate(track.sample_rate or 48000)
+        self.rate = speaker.pick_rate(track.sample_rate or 48000, CHANNELS)
         self.frames = 0                          # 내보낸 샘플 수
         self.go = threading.Event()              # 다음 곡은 미리 풀어 놓고 이 신호를 기다림
         self.ready = False                       # 첫 조각과 스피커까지 준비됨
         self.dropped = False                     # 준비했지만 안 쓰게 됨
         self.null = False                        # 소리 장치가 없음
+        self.retry = 0.0                         # 장치를 못 열었을 때 다시 해 볼 시각
         self.proc: Optional[subprocess.Popen] = None
         self.fade_in = self.fade_out = 0         # 겹치는 길이(샘플)
         self.out_from = 0                        # 작아지기 시작한 자리(샘플)
@@ -405,20 +394,24 @@ class LocalPlayer:
                     self._broken(v, last_words(), True)
                 until = time.monotonic() + HOLD_MAX_S
                 while live() and not v.go.wait(0.02):
+                    if self._moved(v, out):
+                        out = self._move(v, out, live, False)
                     if v.holding and not v.catch_up and (not raw or time.monotonic() > until):
                         v.go.set()                   # party가 시각을 안 정해 줘도 내 소리는 나가야 함
             if v.when is not None and live():
                 raw = self._line_up(v, proc, raw, bytes_per_frame, live)
             if out is not None and live():
                 try:
-                    with SPEAKER:
-                        out.start()
+                    out.start()
                 except Exception as e:
                     out = self._no_speaker(v, e, out)
             if out is not None:
-                v.latency_ms = min(500.0, max(0.0, float(getattr(out, "latency", 0) or 0) * 1000))
+                v.latency_ms = min(500.0, max(0.0, out.latency * 1000))
             v.began = True
             while live() and not v.done:
+                if self._moved(v, out):
+                    out, due = self._move(v, out, live), 0.0
+                    continue
                 if self.paused:
                     due = v.stamp = 0.0
                     time.sleep(0.05)
@@ -453,7 +446,13 @@ class LocalPlayer:
                         a = a * g
                     if v.nudge:
                         a = v.shift(a, n)[0]
-                    out.write((a * (self.volume ** 2)).astype(np.float32))   # 귀에 자연스럽게 제곱 곡선
+                    try:
+                        out.write((a * (self.volume ** 2)).astype(np.float32))   # 귀에 자연스럽게 제곱 곡선
+                    except Exception as e:
+                        if speaker.system is None or not live():
+                            raise
+                        log.info("스피커가 소리를 안 받음: %s", e)             # 장치가 빠짐: 남은 장치로 옮기고, 하나도 없으면 시간만 흐름
+                        out, due = self._move(v, out, live), 0.0
                 raw = b""
                 with self._lock:
                     v.frames += n
@@ -469,10 +468,8 @@ class LocalPlayer:
             self._procs.discard(proc)
             if out is not None:
                 try:
-                    with SPEAKER:
-                        if v.go.is_set():
-                            out.stop() if live() and not failed else out.abort()   # 끝까지 튼 곡은 남은 소리까지, 넘긴 곡은 바로 끊음
-                        out.close()
+                    # 끝까지 튼 곡은 남은 소리까지, 넘긴 곡은 바로 끊음
+                    out.close("" if not v.go.is_set() else "stop" if live() and not failed else "abort")
                 except Exception as e:
                     log.info("speaker close: %s", e)
             with self._lock:
@@ -516,18 +513,56 @@ class LocalPlayer:
     def _open_output(self, v: Voice):
         """스피커 하나를 열어 둠(소리는 start부터)."""
         try:
-            import sounddevice as sd
-            with SPEAKER:
-                return sd.OutputStream(samplerate=v.rate, channels=CHANNELS, dtype="float32", blocksize=BLOCK)
+            until = time.monotonic() + MOVE_S
+            while True:
+                try:
+                    return speaker.Speaker(v.rate, BLOCK, CHANNELS, time.monotonic() > until)
+                except speaker.Busy:                 # 다른 곡이 스피커를 놓는 중
+                    time.sleep(0.02)
         except Exception as e:
             return self._no_speaker(v, e)
 
-    def _no_speaker(self, v: Voice, e: Exception, out=None) -> None:
-        log.info("no audio output, using silent clock: %s", e)
+    @staticmethod
+    def _moved(v: Voice, out) -> bool:
         if out is not None:
-            with SPEAKER:
+            return out.stale()
+        return speaker.system is not None and v.null and time.monotonic() > v.retry and speaker.wanted() is not None
+
+    def _move(self, v: Voice, out, live, started: bool = True):
+        """소리가 나갈 장치가 바뀜: 이 곡의 스피커만 닫고 새 장치로 다시 엶. 곡을 푸는 일은 그대로라 자리는 안 바뀜."""
+        if out is not None:
+            try:
+                out.close("abort" if started else "")
+            except Exception as e:
+                log.info("speaker close: %s", e)
+        was, v.null = v.null, False
+        new = self._open_output(v) if live() else None
+        if new is not None and started:
+            try:
+                new.start()
+                v.latency_ms = min(500.0, max(0.0, new.latency * 1000))
+            except Exception as e:
+                new = self._no_speaker(v, e, new)
+        with self._lock:
+            v.stamp = 0.0                            # 같이 듣기: 막 다시 나오기 시작한 것으로 셈
+            if v is self._voice:
+                self.null_output = v.null
+        if v.when is not None and v.catch_up:
+            v.realign = True                         # 같이 듣기를 받는 쪽: 끊긴 동안을 건너뛰고 맞춤
+        if new is not None or not was:
+            log.info("소리가 나가는 장치를 바꿈" if new is not None else "소리가 나갈 장치가 없음")
+            speaker.on_move()
+        return new
+
+    def _no_speaker(self, v: Voice, e: Exception, out=None) -> None:
+        if not v.retry:
+            log.info("no audio output, using silent clock: %s", e)
+        if out is not None:
+            try:
                 out.close()
-        v.null = True
+            except Exception as x:
+                log.info("speaker close: %s", x)
+        v.null, v.retry = True, time.monotonic() + 2
         if v is self._voice:
             self.null_output = True
         return None

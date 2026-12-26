@@ -16,17 +16,17 @@ from . import cleanup, paths
 from .core import Core
 
 METHODS = {
-    "snapshot", "add_files", "add_web", "play_index", "toggle", "next", "prev", "seek", "set_volume", "set_mode", "remove", "move",
+    "snapshot", "add_files", "add_web", "play_index", "toggle", "next", "prev", "seek", "set_volume", "outputs", "set_output", "set_mode", "remove", "move",
     "find_songs", "listened", "play_next", "clear_queue", "set_speed", "set_lyric_sync",
     "lib_refresh", "lib_act", "lib_bulk", "lib_undo", "lib_play", "lib_genre", "save_mp3", "stop_mp3",
     "library", "covers", "cache_info", "clear_cache", "share_link", "check_share", "start_together", "resend", "handoff", "stop_together",
     "room_open", "room_send", "room_react", "room_delete", "party_start", "party_answer", "party_kick", "party_leave", "party_ask", "party_unask", "party_let",
-    "send_chat", "report", "login", "pair", "logout", "recheck", "save_settings", "set_look", "window_bar", "clear_background", "open_download", "update_now", "close_app",
+    "send_chat", "report", "login", "pair", "logout", "recheck", "save_settings", "set_look", "window_bar", "mini", "clear_background", "open_download", "update_now", "close_app",
 }
 
 # 칼리가 확인하기 전이나 쓸 수 없는 사람에게도 되는 것: 로그인, 설정, 새 버전, 지우기. 나머지는 모두 거절
 LOCKED_OK = {
-    "snapshot", "login", "pair", "logout", "recheck", "check_gate", "save_settings", "set_look", "window_bar", "clear_background", "image_name",
+    "snapshot", "login", "pair", "logout", "recheck", "check_gate", "save_settings", "set_look", "window_bar", "mini", "clear_background", "image_name",
     "cache_info", "clear_cache", "open_download", "update_now", "close_app", "wipe",
 }
 
@@ -48,6 +48,7 @@ class UIServer:
     def app(self) -> web.Application:
         app = web.Application(middlewares=[self._guard], client_max_size=2 * 1024 * 1024)
         app.router.add_get("/", self.index)
+        app.router.add_get("/mini", self.index)      # 작업표시줄의 작은 플레이어
         app.router.add_static("/ui/", paths.resource("ui"), show_index=False)
         app.router.add_post("/api/{method}", self.api)
         app.router.add_get("/events", self.events)
@@ -90,7 +91,7 @@ class UIServer:
         return resp
 
     async def index(self, request: web.Request) -> web.Response:
-        html = paths.resource("ui", "index.html").read_text(encoding="utf-8")
+        html = paths.resource("ui", "mini.html" if request.path == "/mini" else "index.html").read_text(encoding="utf-8")
         resp = web.Response(text=html, content_type="text/html", charset="utf-8")
         resp.headers["Content-Security-Policy"] = (
             "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; "

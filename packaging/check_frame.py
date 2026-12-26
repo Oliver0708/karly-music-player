@@ -52,7 +52,7 @@ class Win:
     def __init__(self, *args, **settings):
         self.home = Path(tempfile.mkdtemp(dir=tmp))
         (self.home / "data").mkdir()
-        (self.home / "data/settings.json").write_text(json.dumps({"discord_start": False, "auto_update": False, **settings}), encoding="utf-8")
+        (self.home / "data/settings.json").write_text(json.dumps({"discord_start": False, "auto_update": False, "close_to": "quit", **settings}), encoding="utf-8")
         self.p = subprocess.Popen([str(app), *args], env={**os.environ, "KARLY_HOME": str(self.home)})
         self.h = None
 
@@ -159,6 +159,57 @@ def picture(name):
         out = str(Path(shot).absolute()).replace(".png", f"-{name}.png")
         subprocess.run(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds;"
                         f"$m=New-Object Drawing.Bitmap $b.Width,$b.Height;[Drawing.Graphics]::FromImage($m).CopyFromScreen(0,0,0,0,$m.Size);$m.Save('{out}')"], timeout=60)
+
+
+def key(code):
+    for up in (0, 2):
+        u.keybd_event(code, 0, up, 0); time.sleep(0.05)
+    time.sleep(0.8)
+
+
+def leaving():
+    """창의 X: 처음에는 물어보고, 고른 대로. 자판으로 고름(켜질 때 '작업표시줄에 남기기'에 가 있음)."""
+    a = Win(close_to="")
+    if not step("닫기: 창이 뜸", a.find(), a.log()[-1500:] if not a.h else ""):
+        return a.close()
+    seen, alive = lambda: bool(u.IsWindowVisible(a.h)), lambda: a.p.poll() is None
+    asked = lambda: a.log().count("어떻게 할지 물어봄")
+    a.place(); click(*a.button("CLOSE")); time.sleep(1); picture("leave")
+    step("닫기: 물어보고 안 닫힘", asked() == 1 and alive() and seen() and "안 떠서" not in a.log(), a.log()[-600:])
+    key(0x1B); step("닫기: Esc는 취소", "고른 것: 취소" in a.log() and alive() and seen(), a.log()[-300:])
+    click(*a.button("CLOSE")); key(0x0D)
+    step("닫기: 남기기를 고르면 창만 닫힘", asked() == 2 and alive() and wait(lambda: not seen(), 5), a.log()[-300:])
+    subprocess.Popen([str(app)], env={**os.environ, "KARLY_HOME": str(a.home)}).wait(30); step("닫기: 다시 열면 나옴", wait(seen, 15)); time.sleep(1)
+    a.place(); a.ask(0x112, 0xF060); time.sleep(1); step("닫기: Alt+F4와 창 메뉴의 닫기도 물어봄", asked() == 3 and alive())
+    key(0x09); key(0x0D); step("닫기: 완전히 종료를 고르면 끝남", wait(lambda: not alive(), 20) and a.p.returncode == 0 and "고른 것: 완전히 종료" in a.log(), f"{a.p.returncode} {a.log()[-300:]}")
+    a.close()
+    a = Win(close_to="tray")
+    if step("닫기: 남기기로 정해 둠", a.find()):
+        a.place(); click(*a.button("CLOSE")); step("닫기: 안 묻고 창만 닫힘", alive2(a) and not u.IsWindowVisible(a.h) and "물어봄" not in a.log()); a.p.kill()
+    a.close()
+
+
+def alive2(a): return a.p.poll() is None
+
+
+def tray():
+    """작업표시줄의 작은 플레이어와 메뉴. 앱이 스스로 열고 닫아 보고(selftest.tray), 여기서는 사진과 메모리를 봄."""
+    a, done = Win("--tray-test"), set()
+    def follow():
+        for line in a.log().splitlines():
+            name = line.partition("시험 사진: ")[2].strip()
+            if name and name not in done:
+                done.add(name); picture(name)
+                ps = "$p=Get-Process msedgewebview2,'Karly Music Player' -ErrorAction SilentlyContinue; '{0:N0} MB, {1}' -f (($p|Measure-Object PrivateMemorySize64 -Sum).Sum/1MB),@($p).Count"
+                print("     메모리", name, subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True).stdout.strip(), flush=True)
+        return a.p.poll() is not None
+    ended = wait(follow, 240)
+    for line in a.log().splitlines():
+        if "작은 플레이어" in line or "메뉴를" in line:
+            print("    ", line)
+    step("작은 플레이어", ended and a.p.returncode == 0 and "작은 플레이어 결과: GOOD" in a.log(), f"{a.p.returncode} {a.log()[-1500:]}")
+    if not ended:
+        picture("tray-stuck"); a.p.kill()
 
 
 def all_of_it(tag=""):
@@ -281,6 +332,8 @@ try:
         shown = wait(lambda: u.IsWindowVisible(a.h) and not a.down(), 15); time.sleep(1); r, c = a.rect(), a.client()
         step("숨어서 시작: 나온 창", hidden and shown and c[1] == r[1] and a.hit(*a.button("CLOSE")) == "CLOSE", f"{hidden} {shown} {r} {c}")
     a.close()
+    leaving()
+    tray()
     # 확대한 화면(150%). 이 컴퓨터가 바꿀 수 있을 때만
     if u.SystemParametersInfoW(0x9F, 2, None, 1):
         time.sleep(3); a = Win(); a.find(); s = a.scale() if a.h else 0; a.close()

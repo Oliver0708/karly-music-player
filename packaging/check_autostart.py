@@ -164,7 +164,7 @@ def cost(pid):
 
 kill()
 DATA.mkdir(parents=True, exist_ok=True)
-(DATA / "settings.json").write_text(json.dumps({"volume": 0.33}), encoding="utf-8")     # 0.1.7이 저장한 것처럼 새 설정이 없음
+(DATA / "settings.json").write_text(json.dumps({"volume": 0.33, "close_to": "quit"}), encoding="utf-8")     # 0.1.7이 저장한 것처럼 새 설정이 없음
 (DATA / "access.json").write_text(json.dumps({"at": int(time.time()), "who": ""}), encoding="utf-8")     # 칼리가 한 번 확인한 사람처럼(확인된 적 없으면 감시를 안 넣음)
 LOG.unlink(missing_ok=True)
 check("1 직접 열면 감시가 생김", by_hand() and entry() and wait(lambda: len(watcher()) == 1), log()[-800:])

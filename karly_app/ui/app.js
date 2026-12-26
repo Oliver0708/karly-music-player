@@ -91,11 +91,13 @@ function handle({kind, data}) {
     case "covers_reset": COVERS.clear(); S.coverAsked.clear(); renderPick(); renderFind(); renderMine(); if (S.view === "library") renderLib(); break;
     case "images": S.imgGen = (S.imgGen || 0) + 1; renderChat(); renderPeople(); renderConn(); renderRooms(); renderInvites(); break;
     case "update": s.update = data; renderUpdate(); break;
+    case "outputs": if (!$("out-panel").hidden) loadOut(); break;
     case "bar": s.app.bar = data.on; applyLook(); renderSettings(); break;
     case "settings": { const was = s.settings?.recent_view; s.settings = data; if (was !== data.recent_view) renderPick(); } applyLook(); renderSettings(); renderMore(); renderConn(); renderUpdate(); renderNow(); break;
     case "busy": s.busy = data.text; $("busy-line").textContent = data.text || ""; findNote(); renderNow(); break;
     case "toast": toast(data.text); break;
     case "confirm_update": document.querySelector("#update-modal [data-act=update_go]").textContent = s.together ? "넘기고 바꾸기" : "끝내고 바꾸기"; $("update-text").textContent = !s.together && s.party?.role === "host" ? "지금 고른 사람들과 같이 듣는 중이에요. 바꾸려면 앱을 껐다 켜야 해서, 같이 듣기가 끝나요. 나중에 하려면 메뉴의 버튼을 다시 눌러요." : `지금 ${s.together?.guild_name || "통화방"}에 송출 중이에요. 바꾸려면 앱을 껐다 켜야 해서, 칼리가 이 곡을 이어서 직접 틀어요. 나중에 하려면 메뉴의 버튼을 다시 눌러요.`; show("update-modal"); break;
+    case "ask_close": askLeave(); break;
     case "confirm_close": $("close-text").textContent = `지금 ${s.together?.guild_name || "통화방"}에 송출 중이에요. 닫으면 칼리가 이 곡을 이어서 직접 틀어요.`; show("close-modal"); break;
   }
 }
@@ -142,6 +144,7 @@ function renderNow() {
   $("play-icon").innerHTML = playing ? '<path d="M9 5v14M15 5v14"/>' : '<path d="m7 4 13 8-13 8z"/>';
   $("play-btn").setAttribute("aria-label", playing ? "일시정지" : "재생");
   $("np-note").textContent = $("np-note").title = s.busy || (s.together ? "" : s.player.error) || "";
+  $("out-btn").disabled = !s.app?.outputs;
   if (!S.volTouched) $("volume").value = Math.round((s.player.volume ?? 0.7) * 100);
   $("vol-num").textContent = `${$("volume").value}%`;
   $("np-title").title = t ? t.title : "";
@@ -223,11 +226,37 @@ async function applySpeed() {
 }
 function openMore(on) {
   const p = $("more-panel"), b = $("more-btn"); if (on === !p.hidden) return;
-  p.hidden = !on; b.setAttribute("aria-expanded", String(on)); if (!on) return;
+  if (on) { openOut(false); S.snap?.app?.outputs && call("outputs").then((r) => { if (r.ok) $("more-out-name").textContent = outName(r); }); $("more-out").hidden = !S.snap?.app?.outputs; }
+  p.hidden = !on; b.setAttribute("aria-expanded", String(on)); if (on) hang(p, b);
+}
+function hang(p, b) {                       // 버튼에 붙여 펼침
   const r = b.getBoundingClientRect(), st = p.style,
     up = r.top > window.innerHeight / 2;     // 버튼이 위쪽 구석에 있으면 아래로 펼침
-  st.right = `${Math.max(8, window.innerWidth - r.right)}px`; st.bottom = up ? `${window.innerHeight - r.top + 8}px` : "auto"; st.top = up ? "auto" : `${r.bottom + 6}px`;
+  st.right = `${Math.max(8, Math.min(window.innerWidth - r.right, window.innerWidth - p.offsetWidth - 8))}px`; st.bottom = up ? `${window.innerHeight - r.top + 8}px` : "auto"; st.top = up ? "auto" : `${r.bottom + 6}px`;
   st.maxHeight = `${Math.max(120, up ? r.top - 16 : window.innerHeight - r.bottom - 14)}px`;
+}
+// 창의 X를 눌렀을 때. 떴다고 바로 알려야 앱이 기다림(안 알리면 2초 뒤에 그냥 닫힘)
+const STAY = {tray: ["작업표시줄에 남기기", "노래가 계속 나와요. 시계 옆 아이콘을 누르면 다시 열려요."], dock: ["앱은 켜 두기", "노래가 계속 나와요. 독의 아이콘을 누르면 다시 열려요."]};
+function askLeave() {
+  const [name, how] = STAY[S.snap.app?.stay] || STAY.tray; ACTIONS.close_modal(); closeTrays(); openMore(false); openOut(false);
+  $("leave-where").textContent = name; $("leave-how").textContent = how; $("leave-keep").checked = false; show("leave-modal"); call("close_app", {mode: "asked"}); $("leave-tray").focus();
+}
+// ---- 출력 장치. 열 때마다 새로 물어보고, 열어 둔 동안에는 2초마다(꽂으면 바로 보이게)
+const outName = (r) => r.devices.find((d) => d.id === r.now)?.name || "";
+function openOut(on) {
+  const p = $("out-panel"), b = $("out-btn"); if (on === !p.hidden) return;
+  clearInterval(S.outT); if (on) { openMore(false); $("out-list").replaceChildren(); S.outKey = ""; }
+  p.hidden = !on; b.setAttribute("aria-expanded", String(on)); if (!on) return;
+  hang(p, b.offsetWidth ? b : $("more-btn")); loadOut(true); S.outT = setInterval(loadOut, 2000);
+}
+async function loadOut(first) { const r = await call("outputs"); if (!$("out-panel").hidden) drawOut(r, first === true); }
+function drawOut(r, first) {
+  const key = JSON.stringify(r); if (S.outKey === key) return; S.outKey = key;
+  const note = $("out-note"); note.hidden = r.ok && r.devices.length > 0 && !r.missing; note.textContent = !r.ok ? r.message || "소리 장치를 볼 수 없어요." : !r.devices.length ? "소리가 나갈 장치가 없어요. 꽂으면 여기에 보여요." : "고른 장치가 빠져 있어서 기본 장치로 나와요. 다시 꽂으면 돌아가요."; if (!r.ok) return $("out-list").replaceChildren();
+  const box = $("out-list"), had = box.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+  const row = (id, name, small, on, off) => el("button", {type: "button", role: "radio", "aria-checked": String(on), "data-id": id, disabled: off || null, onclick: async () => { const x = await call("set_output", {id}); if (x.ok) drawOut(x); else { toast(x.message); loadOut(); } }}, el("span", {text: name}, small ? el("small", {text: small}) : null), el("i", {"aria-hidden": "true"}));
+  box.replaceChildren(row("", "컴퓨터 기본 설정", r.default, !r.chosen), ...r.devices.map((d) => row(d.id, d.name, "", r.chosen === d.id)), r.missing ? row(r.chosen, r.missing, "지금은 빠져 있어요", true, true) : "");
+  const at = first ? box.querySelector("[aria-checked=true]") : had !== null && box.querySelector(`[data-id="${CSS.escape(had)}"]`); if (at) at.focus();
 }
 // ---- 음악 고르기. 칼리와 같이 쓰는 목록(디스코드와 같음)과 이 PC에만 있는 목록을 같이 보여 줌
 const ytId = (u) => (/(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})(?![\w-])/.exec(u || "") || [])[1] || "";
@@ -686,7 +715,7 @@ function renderLock() {
   const l = lockLook(a, S.lockAddr);
   $("lock-title").textContent = l.title; $("lock-text").textContent = l.text;
   for (const [id, show] of [["lock-gate", l.gate], ["lock-login", l.login], ["lock-pair", l.login], ["lock-update", l.update], ["lock-again", l.again], ["lock-out", l.out], ["lock-addr", l.addr]]) $(id).hidden = !show;
-  if (!was) { ACTIONS.close_modal(); closeTrays(); openMore(false); openShareBox(false); S.peek = null; if (S.view !== "settings") setView("lock"); }
+  if (!was) { ACTIONS.close_modal(); closeTrays(); openMore(false); openOut(false); openShareBox(false); S.peek = null; if (S.view !== "settings") setView("lock"); }
 }
 // 업데이트 버튼에 보일 것. on: 누를 수 있음, hot: 새 버전이 있음, why: 버튼 아래 한 줄, page: 직접 받기도 보여 줌
 const UPD_ICON = {down: "M12 4v11M7 10.5l5 5 5-5M5 20h14", check: "m5 12.5 4.5 4.5L19 7.5", again: "M20 11a8 8 0 1 0-2.3 6.2M20 5v6h-6"};
@@ -1105,6 +1134,9 @@ function renderSettings() {
   $("bg-color-row").hidden = s.bg_mode !== "color"; $("bg-image-row").hidden = s.bg_mode !== "image";
   if (s.bg_mode === "color") renderSwatches("bg-color-row", COLORS, s.bg_color, "배경 색", (c) => ({bg_mode: "color", bg_color: c}));
   renderTaste(s); const bar = S.snap.app?.bar ?? null; $("own-bar-row").hidden = bar === null; $("own-bar-why").hidden = !(bar === false && s.own_bar);
+  const pressed = (row, now) => { for (const b of document.querySelectorAll(`${row} button`)) { const on = b.dataset.to === now; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } };
+  $("mini-row").hidden = !S.snap.app?.mini; pressed("#mini-row", s.mini_size || "small"); pressed("#close-row", s.close_to || "");
+  $("close-row").hidden = !S.snap.app?.stay;
   if (document.activeElement !== $("lib-folder")) $("lib-folder").value = s.music_dir || "";
   const row = $("account-row"); row.replaceChildren();
   if (s.logged_in) row.append(el("span", {class: "muted small", text: `로그인됨${S.snap.me?.name ? ` (${S.snap.me.name})` : ""}`}),
@@ -1197,12 +1229,13 @@ function applyLook(preview) {                                                   
   showGlow(); $("bg").hidden = !img; $("bg").classList.toggle("blur", !!s.bg_blur); applyTaste();
   applyPanels(); if (!preview) applyBar(vars, img);
 }
+// 줄을 끄고 있어도 색은 알려 줌: 작업표시줄의 작은 플레이어와 메뉴가 씀
 // 맨 위 줄: 창에 직접 그려서(frame.py) 이 화면에는 없음. 여기서는 색만 알려 주고, 그 줄에 이름이 있으니 왼쪽 위의 이름을 뺌
 function applyBar(vars, img) {
-  const on = S.snap.app?.bar === true, c = document.documentElement.classList; c.toggle("own-bar", on); c.toggle("over-image", !!img);
+  const bar = S.snap.app?.bar, on = bar === true, tells = typeof bar === "boolean", c = document.documentElement.classList; c.toggle("own-bar", on); c.toggle("over-image", !!img);
   const look = `${img ? "#121217" : vars["--side"] || "#0a0a0d"} ${vars["--text"] && !img ? vars["--text"] : "#eceaf2"}`;
-  if (on && S.bar !== look && /^#[0-9a-f]{6} #[0-9a-f]{6}$/i.test(look)) { const [bg, fg] = look.split(" "); call("window_bar", {bg, fg}); }
-  S.bar = on ? look : "";
+  if (tells && S.bar !== look && /^#[0-9a-f]{6} #[0-9a-f]{6}$/i.test(look)) { const [bg, fg] = look.split(" "); call("window_bar", {bg, fg}); }
+  S.bar = tells ? look : "";
 }
 function look(changes) { Object.assign(S.snap.settings, changes); applyLook(); renderSettings(); renderUpdate(); if ("chat_tip" in changes) { renderChat(); renderRooms(); } return call("set_look", {changes}); }
 
@@ -1487,6 +1520,7 @@ const ACTIONS = {
   shuffle: async () => { const r = await call("set_mode", {shuffle: !S.snap.shuffle}); toast(r.ok ? (S.snap.shuffle ? "섞어서 재생해요. 지금 곡 다음부터 섞여요." : "원래 순서로 재생해요.") : r.message); },
   repeat: async () => { const m = (REPEAT[S.snap.repeat] || REPEAT.off)[1], r = await call("set_mode", {repeat: m}); toast(r.ok ? {off: "반복을 껐어요.", one: "이 곡만 반복해요.", all: "대기열 전체를 반복해요."}[m] : r.message); },
   more: () => openMore($("more-panel").hidden),
+  outputs: () => openOut($("out-panel").hidden),
   speed_normal: () => pickSpeed(1, 0),
   fav: () => { const t = cur(); if (t) return toggleFav(songOf(t)); },
   mp3: async () => { if (S.mp3?.busy) return call("stop_mp3"); const r = await call("save_mp3"); toast(r.message); },
@@ -1508,7 +1542,10 @@ const ACTIONS = {
     const r = await call("start_together", {guild_id: gid}); if (!r.ok) return toast(r.message); hide("share-modal"); if (S.snap.rooms?.on) setRoom(gid); else setTab("chat"); },
   share_box: () => openShareBox(!S.boxOpen), resend: () => call("resend"), handoff: async () => { const r = await call("handoff"); if (r.message) toast(r.message); },
   stop_together: () => call("stop_together"),
-  close_modal: () => document.querySelectorAll(".modal").forEach((m) => (m.hidden = true)),
+  leave: (a) => { const keep = $("leave-keep").checked; hide("leave-modal"); call("close_app", {mode: a.dataset.to, keep}); if (a.dataset.to === "quit") toast("앱을 끄는 중이에요."); },
+  close_to: async (a) => { const r = await call("save_settings", {changes: {close_to: a.dataset.to}}); if (!r.ok) toast(r.message); },
+  mini_size: async (a) => { const r = await call("save_settings", {changes: {mini_size: a.dataset.to}}); if (!r.ok) toast(r.message); },
+  close_modal: () => { if (!$("leave-modal").hidden) call("close_app", {mode: "stay"}); document.querySelectorAll(".modal").forEach((m) => (m.hidden = true)); },
   login: async () => { if (Date.now() - (S.loginAt || 0) < 3000) return; S.loginAt = Date.now();   // 빠르게 두 번 누른 건 한 번으로
     $("login-err").textContent = "브라우저에서 디스코드 승인 화면을 열었어요. 승인하고 돌아오세요. 안 보이면 다시 눌러 주세요."; const r = await call("login");
     if (r.reason === "replaced") return;                       // 새로 연 로그인 쪽이 결과를 알려 줌
@@ -1548,6 +1585,7 @@ const ACTIONS = {
 document.addEventListener("click", (e) => { closeTrays(e.target); if (S.pop && !$("react-pop").contains(e.target) && !(e.target.closest?.("[data-k=emo]") && e.target.closest(".msg")?.dataset.mid === String(S.pop.id))) closePop(); }, true);      // 누른 것이 제 일을 하며 화면을 다시 그리기 전에 봄
 document.addEventListener("click", (e) => {
   if (S.boxOpen && e.target.isConnected && !e.target.closest("#live-box, #share-pill")) openShareBox(false);
+  if (!e.composedPath?.().some((x) => ["out-panel", "out-btn", "more-out"].includes(x.id))) openOut(false);      // 누른 것이 그새 다시 그려져 사라졌어도
   if (!e.target.closest("#more-panel, #more-btn") && !S.moreDown) openMore(false);      // 배속 막대를 끌다 창 밖에서 놓은 것은 안 닫음
   const a = e.target.closest("[data-act]"); if (a) { e.preventDefault(); ACTIONS[a.dataset.act]?.(a); return; }
   const rail = e.target.closest("[data-rail]"); if (rail) { setTab(rail.dataset.rail); togglePanel("aside"); return; }
@@ -1600,7 +1638,7 @@ document.addEventListener("keydown", (e) => { if (e.key === " " && (document.act
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName), modal = [...document.querySelectorAll(".modal")].some((m) => !m.hidden);
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === "KeyA" || e.key === "a") && !typing && selOn()) { e.preventDefault(); if (modal) return; selStart(); S.sel = new Set(selRows().map((x) => x.dataset.sel)); return paintSel(); }      // 한글 자판이어도 되게 code로
   if (e.key === "Escape" && S.sel && !modal && !typing) return selEnd();
-  if (e.key === "Escape") { if (S.openRow && ![...document.querySelectorAll(".modal")].some((m) => !m.hidden)) openSong(null); closeTrays(); openMore(false); if (S.boxOpen) { openShareBox(false); $("share-pill").focus(); } ACTIONS.close_modal(); if (S.peek) { S.peek = null; applyPanels(); } } });
+  if (e.key === "Escape") { if (S.openRow && ![...document.querySelectorAll(".modal")].some((m) => !m.hidden)) openSong(null); closeTrays(); openMore(false); if (!$("out-panel").hidden) { openOut(false); $("out-btn").focus(); } if (S.boxOpen) { openShareBox(false); $("share-pill").focus(); } ACTIONS.close_modal(); if (S.peek) { S.peek = null; applyPanels(); } } });
 for (const k of CHECK_KEYS) $(`s-${k}`).addEventListener("change", (e) => call("save_settings", {changes: {[k]: e.target.checked}}));
 for (const k of MORE_CHECKS) $(`m-${k}`).addEventListener("change", (e) => call("save_settings", {changes: {[k]: e.target.checked}}));
 for (const k of LOOK_CHECKS) $(`s-${k}`).addEventListener("change", (e) => look({[k]: e.target.checked}));
@@ -1610,6 +1648,6 @@ for (const k of FIELD_KEYS) $(`s-${k}`).addEventListener("input", () => DIRTY.ad
 $("first-gate").addEventListener("submit", async (e) => { e.preventDefault(); const v = $("first-gate-input").value; if (!v.trim()) return;
   const r = await call("save_settings", {changes: gateChange(v, "", S.snap.settings)}); if (r.ok) $("first-gate-input").value = ""; toast(r.ok ? "저장했어요. 칼리에 연결하는 중이에요." : r.message); });
 $("bg-file").addEventListener("change", () => { const f = $("bg-file").files[0]; $("bg-file").value = ""; useImage(f); });
-window.addEventListener("resize", () => { closePop(); openMore(false); openShareBox(false); applyPanels(); if (S.tickerItems) setTicker(S.tickerItems); });
+window.addEventListener("resize", () => { closePop(); openMore(false); openOut(false); openShareBox(false); applyPanels(); if (S.tickerItems) setTicker(S.tickerItems); });
 if (window.ResizeObserver) { const ro = new ResizeObserver(() => fitNow()); ro.observe($("main")); ro.observe($("np-info")); const so = new ResizeObserver(() => requestAnimationFrame(fitSide)); so.observe($("side")); so.observe($("upd")); so.observe($("conn-card")); }
 connect();

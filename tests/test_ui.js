@@ -231,7 +231,7 @@ assert(!tip({why: "옮겨 주세요", mac: true}) && line() && !els["discord-sta
 { const fits = []; const p = {style: {setProperty: (k, v) => fits.push(v)}, clientWidth: 300, scrollWidth: 0}; S.ls = 1.45; for (const w of [200, 360, 900]) { p.scrollWidth = w; fits.length = 0; T.fitLine(p); assert(w <= 300 ? fits.join() === "1" : fits[1] >= 1 / 1.45 && fits[1] <= 300 / w + 1e-9 || fits[1] === 1 / 1.45, `가사 ${w}`); } S.ls = 1; }
 // ---- 재생바는 가운데 칸 밖에 하나만, 단추 순서는 섞기, 이전, 재생, 다음, 반복. 움직임 끄기와 네모 커버에서는 도는 것이 없음
 { const html = fs.readFileSync(path.join(__dirname, "../karly_app/ui/index.html"), "utf8"), css = fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.css"), "utf8"), bar = html.slice(html.indexOf('id="player"'), html.indexOf("<!-- 맨 아래 소식 줄"));
-  assert.deepStrictEqual([...bar.matchAll(/data-act="(\w+)"/g)].map((m) => m[1]), ["shuffle", "prev", "toggle", "next", "repeat", "open_share", "more"]); for (const id of ["seek", "play-btn", "volume", "repeat-tag"]) assert(html.split(`id="${id}"`).length === 2 && bar.includes(`id="${id}"`), id); assert(html.indexOf('id="player"') > html.indexOf("</aside>"));
+  assert.deepStrictEqual([...bar.matchAll(/data-act="(\w+)"/g)].map((m) => m[1]), ["shuffle", "prev", "toggle", "next", "repeat", "outputs", "open_share", "more"]); for (const id of ["seek", "play-btn", "volume", "repeat-tag"]) assert(html.split(`id="${id}"`).length === 2 && bar.includes(`id="${id}"`), id); assert(html.indexOf('id="player"') > html.indexOf("</aside>"));
   assert(/body\.locked \.player\{display:none\}/.test(css) && /data-motion=off\] :is\(\.disc,\.eq i\)\{animation:none!important\}/.test(css) && /data-shape=cover\]\) \.disc\{animation:none/.test(css));
   for (const [k, vs] of Object.entries(T.TASTE)) assert.deepStrictEqual([...html.matchAll(new RegExp(`data-set="${k}" data-v="(\\w+)"`, "g"))].map((m) => m[1]).sort(), [...vs].sort(), k); }
 { // 왼쪽 메뉴: 막대는 소리가 날 때만, 작은 글은 있을 때만
@@ -246,7 +246,7 @@ assert(!tip({why: "옮겨 주세요", mac: true}) && line() && !els["discord-sta
 // 맨 위 줄을 앱이 그릴 때(frame.py): 화면이 색을 알려 주고, 이름은 한 군데만
 { const sent = [], html = document.documentElement, kept = S.snap; ctx.call = async (m, a) => { if (m === "window_bar") sent.push(a); return {ok: true}; }; vm.runInContext("call = globalThis.call", ctx);
   const tell = async (on, x = {}) => { S.snap = {...kept, app: {...kept.app, bar: on}, settings: {bg_mode: "default", own_bar: true, ...x}}; T.applyLook(); await null; };
-  await tell(null); await tell(false); assert(!sent.length && !html.classList.contains("own-bar"), "앱이 안 그리면 말없이");
+  await tell(null); assert(!sent.length && !html.classList.contains("own-bar"), "창이 없으면 말없이"); await tell(false); assert(sent.length === 1 && !html.classList.contains("own-bar"), "꺼 두어도 색은 알려 줌(작은 플레이어와 메뉴)");
   await tell(true); assert(html.classList.contains("own-bar") && JSON.stringify(sent[0]).includes("#0a0a0d") && sent.length === 1, JSON.stringify(sent)); await tell(true); assert(sent.length === 1, "같은 색을 또 안 보냄");
   await tell(true, {bg_mode: "color", bg_color: "#f3efe4"}); const p = T.palette("#f3efe4"); assert(sent.length === 2 && JSON.stringify(sent[1]).includes(p["--side"]) && JSON.stringify(sent[1]).includes(p["--text"]) && T.contrast(p["--text"], p["--side"]) >= 4.5, "밝은 배경: 줄의 글씨도 읽힘");
   await tell(true, {bg_mode: "image", bg_image: "1"}); assert(JSON.stringify(sent[2]).includes("#121217") && html.classList.contains("over-image"), "사진 배경");

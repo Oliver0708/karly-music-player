@@ -21,12 +21,12 @@ class Ev(list):
 did = []
 # ---------------------------------------------------------------- 윈도우
 class Item:
-    def __init__(s, *a): s.a, s.Click, s.MouseClick, s.Items = a, Ev(), Ev(), NS(Add=lambda i: s.kids.append(i)); s.kids = []
+    def __init__(s, *a): s.a, s.Click, s.MouseClick, s.MouseDoubleClick, s.Items = a, Ev(), Ev(), Ev(), NS(Add=lambda i: s.kids.append(i)); s.kids = []
     def Dispose(s): did.append("dispose")
 
 
 Forms = types.ModuleType("System.Windows.Forms")
-Forms.CloseReason, Forms.MouseButtons = NS(WindowsShutDown=1, UserClosing=3), NS(Left=1, Right=2)
+Forms.CloseReason, Forms.MouseButtons = NS(WindowsShutDown=1, UserClosing=3, TaskManagerClosing=4), NS(Left=1, Right=2)
 Forms.FormWindowState = NS(Normal=0, Minimized=1); Forms.ContextMenuStrip = Forms.ToolStripMenuItem = Forms.NotifyIcon = Item
 System, Win = types.ModuleType("System"), types.ModuleType("System.Windows")
 Draw = types.ModuleType("System.Drawing"); Draw.Icon, Forms.SystemInformation = lambda f, size=0: (Path(f).name, size) if Path(f).is_file() else 1 / 0, NS(SmallIconSize=16)
@@ -65,6 +65,11 @@ if sys.platform != "win32":
     icon.MouseClick.fire(None, NS(Button=2)); check("윈도우: 오른쪽 버튼은 메뉴만", not did)
     icon.MouseClick.fire(None, NS(Button=1)); check("윈도우: 누르면 창이 나오고 최소화도 풀림", did == ["Show", "Activate"] and form.WindowState == 0, did)
     did.clear(); [i.Click.fire(None, None) for i in icon.ContextMenuStrip.kids]; check("윈도우: 메뉴는 열기와 끝내기", did == ["Show", "Activate", "quit"], did)
+    did.clear(); one = NS(look=lambda: "", click=lambda: did.append("작은"), big=lambda: did.append("큰"), end=lambda: did.append("작은 끝")); from karly_app import tray; real_dress, tray.dress = tray.dress, lambda m, l: did.append("색")
+    f3 = NS(Icon="그림", FormClosing=Ev(), FormClosed=Ev()); N._tray(NS(native=f3), show, None, lambda: "violet", lambda s: one); i3 = N._icon; i3.MouseClick.fire(None, NS(Button=1)); i3.MouseClick.fire(None, NS(Button=2)); i3.MouseDoubleClick.fire(None, NS(Button=1)); f3.FormClosed.fire(None, None)
+    check("윈도우: 누르면 작은 플레이어, 두 번 누르면 큰 창, 끝낼 때 같이", did == ["색", "작은", "큰", "dispose", "작은 끝"] and not i3.Visible, did)
+    did.clear(); tray.dress = lambda m, l: 1 / 0; N._tray(NS(native=NS(Icon="그림", FormClosing=Ev(), FormClosed=Ev())), show, lambda: did.append("quit"), lambda: "violet", lambda s: one); N._icon.MouseClick.fire(None, NS(Button=1)); [i.Click.fire(None, None) for i in N._icon.ContextMenuStrip.kids]
+    check("윈도우: 꾸미기가 안 돼도 창과 메뉴는 그대로", did == ["Show", "Activate", "Show", "Activate", "quit"] and len(bad) == 1, did); bad.clear(); tray.dress = real_dress; N._icon = icon
     did.clear(); N.hide(w); check("윈도우: 숨겨 두기", did == ["hide"])
     check("윈도우: 첫 앱은 켜짐", N.only_one(False) and N._mutex == "m")
     did.clear(); mine = N._mutex; check("윈도우: 또 켜면 켜진 앱의 창이 나오고 새 앱은 끝남", N.only_one(False) is False and k.mutex == 1); N._mutex = mine

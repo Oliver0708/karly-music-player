@@ -163,7 +163,8 @@ body{--bar:90px}body.locked{--bar:0px}body.locked .player{display:none}
 .field.fade{align-items:center;max-width:420px}.field.fade input{flex:1;padding:0}.field.fade output{width:44px;text-align:right;font-variant-numeric:tabular-nums}
 .play-btn{width:48px;height:48px;flex:none;border:0;border-radius:50%;background:var(--accent);display:grid;place-items:center;color:var(--accent-ink)}
 .play-btn svg{width:24px;height:24px;stroke-width:2.6;fill:var(--accent-ink)}
-.vol{display:flex;align-items:center;gap:8px;color:var(--muted);min-width:0}.vol svg{flex:none}.vol input{width:96px;min-width:0}
+.out-btn{display:flex;align-items:center;flex:none;height:32px;padding:0 3px;border:0;border-radius:8px;background:none;color:inherit}.out-btn .caret{width:10px;height:10px;margin-left:1px;stroke-width:3}.out-btn:not(:disabled):hover,.out-btn[aria-expanded=true]{background:var(--hover);color:var(--strong)}.out-btn:disabled{cursor:default}.out-btn:disabled .caret{display:none}
+.vol{display:flex;align-items:center;gap:6px;color:var(--muted);min-width:0}.vol svg{flex:none}.vol input{width:96px;min-width:0}
 .vol output{width:38px;flex:none;text-align:right;font-size:13px;color:var(--sub);font-variant-numeric:tabular-nums}
 .btn{height:38px;padding:0 16px;border:0;border-radius:19px;background:var(--accent);color:var(--accent-ink);font-weight:700;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
 .btn.small{height:30px;padding:0 12px;font-size:12px}
@@ -269,6 +270,7 @@ input:focus,select:focus{outline:2px solid var(--pt-focus,#5b4b99);outline-offse
 .share-track{color:var(--sub)}
 .share-opt{display:flex;flex-direction:column;gap:6px;text-align:left;background:#1B1B23;border:1px solid #2a2a35;border-radius:10px;padding:14px;color:var(--text)}
 .share-opt span{color:var(--muted);font-size:13px}
+.leave-opt{cursor:pointer}.leave-opt:hover{border-color:var(--accent-text);background:#201f2b}
 .share-opt label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--sub)}
 .share-state{font-size:13px;min-height:20px}
 .share-state.ok{color:#7EE2A8}.share-state.bad{color:#FFB3BC}
@@ -292,6 +294,10 @@ input:focus,select:focus{outline:2px solid var(--pt-focus,#5b4b99);outline-offse
 .more-panel{position:fixed;z-index:15;width:330px;max-width:calc(100vw - 16px);overflow:auto;background:#15151B;color:#ECEAF2;border:1px solid #2b2b35;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:12px;box-shadow:0 12px 40px #000b;
 --muted:#A6A3B3;--dim:#8B8898;--btn:#262531;--accent:var(--pt,#A78BFA);--accent-ink:var(--pt-ink,#120A2A)}
 .more-panel p{margin:0}
+.out-panel{width:360px;gap:8px}.out-list{display:flex;flex-direction:column;gap:2px;margin:0 -6px}
+.out-list button{display:flex;align-items:center;gap:12px;min-height:40px;padding:6px 8px;border:0;border-radius:8px;background:none;color:inherit;text-align:left}.out-list button:hover{background:#22222c}.out-list span{flex:1;min-width:0;overflow-wrap:anywhere}.out-list small{display:block;color:var(--muted);font-size:12px}
+.out-list i{flex:none;width:18px;height:18px;border:2px solid #6b6878;border-radius:50%}.out-list [aria-checked=true] i{border:5px solid var(--accent);background:#fff}.out-list button:disabled{cursor:default;opacity:.6}
+.out-row{display:none;align-items:center;gap:8px;min-height:36px;padding:0;border:0;background:none;color:inherit;text-align:left}.out-row small{flex:1;min-width:0;text-align:right;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.out-row svg{width:16px;height:16px}
 .switch{display:flex;align-items:center;gap:12px;cursor:pointer}.switch span{flex:1;min-width:0;display:flex;flex-direction:column}.switch small{color:var(--muted);font-size:12px}
 .switch input{flex:none;-webkit-appearance:none;appearance:none;position:relative;width:38px;height:22px;margin:0;border-radius:11px;background:#3a3945;cursor:pointer}
 .switch input::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .12s}
@@ -398,7 +404,7 @@ body:has(.sel-bar:not([hidden])) .toasts{bottom:calc(112px + var(--bar))}
 /* 재생바: 창 너비로 정함. 좁으면 공유 버튼은 그림만, 음량 숫자는 숨김 */
 @media (max-width:900px){.controls{gap:10px}.vol input{width:72px}.player .btn.discord span{display:none}.player .btn.discord{width:38px;padding:0;flex:none;justify-content:center}}
 @media (max-width:700px){.player{padding:6px 12px 8px}.controls{grid-template-columns:minmax(0,1fr) auto auto;gap:8px}.ctl-left{gap:0}.ctl-right{gap:4px}.ctl-left .icon-btn{width:36px}.ctl-left .icon-btn.mode{width:34px}.play-btn{width:44px;height:44px;margin:0 2px}
-.vol svg,.vol output{display:none}.vol input{width:64px}.player #more-btn{width:30px}.pl-song{gap:8px;padding-right:3px}.pl-song .sw{width:38px;height:38px}.pl-text b{font-size:13px}}
+.vol .out-btn,.vol output{display:none}.out-row:not([hidden]){display:flex}.vol input{width:64px}.player #more-btn{width:30px}.pl-song{gap:8px;padding-right:3px}.pl-song .sw{width:38px;height:38px}.pl-text b{font-size:13px}}
 @media (min-width:1500px) and (min-height:900px){body:not(.locked){--bar:106px}.player{padding:8px 26px 10px}.progress-wrap,.pl-text small{font-size:13px}.pl-song .sw{width:56px;height:56px}.pl-text b{font-size:16px}.play-btn{width:56px;height:56px}.vol input{width:150px}.ctl-left{gap:12px}.ctl-right{gap:14px}}
 .main.tiny .badges,.main.tiny .eyebrow{display:none}
 .main.low .lyrics p:not(.now),.main.tiny .lyrics{display:none}.main.narrow .lyrics p.now,.main.short .lyrics p.now{font-size:calc(15px*var(--ls)*var(--fit));height:calc(22px*var(--ls));line-height:calc(22px*var(--ls))}
@@ -426,7 +432,7 @@ body:has(.sel-bar:not([hidden])) .toasts{bottom:calc(112px + var(--bar))}
 .field{display:flex;gap:8px}.field input{flex:1}
 .first-gate{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}.first-gate label{flex:1 1 220px}
 .seg{display:inline-flex;align-self:flex-start;background:var(--field);border:1px solid var(--field-line);border-radius:10px;padding:3px;gap:2px}
-.seg button{border:0;background:none;border-radius:7px;height:32px;padding:0 18px;color:var(--sub)}
+.seg button{white-space:nowrap;border:0;background:none;border-radius:7px;height:32px;padding:0 18px;color:var(--sub)}
 .seg button.on{background:var(--accent);color:var(--accent-ink);font-weight:700}
 .swatches{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .swatches button{width:34px;height:34px;border-radius:50%;border:1px solid var(--muted);padding:0}

@@ -17,7 +17,7 @@ from typing import Awaitable, Callable, Optional
 
 import aiohttp
 
-from . import APP_NAME, APP_VERSION, genres, media, news, paths, related, search, sponsor, updater
+from . import APP_NAME, APP_VERSION, genres, media, news, paths, related, search, speaker, sponsor, updater
 from .access import WHY, Access
 from .cache import ImageCache, emoji_url
 from .days import Days
@@ -101,6 +101,8 @@ class Core:
         self.player = LocalPlayer(self._on_local_end, self.settings.get("volume"), self._on_local_error,
                                   self._on_local_cross, lambda: self.loop.call_soon_threadsafe(self._player_changed), self._on_broken)
         self.player.keep_pitch = self.settings.get("keep_pitch")
+        speaker.choose(self.settings.get("output"))
+        speaker.on_move = lambda: self.emit("outputs", {})
         self.gate = GateLink(lambda: self.settings.get("gate_url"), lambda: self.settings.get("pin"),
                              self.vault.get, self._on_gate_event)
         self.order = PlayOrder(self.settings)      # 대기열, 반복, 섞기
@@ -162,6 +164,8 @@ class Core:
         self.showing = Showing(self)    # 지금 듣는 곡을 친구에게 보여 주기
         self.window_ops: dict[str, Callable[[], None]] = {}   # 앱 창: close, hide, icon (main.py가 채움)
         self.bar: Optional[bool] = None                       # 맨 위 줄: 앱이 그림(True), 원래 제목 줄(False), 이 컴퓨터에는 없음(None). frame.py
+        self.mini_on = False                                  # 작업표시줄의 작은 플레이어가 있는지(설정에 크기 고르기가 보임)
+        self.stay = ""                                        # 창만 닫으면 남는 곳: tray(윈도우), dock(Mac). 비면 X는 늘 끝내기
         self.autostart = None                                 # 디스코드 감시(autostart.py). 앱 창이 있을 때만 main.py가 채움
         self.window_up = False                                # 앱 창이 떴는지(감시는 그다음에만 넣음)
         self.access = Access(self)                            # 쓸 수 있는 사람인지. 확인되기 전에는 화면의 부탁을 받지 않음(server.py)
@@ -210,7 +214,7 @@ class Core:
 
     def snapshot(self) -> dict:
         return {
-            "app": {"name": APP_NAME, "version": APP_VERSION, "news": news.current(), "mp3": mp3 is not None, "autostart": self._autostart_public(), "bar": self.bar},
+            "app": {"name": APP_NAME, "version": APP_VERSION, "news": news.current(), "mp3": mp3 is not None, "autostart": self._autostart_public(), "bar": self.bar, "outputs": speaker.system is not None, "stay": self.stay, "mini": self.mini_on},
             "access": self.access.public(), "conn": self.conn, "me": self.me, "guilds": self.guilds, "features": self.features,
             **self._queue_public(),
             "player": self._player_state(), "together": self._together_public(), "share": self.share_state,
@@ -1104,6 +1108,27 @@ class Core:
             self._plan_fade()
         self.emit("player", self._player_state())
 
+    async def outputs(self) -> dict:
+        """소리가 나갈 수 있는 장치들. 이름은 이 PC의 화면에만 보임."""
+        try:
+            got = await asyncio.to_thread(speaker.listing)
+        except Exception as e:
+            log.warning("소리 장치를 보지 못함: %s", type(e).__name__)
+            got = None
+        return {"ok": True, **got} if got else {"ok": False, "message": "소리 장치를 볼 수 없어요."}
+
+    async def set_output(self, id: str = "") -> dict:
+        """소리가 나갈 장치를 고름. 비우면 컴퓨터의 기본 장치. 틀던 곡은 곧바로 옮겨 감."""
+        d = {}
+        if id:
+            got = await self.outputs()
+            d = next(({"id": x["id"], "name": x["name"]} for x in got.get("devices", []) if x["id"] == str(id)), None)
+            if d is None:
+                return {"ok": False, "message": "그 장치가 지금은 없어요."}
+        self.settings.update({"output": d})
+        speaker.choose(d)
+        return await self.outputs()
+
     def set_volume(self, v: float) -> None:
         self.player.set_volume(v)
         if self.party.out:
@@ -1953,6 +1978,8 @@ class Core:
             changes["pin"] = pin.lower()
         if "now_shown" in changes:
             changes["now_asked"] = True                      # 본인이 고름
+        if changes.get("close_to") not in (None, "", "tray", "quit") or changes.get("mini_size") not in (None, "small", "big"):
+            return {"ok": False, "message": "고를 수 없는 값이에요."}
         self.settings.update(changes)
         self.player.set_volume(self.settings.get("volume"))
         self.presence.configure(self.settings.get("discord_client_id"), self.settings.get("presence"))
@@ -2036,6 +2063,13 @@ class Core:
             self.window_ops["bar_look"](*look.split())
         return {"ok": True}
 
+    def mini(self, what: str = "", w: int = 0, h: int = 0) -> dict:
+        """작업표시줄의 작은 플레이어(tray.py)가 창에 알림: size, hide, open."""
+        if what not in ("size", "hide", "open") or "mini" not in self.window_ops:
+            return {"ok": False}
+        self.window_ops["mini"](what=what, w=int(w), h=int(h))
+        return {"ok": True}
+
     def bar_is(self, on: Optional[bool]) -> None:
         self.bar = on
         self.emit("bar", {"on": on})
@@ -2063,6 +2097,11 @@ class Core:
         self.emit("settings", self.public_settings())
         return {"ok": True}
 
+    def _sharing_now(self) -> bool:
+        """지금 통화방으로 소리를 보내는 중(닫기 전에 칼리에게 넘길지 물어봄)."""
+        run = self.together.get("run") if self.together else None
+        return bool(run and run.phase in ("live", "paused"))
+
     def _sharing(self) -> bool:
         run = self.together.get("run") if self.together else None
         return bool(run and run.phase in ("starting", "queued", "live", "paused")) or self.party.hosting
@@ -2079,8 +2118,16 @@ class Core:
         r = await self.updater.press(bool(confirmed))
         return self.open_download() if r.get("open") else r
 
-    async def close_app(self, mode: str = "handoff") -> dict:
-        """다 같이 듣는 중에 창을 닫을 때: handoff(칼리에게 넘기고 닫기) / hide(창만 숨기기) / cancel."""
+    async def close_app(self, mode: str = "handoff", keep: bool = False) -> dict:
+        """다 같이 듣는 중에 창을 닫을 때: handoff(칼리에게 넘기고 닫기) / hide(창만 숨기기) / cancel.
+        창의 X를 눌러 물어봤을 때(leave.py): asked(묻는 창이 떴음) / tray(창만 닫기) / quit(완전히 종료) / stay(취소). keep이면 고른 것을 기억함."""
+        if mode in ("asked", "tray", "quit", "stay"):
+            if keep and mode in ("tray", "quit"):
+                self.settings.update({"close_to": mode})
+                self.emit("settings", self.public_settings())
+            if "leave" in self.window_ops:
+                self.window_ops["leave"](mode)
+            return {"ok": True}
         if mode == "hide" and "hide" in self.window_ops:
             self.window_ops["hide"]()
             return {"ok": True}
