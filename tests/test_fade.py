@@ -1,5 +1,5 @@
 """겹치기(페이드): 두 곡의 크기 합이 그대로인지, 겹치지 않을 때는 원음 그대로인지, 멈춤과 넘기기가 안 어긋나는지. 가짜 스피커를 씀."""
-import asyncio, os, subprocess, sys, tempfile, threading, time, types
+import asyncio, faulthandler, os, subprocess, sys, tempfile, threading, time, types
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ["KARLY_HOME"] = H = tempfile.mkdtemp(); os.environ["KARLY_TOKEN_FILE"] = os.path.join(H, "tok")
@@ -91,7 +91,9 @@ async def app():
     async def until(f, t=9):
         e = time.monotonic() + t
         while time.monotonic() < e and not f(): await asyncio.sleep(.02)
-        return f()
+        if not (ok := f()):                              # 어디서 멈췄는지 남김
+            p = core.player; print("안 됨:", p.state(), core.index, [x.title for x in core.queue], core._readying, core._not_ready, p._plan, p._held and vars(p._held), core.preparing, core.lib_state, flush=True); faulthandler.dump_traceback(all_threads=True)
+        return ok
     core._tick = asyncio.create_task(core._ticker())
     await core.add_files([A.src]); await core.seek(3000)                                       # 한 곡만 있다가
     core.queue.append(B); core._queue_changed()                                                # 듣는 도중에 넣은 곡에도 걸림
