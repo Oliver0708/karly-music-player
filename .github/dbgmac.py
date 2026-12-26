@@ -9,16 +9,17 @@ print(sh("sw_vers", "-productVersion"), sh("spctl", "--status")); print(sh("xatt
 print("푸는 중", sh("open", "-W", "-a", "Archive Utility", str(z))); time.sleep(5); apps = list(W.rglob(f"{NAME}.app")); print(apps)
 if not apps: print(sh("ditto", "-x", "-k", str(z), str(W))); apps = list(W.rglob(f"{NAME}.app"))
 app = apps[0]; print("앱의 표시:", sh("xattr", "-p", "com.apple.quarantine", str(app)), "안의 파일:", sh("xattr", "-p", "com.apple.quarantine", str(app/"Contents/MacOS"/NAME)))
+def shot(): sh("screencapture", "-x", "-t", "jpg", "g.jpg"); sh("sips", "-Z", "900", "g.jpg"); import base64; print("@@ g.jpg"); print(base64.b64encode(open("g.jpg","rb").read()).decode()); print("@@ end")
 def go(name, app):
-    LOG.unlink(missing_ok=True); r = sh("open", str(app)); t = time.time(); p = ""
+    LOG.unlink(missing_ok=True); op = subprocess.Popen(["open", str(app)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True); t = time.time(); p = ""
     while time.time() - t < 25:
         time.sleep(1); txt = LOG.read_text() if LOG.exists() else ""
         if "화면이 떴어요" in txt: break
     time.sleep(3); txt = LOG.read_text() if LOG.exists() else "(기록 없음)"; p = sh("pgrep", "-fl", "MacOS/" + NAME)
-    print("===", name, "| open", r[:200], "| 켜짐", p[:260], "| 떴음", "화면이 떴어요" in txt); print("\n".join(x for x in txt.splitlines() if "ERROR" in x or "디스코드와" in x or "WARN" in x)[-800:], flush=True)
-    sh("pkill", "-9", "-f", "MacOS/" + NAME); time.sleep(1)
+    r = "끝남 " + op.communicate()[0][:200] if op.poll() is not None else "묻는 창에서 기다림"
+    print("===", name, "| open", r, "| 켜짐", p[:260], "| 떴음", "화면이 떴어요" in txt); print("\n".join(x for x in txt.splitlines() if "ERROR" in x or "디스코드와" in x or "WARN" in x)[-800:], flush=True)
+    name == "받은 그대로" and shot(); sh("pkill", "CoreServicesUIAgent"); sh("pkill", "-9", "-f", "MacOS/" + NAME); op.kill(); time.sleep(2)
 go("받은 그대로", app)
-sh("screencapture", "-x", "-t", "jpg", "g.jpg"); sh("sips", "-Z", "900", "g.jpg"); import base64; print("@@ g.jpg"); print(base64.b64encode(open("g.jpg","rb").read()).decode()); print("@@ end")
 sh("pkill", "CoreServicesUIAgent")
 for f in ("00c3", "01c3", "00e3"):
     print(f, sh("xattr", "-w", "com.apple.quarantine", Q(f), str(app))[:80]); go(f"'그래도 열기'를 누른 것처럼 {f}, 다운로드 폴더에서", app)

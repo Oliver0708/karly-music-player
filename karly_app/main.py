@@ -73,7 +73,7 @@ def main() -> None:
         sys.exit(0)
     _logging()
     swap.report("begin")
-    if sys.platform == "win32" and not a.browser:
+    if sys.platform == "win32" and getattr(sys, "frozen", False) and not a.browser:     # 묶은 앱만: 코드로 돌릴 때는 오류를 그대로 보는 편이 나음
         from . import winready
         if not winready.ready(a.quiet):
             sys.exit(1)
