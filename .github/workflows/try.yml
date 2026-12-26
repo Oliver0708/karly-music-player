@@ -1,0 +1,15 @@
+name: try
+on: workflow_dispatch
+permissions: {contents: read}
+jobs:
+  t:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    strategy: {fail-fast: false, matrix: {include: [{os: ubuntu-latest, s: KR}, {os: ubuntu-latest, s: US}, {os: ubuntu-latest, s: JP}, {os: windows-latest, s: KR}]}}
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - run: pip install -q aiohttp numpy
+      - run: python .github/genrecheck.py ${{ matrix.s }}
