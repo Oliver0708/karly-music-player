@@ -258,7 +258,7 @@ class LocalPlayer:
             return
         bytes_per_frame = 4 * CHANNELS
         got_any = failed = False
-        raw = b""
+        raw, due = b"", 0.0
         out = self._open_output(v)
         try:
             if not v.go.is_set():                    # 겹칠 다음 곡: 첫 조각까지 받아 두고 신호를 기다림
@@ -273,6 +273,7 @@ class LocalPlayer:
                     out = self._no_speaker(v, e, out)
             while live() and not v.done:
                 if self.paused:
+                    due = 0.0
                     time.sleep(0.05)
                     continue
                 self._maybe_cross(v)
@@ -284,7 +285,9 @@ class LocalPlayer:
                 got_any = True
                 n = len(raw) // bytes_per_frame
                 if out is None:                      # 무음 출력: 재생 속도로 시간만 흐름
-                    time.sleep(n / v.rate)
+                    now = time.monotonic()           # 조금씩 늦게 깨어나도 밀리지 않게, 다음에 깰 시각을 이어서 셈
+                    due = max(due or now, now - 1.0) + n / v.rate
+                    time.sleep(max(0.0, due - now))
                 else:
                     import numpy as np
                     a = np.frombuffer(raw[:n * bytes_per_frame], dtype=np.float32).reshape(-1, CHANNELS)

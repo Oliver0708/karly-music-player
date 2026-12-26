@@ -108,7 +108,7 @@ async def app():
     async def sub(m): ev.append(m)
     core.subscribers.add(sub)
     core.set_mode(repeat="all"); await core.add_files(files)
-    await until(lambda: len(played) == 5, 12); check("앱: 전체 반복으로 처음 곡부터 다시", [p[0] for p in played[:5]] == ["0", "1", "2", "0", "1"], played)
+    await until(lambda: len(played) == 5, 12); check("앱: 전체 반복으로 처음 곡부터 다시", [p[0] for p in played[:5]] == ["0", "1", "2", "0", "1"], (played, core.player.state()))
     core.set_mode(repeat="one"); n = len(played); await until(lambda: len(played) >= n + 2, 8)
     check("앱: 한 곡 반복", [p[0] for p in played[n:n + 2]] == ["1", "1"], played)
     await core.next(); check("앱: 한 곡 반복 중 다음은 넘어감", played[-1][0] == "2")
