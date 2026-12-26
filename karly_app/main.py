@@ -124,6 +124,7 @@ def main() -> None:
     w = webview.create_window(APP_NAME, server.url, width=1200, height=780, min_size=(900, 600),
                               background_color="#0E0E12")
     window_box["w"] = w
+    w.events.loaded += lambda: logging.getLogger("karly").info("앱 창에 화면이 떴어요")
 
     def on_closing():
         # 다 같이 듣는 중이면 닫기 전에 물어봄(화면이 '넘기고 닫기 / 숨겨 두기'를 보여 줌)

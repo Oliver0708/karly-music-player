@@ -29,6 +29,7 @@ def run(out: str) -> int:
             step(f"import {m}", lambda m=m: getattr(importlib.import_module(m), "__version__", ""))
         step("webview window", _webview)
         step("keyring", lambda: type(importlib.import_module("keyring").get_keyring()).__module__)
+        step("token store", _token_store)
         step("yt-dlp youtube", _ytdlp)
         step("https", lambda: asyncio.run(_https()))
         step("ffmpeg", lambda: _ffmpeg(tmp))
@@ -42,6 +43,21 @@ def run(out: str) -> int:
 def _webview() -> str:
     from webview.guilib import initialize
     return initialize().__name__
+
+
+def _token_store() -> str:
+    """로그인 토큰을 넣는 곳(키체인, 자격 증명 관리자)에 시험 값 하나를 넣고, 읽고, 지움."""
+    import keyring
+    name = "Karly selftest"
+    keyring.set_password(name, "test", "값 1")
+    try:
+        if keyring.get_password(name, "test") != "값 1":
+            raise RuntimeError("넣은 값과 읽은 값이 다름")
+    finally:
+        keyring.delete_password(name, "test")
+    if keyring.get_password(name, "test") is not None:
+        raise RuntimeError("지워지지 않음")
+    return "넣기, 읽기, 지우기"
 
 
 def _ytdlp() -> str:

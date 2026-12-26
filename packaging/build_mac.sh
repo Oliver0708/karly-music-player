@@ -25,6 +25,7 @@ if [ -n "$FF" ]; then
   echo "ffmpeg 소스 안내(THIRD_PARTY.md)를 zip에 같이 넣어요."
 fi
 cd "$HERE"
+export PYINSTALLER_CONFIG_DIR="$HERE/build/cache"      # 묶기 도구가 ~/Library에 캐시를 남기지 않게
 "$HERE/.buildenv/bin/pyinstaller" --noconfirm --windowed --name "Karly Music Player" \
   --osx-bundle-identifier com.karly.player --distpath "$HERE/dist" --workpath "$HERE/build/pyi" --specpath "$HERE/build" \
   --paths "$ROOT" --collect-submodules yt_dlp "${ADD[@]}" "$HERE/launch.py"

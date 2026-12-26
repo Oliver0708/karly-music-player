@@ -41,6 +41,7 @@ jobs:
           done | sort -t. -k1,1n -k2,2n > minos.txt
           tail -5 minos.txt; [ "$(tail -1 minos.txt | cut -d. -f1)" -le 11 ]
       - name: selftest without Homebrew and Python
+        timeout-minutes: 5
         run: |
           sudo mv "$(brew --prefix)/Cellar" "$(brew --prefix)/Cellar.off"
           sudo mv "$RUNNER_TEMP/ff" "$RUNNER_TEMP/ff.off"
@@ -50,9 +51,9 @@ jobs:
           env -u SSL_CERT_FILE PATH=/usr/bin:/bin "$(ls -d t/*/"Karly Music Player.app")/Contents/MacOS/Karly Music Player" --selftest "$PWD/r.txt" || (cat r.txt; exit 1)
           cat r.txt; du -sh packaging/dist/*.zip
       - name: open the app, then uninstall
+        timeout-minutes: 5
         run: |
           mkdir -p ~/Applications && ditto t/*/"Karly Music Player.app" ~/Applications/"Karly Music Player.app"
-          security add-generic-password -A -s "Karly Music Player" -a device-token -w test
           open ~/Applications/"Karly Music Player.app"; sleep 25
           pgrep -f "Karly Music Player.app/Contents/MacOS" || {
             echo "app is not running"; cat ~/Library/Logs/Karly/karly.log; ps ax | grep -i karly
@@ -63,6 +64,8 @@ jobs:
           osascript -e 'tell application "System Events" to get name of windows of process "Karly Music Player"' || true
           cat ~/Library/Logs/Karly/karly.log
           if grep -E 'ERROR|CRITICAL|Traceback' ~/Library/Logs/Karly/karly.log; then exit 1; fi
+          grep -q '화면이 떴어요' ~/Library/Logs/Karly/karly.log || { echo "the window never loaded"; exit 1; }
+          security add-generic-password -s "Karly Music Player" -a device-token -w test
           pkill -f "Karly Music Player.app/Contents/MacOS"; sleep 3
           echo "--- left by the app"; find ~/Library -iname '*karly*' -prune 2>/dev/null || true
           bash t/*/uninstall_mac.sh --yes; sleep 2
@@ -98,6 +101,7 @@ jobs:
           .\packaging\build_windows.ps1 -FfmpegDir $ff.DirectoryName
           Get-ChildItem packaging\dist\*.zip | ForEach-Object { "$($_.Name) $([math]::Round($_.Length / 1MB)) MB" }
       - name: install, selftest, open, uninstall
+        timeout-minutes: 10
         shell: powershell
         run: |
           Expand-Archive packaging\dist\Karly-Music-Player-windows.zip t
@@ -121,6 +125,7 @@ jobs:
           if ($app.HasExited) { Write-Host "app is not running: $($app.ExitCode)"; exit 1 }
           Write-Host "window: $($app.MainWindowTitle)"
           if (Select-String -Path $log -Pattern "ERROR|CRITICAL|Traceback") { exit 1 }
+          if (-not ((Get-Content $log -Encoding UTF8) -match "\uD654\uBA74\uC774 \uB5B4")) { Write-Host "the window never loaded"; exit 1 }
           # 앱을 켜 둔 채로 지워도 남김이 없어야 함
           Push-Location $dest; "" | cmd /c "Uninstall.cmd -Yes"; Pop-Location
           $all = $dest, $lnk, "$env:APPDATA\Karly", "$env:LOCALAPPDATA\Karly", "$env:TEMP\karly_uninstall.ps1"
