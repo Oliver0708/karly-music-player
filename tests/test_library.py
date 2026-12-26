@@ -13,6 +13,7 @@ def check(n, ok, d=""): print("통과" if ok else "실패", n, "" if ok else d, 
 Y = lambda i: f"https://www.youtube.com/watch?v=v{i:010d}"
 S = lambda i, **k: {"url": Y(i), "title": f"곡 {i}", **k}
 wav = os.path.join(H, "내 노래.wav"); Path(wav).write_bytes(b"RIFF")
+GONE = os.path.join(H, "없는", "파일.mp3")       # 윈도우에서는 드라이브까지 있어야 전체 경로
 F = {"path": wav, "title": "내 노래", "artist": "나", "duration_ms": 5000}
 
 
@@ -55,8 +56,8 @@ async def app():
     r = await core.lib_act("pl_add", pl="7", song=S(9)); check("칼리가 안 된다고 하면 까닭을 그대로", not r["ok"] and r["message"] == "꽉 찼어요."); n = len(asked)
     r = await core.lib_act("fav_add", song=F); check("내 PC 파일은 이 PC에만, 칼리에 경로가 안 감", r["where"] == "pc" and len(asked) == n and not (await core.lib_act("pl_add", "karly", pl="7", song=F))["ok"] and len(asked) == n)
     check("모르는 부탁은 안 보냄", not (await core.lib_act("home"))["ok"] and not (await core.lib_act("_save", "karly"))["ok"] and not (await core.lib_act("fav_add", song={"url": "x"}))["ok"] and len(asked) == n)
-    r = await core.lib_play([S(1), F, S(2), {"path": "/없는/파일.mp3", "title": "x"}, {"url": "bad"}]); await asyncio.sleep(.1); check("모두 재생: 첫 곡부터, 없어진 파일은 셈", r == {"ok": True, "added": 3, "missing": 1} and played == ["곡 1"] and [t.title for t in core.queue] == ["곡 1", "내 노래", "곡 2"])
-    r = await core.lib_play([S(5)], "queue"); await asyncio.sleep(.05); check("대기열에만 넣기", len(played) == 1 and core.queue[-1].title == "곡 5"); check("없어진 파일뿐이면 알림", "파일" in (await core.lib_play([{"path": "/없는/파일.mp3"}]))["message"])
+    r = await core.lib_play([S(1), F, S(2), {"path": GONE, "title": "x"}, {"url": "bad"}]); await asyncio.sleep(.1); check("모두 재생: 첫 곡부터, 없어진 파일은 셈", r == {"ok": True, "added": 3, "missing": 1} and played == ["곡 1"] and [t.title for t in core.queue] == ["곡 1", "내 노래", "곡 2"])
+    r = await core.lib_play([S(5)], "queue"); await asyncio.sleep(.05); check("대기열에만 넣기", len(played) == 1 and core.queue[-1].title == "곡 5"); check("없어진 파일뿐이면 알림", "파일" in (await core.lib_play([{"path": GONE}]))["message"])
     r = await core.lib_genre("POP"); await asyncio.sleep(.05); check("장르: 듣는 중이면 뒤에 15곡", r["added"] == 15 and len(played) == 1 and len(core.queue) == 19); core.player.playing = False; core.clear_queue(); await core.lib_genre("POP"); await asyncio.sleep(.05); check("장르: 쉬는 중이면 바로 틂", played[-1] == "곡 20")
     kcore.LIB_WAIT_S = .2; mute.add("fav_remove"); core._ask_karly.__func__.__defaults__ = (.2,); r = await core.lib_act("fav_remove", song=S(1)); check("칼리가 대답이 없으면 기다리다 알림", not r["ok"] and "대답" in r["message"] and not core._asks); core._ask_karly.__func__.__defaults__ = (10,)
     job = asyncio.create_task(core.lib_act("fav_remove", song=S(1))); await asyncio.sleep(.05); t0 = time.monotonic(); core._on_gate_event("conn", {"state": "offline"}); r = await job; check("도중에 끊기면 바로 알림", not r["ok"] and time.monotonic() - t0 < .5 and L()["state"] == "offline")
