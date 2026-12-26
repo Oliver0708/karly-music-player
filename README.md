@@ -31,7 +31,7 @@ bash uninstall_dev.sh             # .venv와 앱이 남긴 것 지우기
 
 ## 묶기
 
-`.github/workflows/build.yml`이 Mac 둘(애플칩, 인텔)과 윈도우용을 묶고, 묶은 앱이 스스로 검사(`--selftest`)를 통과해야 결과를 남깁니다. `v0.1.0` 같은 태그를 올리면 릴리스 초안까지 만들고, 공개는 사람이 합니다.
+`.github/workflows/build.yml`이 Mac 둘(애플칩, 인텔)과 윈도우용을 묶고, 묶은 앱이 스스로 검사(`--selftest`)를 통과해야 결과를 남깁니다. Actions에서 돌릴 때 '릴리스 초안도 만들기'를 켜면 받는 페이지 초안까지 만들고, 공개는 사람이 합니다.
 
 직접 묶을 때는 `packaging/build_mac.sh`나 `packaging\build_windows.ps1`을 씁니다. 접속 주소와 지문은 `defaults.json`에 넣지 않습니다. 들어 있으면 GitHub 묶기가 멈춥니다.
 
