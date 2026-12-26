@@ -160,6 +160,8 @@ input:focus,select:focus{outline:2px solid #5b4b99;outline-offset:0}
 .emoji-tray{display:flex;flex-wrap:wrap;gap:4px;max-height:120px;overflow:auto;padding:6px 10px;border-top:1px solid var(--line)}
 .emoji-tray button{border:0;background:none;padding:2px;border-radius:4px}
 .emoji-tray img{width:24px;height:24px}
+.chat-draft{padding:8px 12px;border-top:1px solid var(--line);max-height:84px;overflow:auto}
+.chat-draft[hidden]{display:none}
 .chat-form{display:flex;gap:6px;align-items:center;padding:10px;border-top:1px solid var(--line)}
 .chat-form input{flex:1}
 .people{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}

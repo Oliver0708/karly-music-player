@@ -369,6 +369,7 @@ class Core:
 
     async def _make_ready(self, t: Track, say=None) -> None:
         """음원 주소와 건너뛸 구간을 같이 찾음. 건너뛸 구간은 못 찾아도 그냥 틂."""
+        before = t.public()
         skips = asyncio.ensure_future(self._know_skips(t))
         try:
             await asyncio.to_thread(media.get_ready, t, say)
@@ -376,6 +377,8 @@ class Core:
             skips.cancel()
             raise
         await asyncio.wait({skips}, timeout=SKIPS_WAIT_S)
+        if t.public() != before and any(x is t for x in self.queue):
+            self._queue_changed()                           # 목록에서 고른 곡은 이제야 길이와 가수를 앎: 화면의 재생바도 알아야 움직임
 
     async def _know_skips(self, t: Track) -> None:
         if not self.settings.get("skip_sponsors"):

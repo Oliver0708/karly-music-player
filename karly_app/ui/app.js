@@ -103,6 +103,8 @@ function renderNow() {
   renderProgress();
   renderNext();
 }
+// 막대를 끌다 제자리에 놓거나 창 밖에서 놓으면 change가 안 옴. 그대로 두면 막대가 멈춘 채라 손을 떼면 늘 풀어 줌
+function endSeek() { S.seeking = false; clearTimeout(S.seekT); }
 function renderProgress() {
   const s = S.snap, t = cur(); if (!s) return;
   const pos = s.together ? (s.together.played_ms || 0) : (s.player.position_ms || 0);
@@ -335,6 +337,26 @@ function renderTextInto(box, m) {
   }
   if (last < text.length) box.append(text.slice(last));
 }
+// 입력 칸에는 :이름:으로 짧게 보이고, 보낼 때만 디스코드 주소로 바꿈. 같은 이름이 또 있으면 :이름~2:
+function emojiCodes(emojis) {
+  const seen = {}, map = new Map();
+  for (const e of emojis || []) { const n = seen[e.name] = (seen[e.name] || 0) + 1; map.set(n > 1 ? `${e.name}~${n}` : e.name, e); }
+  return map;
+}
+function expandEmojis(text, emojis) {
+  const map = emojiCodes(emojis);
+  return text.replace(/<a?:\w{2,32}:\d{5,25}>|:(\w{2,32}(?:~\d+)?):/g, (all, code) => { const e = code && map.get(code); return e ? `<${e.animated ? "a" : ""}:${e.name}:${e.id}>` : all; });
+}
+function addEmoji(code) {
+  const box = $("chat-input"), at = box.selectionStart ?? box.value.length, to = box.selectionEnd ?? at, add = `:${code}: `;
+  if (box.value.length - (to - at) + add.length > 500) return toast("500자까지 보낼 수 있어요.");
+  box.value = box.value.slice(0, at) + add + box.value.slice(to); box.focus(); box.setSelectionRange?.(at + add.length, at + add.length); drawDraft();
+}
+function drawDraft() {                                                           // 서버 이모지가 있을 때만 보낼 모습을 그림으로
+  const raw = $("chat-input").value, list = S.snap?.chat?.emojis || [], text = expandEmojis(raw, list), box = $("chat-draft");
+  box.replaceChildren(); box.hidden = text === raw;
+  if (!box.hidden) renderTextInto(box, {text, emoji_imgs: Object.fromEntries(list.map((e) => [e.id, e.img]))});
+}
 function renderChat() {
   const c = S.snap.chat, log = $("chat-log");
   const muted = c.muted_until && c.muted_until * 1000 > Date.now();
@@ -356,8 +378,9 @@ function renderChat() {
   if (atBottom) log.scrollTop = log.scrollHeight;
   $("chat-input").disabled = !c.joined || muted;
   const tray = $("emoji-tray"); tray.replaceChildren();
-  for (const e of c.emojis || []) { const src = imgSrc(e.img); if (!src) continue;
-    tray.append(el("button", {type: "button", title: `:${e.name}:`, onclick: () => { $("chat-input").value += `<${e.animated ? "a" : ""}:${e.name}:${e.id}>`; $("chat-input").focus(); }}, el("img", {src, alt: `:${e.name}:`}))); }
+  for (const [code, e] of emojiCodes(c.emojis)) { const src = imgSrc(e.img); if (!src) continue;
+    tray.append(el("button", {type: "button", title: `:${code}:`, onclick: () => addEmoji(code)}, el("img", {src, alt: `:${code}:`}))); }
+  drawDraft();
 }
 function renderPeople() {
   const c = S.snap.chat, list = $("people-list"); list.replaceChildren();
@@ -662,16 +685,19 @@ document.addEventListener("click", (e) => {
   const pk = e.target.closest("[data-pick]"); if (pk) { S.pickTab = pk.dataset.pick; S.openPl = null; renderPick(); return; }
   const t = e.target.closest("[data-tab]"); if (t) setTab(t.dataset.tab);
 });
-$("seek").addEventListener("input", () => { S.seeking = true; const t = cur(); if (t) $("t-pos").textContent = fmt($("seek").value / 1000 * t.duration_ms); });
-$("seek").addEventListener("change", () => { const t = cur(); S.seeking = false; if (t) call("seek", {pos_ms: Math.round($("seek").value / 1000 * t.duration_ms)}); });
+$("seek").addEventListener("input", () => { S.seeking = true; clearTimeout(S.seekT); S.seekT = setTimeout(endSeek, 4000); const t = cur(); if (t) $("t-pos").textContent = fmt($("seek").value / 1000 * t.duration_ms); });
+for (const ev of ["pointerup", "pointercancel", "blur"]) (ev === "blur" ? $("seek") : document).addEventListener(ev, () => { if (S.seeking) setTimeout(endSeek, 150); });
+$("seek").addEventListener("change", () => { const t = cur(); endSeek(); if (t) call("seek", {pos_ms: Math.round($("seek").value / 1000 * t.duration_ms)}); });
 $("volume").addEventListener("input", () => { S.volTouched = true; $("vol-num").textContent = `${$("volume").value}%`; call("set_volume", {v: $("volume").value / 100}); });
 $("add-form").addEventListener("submit", async (e) => { e.preventDefault(); const q = $("add-input").value.trim(); if (!q) return;
   const r = await call("add_web", {query: q}); if (r.ok) { $("add-input").value = ""; toast(r.added ? `${r.added}곡을 넣었어요.${r.failed ? ` ${r.failed}개는 열지 못했어요.` : ""}` : `넣었어요: ${r.track.title}`); } else toast(r.message); });
 $("pl-new-form").addEventListener("submit", async (e) => { e.preventDefault(); const where = $("pl-new-where").value, song = S.plSong, title = $("pl-new").value;
   const r = await call("lib_act", {op: "pl_create", where, title}); if (!r.ok) return toast(r.message);
   if ((await act("pl_add", {where, pl: r.created, song}, `'${title.trim()}'에 담았어요.`)).ok) hide("pl-modal"); });
-$("chat-form").addEventListener("submit", async (e) => { e.preventDefault(); const text = $("chat-input").value; if (!text.trim()) return;
-  const r = await call("send_chat", {text}); if (r.ok) $("chat-input").value = ""; else if (r.message) toast(r.message); });
+$("chat-form").addEventListener("submit", async (e) => { e.preventDefault(); const text = expandEmojis($("chat-input").value, S.snap.chat.emojis); if (!text.trim()) return;
+  if (text.length > 500) return toast("너무 길어요. 서버 이모지는 하나가 30자쯤으로 세어져요.");
+  const r = await call("send_chat", {text}); if (r.ok) { $("chat-input").value = ""; drawDraft(); } else if (r.message) toast(r.message); });
+$("chat-input").addEventListener("input", drawDraft);
 $("pair-form").addEventListener("submit", async (e) => { e.preventDefault(); const r = await call("pair", {code: $("pair-code").value});
   $("login-err").textContent = r.ok ? "" : r.message; if (r.ok) { hide("login-modal"); toast("연결됐어요."); } });
 $("share-guild").addEventListener("change", refreshShareState);

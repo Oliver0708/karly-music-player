@@ -10,7 +10,7 @@ function mk() {
 const document = {getElementById: (id) => els[id] ??= mk(), createElement: mk, createTextNode: (t) => t, addEventListener() {}, querySelectorAll: () => [], querySelector: () => mk(), body: mk(), documentElement: mk()};
 const ctx = {document, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.js"), "utf8") + "\n;globalThis.T={S,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,gateChange,glowPixels,nextUp,drawNext,lyricAt,songPos,renderMore};", ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.js"), "utf8") + "\n;globalThis.T={S,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,gateChange,glowPixels,nextUp,drawNext,lyricAt,songPos,renderMore,emojiCodes,expandEmojis,addEmoji,renderProgress,endSeek};", ctx);
 const {S, handle} = ctx.T, spin = () => els.cover.classList.contains("spin");
 const track = {id: "1", title: "곡", artist: "가수", duration_ms: 100000, badges: []};
 const live = {guild_id: "1", guild_name: "서버", phase: "live", played_ms: 5000, bitrate_k: 96};
@@ -70,4 +70,13 @@ S.snap.settings.lyrics = true;
 assert.deepStrictEqual(at(6000), ["가", "나", "♪"]); assert(!els.lyrics.hidden); assert.deepStrictEqual(at(0), ["", "♪", "가"]); assert.deepStrictEqual(at(6000, {offset_ms: 1500}), ["", "가", "나"]); assert.deepStrictEqual(at(99999), ["♪", "다", ""]);
 at(1, {track_id: "다른 곡"}); assert(els.lyrics.hidden, "다른 곡의 가사"); at(1); assert(!els.lyrics.hidden); at(1, {state: "none", lines: []}); assert(els.lyrics.hidden, "없으면 숨김"); at(1); S.snap.settings.lyrics = false; at(1); assert(els.lyrics.hidden, "끄면 숨김");
 handle({kind: "player", data: {playing: true, paused: false, position_ms: 1000, speed: 2}}); S.posAt -= 500; assert(Math.abs(T.songPos() - 2000) < 60, "1초 사이는 배속만큼 흐른 것으로"); assert(els["more-btn"].classList.contains("on"));
+// ---- 채팅 이모지: 입력 칸은 :이름:, 보낼 때만 주소. 모르는 이름, 시각, 이미 주소인 글은 그대로
+const em = [{id: "11111", name: "kali", img: "a.webp"}, {id: "22222", name: "kali", img: "b.webp"}, {id: "33333", name: "hi", animated: true, img: "c.gif"}], ex = (t) => T.expandEmojis(t, em);
+assert.strictEqual(ex("안녕 :kali: :kali~2::hi:"), "안녕 <:kali:11111> <:kali:22222><a:hi:33333>");
+for (const t of ["12:30:45", ":없음:", ":nope:", "<:kali:99999>", "https://a.b/:x:", ":kali~3:"]) assert.strictEqual(ex(t), t);
+S.snap.chat.emojis = em; els["chat-input"].value = "ab"; els["chat-input"].selectionStart = els["chat-input"].selectionEnd = 1; T.addEmoji("kali");
+assert.strictEqual(els["chat-input"].value, "a:kali: b"); assert(!els["chat-draft"].hidden);
+// ---- 재생바: 끌다 제자리에 놓아 change가 안 와도 다시 움직임
+S.snap.queue = [track]; S.snap.index = 0; S.snap.together = null; S.snap.player = {playing: true, paused: false, position_ms: 50000};
+S.seeking = true; els.seek.value = 0; T.renderProgress(); assert.strictEqual(els.seek.value, 0); T.endSeek(); T.renderProgress(); assert.strictEqual(els.seek.value, 500);
 console.log("화면 시험 통과");
