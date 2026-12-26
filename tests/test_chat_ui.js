@@ -40,6 +40,7 @@ doc.activeElement = doc.body; doc.getElementById("chat-log").className = "chat-l
 const calls = [], ctx = {document: doc, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, innerHeight: 800, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}, confirm: (t) => { ctx.asked = t; return ctx.yes; }, yes: true};
 vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.js"), "utf8") + "\n;globalThis.T={S,handle,popAt,plain,oldChat};", ctx);
 let answer = {ok: true}; const toasts = []; ctx.call = async (m, a) => { calls.push([m, a]); return answer; }; ctx.toast = (t) => toasts.push(t); vm.runInContext("call = globalThis.call; toast = globalThis.toast", ctx);
+{ const at = Date.now(); vm.runInContext("Date", ctx).now = () => at; }                 // 시계를 멈춰 둠: 느린 컴퓨터에서는 글 사이가 벌어져 앞 시험의 글이 올라오는 중으로 남음(움직임은 아래에서 시계를 돌려 가며 봄)
 const {S, handle, popAt} = ctx.T, settle = () => new Promise((f) => setImmediate(f)), took = () => JSON.parse(JSON.stringify(calls.splice(0)));
 const msg = (id, x = {}) => ({id, room: "7", user_id: "2", name: "하늘", text: `글 ${id}`, at: 1, mine: false, emoji_imgs: {}, ...x});
 const room = (messages, x = {}) => ({id: "7", name: "서버", img: null, people: [], emojis: [{id: "11111", name: "wow", animated: false, img: "w.webp"}], messages, ...x});
