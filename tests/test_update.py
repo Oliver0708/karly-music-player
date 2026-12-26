@@ -168,7 +168,7 @@ async def auto(gh, new, finish, sets, share, why, closed):
     u = await on(lambda u: u.s["state"] == "ready"); gh.status = 500; await u.press(); await asyncio.sleep(.2); check("다시 켜기: 확인이 안 되면 받아 둔 것은 그대로", not hand and u.s["state"] == "ready" and u.plan); gh.status = 200
     gh.asset = {"digest": "sha256:" + "0" * 64}; await u.press(); await finish(u, "failed"); check("다시 켜기: 릴리스의 파일이 바뀌었으면 받아 둔 것은 안 씀", not hand and not u.plan); await off(u)
     # 받아 둔 뒤 릴리스가 바뀜
-    u = await on(lambda u: u.s["state"] == "ready"); n = len(Web.asked); gh.tag = "v10.0.0"; u._wake.set(); await until(lambda: u.s["latest"] == "10.0.0" and u.s["state"] == "ready"); check("더 새 버전이 나오면 그것으로 다시", u.key["tag"] == "v10.0.0" and sum("download" in x for x in Web.asked[n:]) == 1)
+    u = await on(lambda u: u.s["state"] == "ready"); n = len(Web.asked); gh.tag = "v10.0.0"; u._wake.set(); await until(lambda: u.s["latest"] == "10.0.0" and u.s["state"] == "ready" and u.key); check("더 새 버전이 나오면 그것으로 다시", u.key["tag"] == "v10.0.0" and sum("download" in x for x in Web.asked[n:]) == 1)
     gh.status = 404; u._wake.set(); await until(lambda: not u.plan); check("릴리스를 거둬들이면 받아 둔 것을 치움", not S.beside(root, S.NEW).exists()); await off(u)
     # 잘못된 파일
     n = len(Web.asked); gh.data = DATA[:-1] + b"?" if DATA[-1:] != b"?" else DATA[:-1] + b"!"; u = await on(lambda u: u.s["state"] == "failed"); seen = [x for x, _ in u.seen]
