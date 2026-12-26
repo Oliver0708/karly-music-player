@@ -73,6 +73,10 @@ def main() -> None:
         sys.exit(0)
     _logging()
     swap.report("begin")
+    if sys.platform == "win32" and not a.browser:
+        from . import winready
+        if not winready.ready(a.quiet):
+            sys.exit(1)
 
     from .core import Core
     from .server import UIServer

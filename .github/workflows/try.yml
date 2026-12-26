@@ -3,11 +3,12 @@ on: workflow_dispatch
 permissions: {contents: read, actions: read}
 jobs:
   t:
-    runs-on: windows-latest
-    timeout-minutes: 20
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy: {fail-fast: false, matrix: {include: [{os: macos-15-intel, art: Karly-mac-intel}, {os: macos-26-intel, art: Karly-mac-intel}, {os: macos-26, art: Karly-mac-apple}]}}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: {name: Karly-windows, path: a, run-id: "51962659702", github-token: "${{ github.token }}"}
-      - run: python .github/dbgwin.py a/Karly-Music-Player-windows.zip
+        with: {name: "${{ matrix.art }}", path: a, run-id: "51962659702", github-token: "${{ github.token }}"}
+      - run: /usr/bin/python3 .github/dbgmac.py a/*.zip
         env: {PYTHONUTF8: "1"}

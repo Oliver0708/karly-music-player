@@ -9,7 +9,15 @@ Get-CimInstance Win32_Process -Filter "Name='Karly Music Player.exe'" | Where-Ob
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Wait-Process -Id $_.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }
 New-Item -ItemType Directory -Force $Dest | Out-Null
 Copy-Item -Recurse -Force "$PSScriptRoot\*" $Dest
-$sh = (New-Object -ComObject WScript.Shell).CreateShortcut($Lnk)
-$sh.TargetPath = Join-Path $Dest "Karly Music Player.exe"; $sh.WorkingDirectory = $Dest; $sh.Save()
+# 인터넷에서 받은 파일이라는 표시는 복사해도 따라오고, 그러면 .NET 부품이 안 열림. 설치한 우리 폴더에서만 떼고, 실행 파일의 표시는 윈도우가 물어보게 그대로 둠
+Get-ChildItem -LiteralPath $Dest -Recurse -File | Where-Object { $_.FullName -ne $Exe } | Unblock-File -ErrorAction SilentlyContinue
+try {
+  $sh = (New-Object -ComObject WScript.Shell).CreateShortcut($Lnk)
+  $sh.TargetPath = $Exe; $sh.WorkingDirectory = $Dest; $sh.Save()
+} catch {                                      # 영어 윈도우에 한글 사용자 이름처럼, 위 방법이 글자를 못 적는 컴퓨터: 탐색기의 방법으로 만듦
+  Set-Content -LiteralPath $Lnk -Value $null
+  $sh = (New-Object -ComObject Shell.Application).NameSpace((Split-Path $Lnk)).ParseName((Split-Path $Lnk -Leaf)).GetLink
+  $sh.Path = $Exe; $sh.WorkingDirectory = $Dest; $sh.Save($Lnk)
+}
 Write-Host "설치했어요: $Dest  (시작 메뉴에 Karly Music Player)"
 Write-Host "처음 열 때 Windows가 막으면 '추가 정보' → '실행'을 눌러요. 지우기: $Dest\uninstall_windows.ps1"
