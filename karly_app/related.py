@@ -41,13 +41,27 @@ class Recent:
         self.rows.append({"url": t.page_url, "title": t.title, "artist": t.artist, "duration_ms": t.duration_ms, "thumb": t.thumb,
                           "at": int(time.time())})
         self.rows = self.rows[-KEEP:]
+        self._save()
+
+    def remove(self, url: str) -> bool:
+        """최근 목록에서 뺌. 저장이 안 되면 그대로 두고 거짓."""
+        old, vid = self.rows, video_id(url)
+        self.rows = [r for r in old if r["url"] != url and not (vid and video_id(r["url"]) == vid)]
+        if len(self.rows) == len(old) or self._save():
+            return True
+        self.rows = old
+        return False
+
+    def _save(self) -> bool:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(self.rows, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, self.path)
+            return True
         except OSError as e:
             log.info("recent not saved: %s", e)
+            return False
 
     def ids(self) -> list[str]:
         return [v for v in (video_id(r["url"]) for r in self.rows) if v]

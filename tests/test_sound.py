@@ -47,11 +47,11 @@ def pure():
     check("보통 빠르기에 건너뛸 곳이 없으면 거르개 없음(원음 그대로)", Timeline(5000).filters() == [] and Timeline(25_000, 1, [(10_000, 20_000)]).filters() == [])
     check("구간 정리: 겹치면 하나로, 1초 미만과 곡 전체는 버림", clean_skips([(5000, 9000), (1000, 5300), (20_000, 20_500), (30_000, 99_000)], 60_000) == [(1000, 9000), (30_000, 60_000)]
           and clean_skips([(0, 55_000)], 60_000) == [], clean_skips([(5000, 9000), (1000, 5300), (20_000, 20_500), (30_000, 99_000)], 60_000))
-    check("배속은 정해 둔 단계만", speed_of("1.25") == 1.25 and speed_of(1) == 1.0 and speed_of(3) is None and speed_of("x") is None and speed_of(float("nan")) is None)
+    check("배속은 0.75~2배, 0.05 단위로", speed_of("1.25") == 1.25 and speed_of(1) == 1.0 and speed_of(1.1299) == 1.15 and speed_of(.75) == .75 and speed_of(2.1) is None and speed_of(.7) is None and speed_of(3) is None and speed_of("x") is None and speed_of(float("nan")) is None)
     t = Track("x", duration_ms=200_000)
     check("겹치는 길이는 실제 시간, 짧은 곡은 배속만큼 더 짧게", media.fade_ms(5, t, speed=2) == 5000 and media.fade_ms(15, Track("y", duration_ms=40_000), speed=2) == 5000)
     f = sound_filters(t, Timeline(0, 1.5, [(10_000, 20_000)]), -16, 0, 1).split(",")
-    order = [n for n in ("aselect", "loudnorm", "atempo", "afade")]; joined = ",".join(f)
+    order = [n for n in ("aselect", "loudnorm", "rubberband", "afade")]; joined = ",".join(f)
     check("공유: 자르기, 크기 맞추기, 배속, 페이드 차례", sorted(order, key=joined.index) == order and "st=125.667" in joined, joined)
 
 
@@ -84,7 +84,7 @@ def local():
 
 
 async def app():
-    core = Core(asyncio.get_running_loop()); asked = []; s = core.settings; s.update({"lyrics": False, "fade_s": 0})
+    core = Core(asyncio.get_running_loop()); asked = []; s = core.settings; s.update({"lyrics": False, "fade_s": 0, "skip_sponsors": True})
     async def until(f, t=6):
         e = time.monotonic() + t
         while time.monotonic() < e and not f(): await asyncio.sleep(.02)
@@ -104,7 +104,7 @@ async def app():
     sponsor.lookup = slow; core._sponsor_rest = 0; t0 = time.monotonic(); await core._add([web(4)], True); check("앱: 답이 늦어도 1.5초까지만 기다림", time.monotonic() - t0 < 2.2 and core.player.playing)
     check("앱: 배속 바꾸기", core.set_speed(1.5)["ok"] and core.snapshot()["player"]["speed"] == 1.5 and not core.set_speed(9)["ok"]); core.player.quit()
     line = Timeline(0, 2.0, [(2000, 6000)]); T = make("t.wav", "0.5", 10); n = [x async for x in opus_frames(T, line, 96, None)]
-    check("공유: 보내는 조각 수가 실제 길이와 맞음(2배속, 4초 건너뜀)", abs(len(n) - 150) <= 2, len(n))
+    check("공유: 보내는 조각 수가 실제 길이와 맞음(2배속, 4초 건너뜀)", -2 <= len(n) - 150 <= 6, len(n))          # 음정을 지키는 배속은 끝에 0.1초쯤 조용한 꼬리가 붙음
 
 
 if __name__ == "__main__":

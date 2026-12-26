@@ -20,9 +20,10 @@ from .timeline import Timeline
 log = logging.getLogger("karly.player")
 CHANNELS = 2
 BLOCK = 2048
-HOLD_MS = 3000                  # 겹치기 이만큼 전에 다음 곡을 미리 풀어 놓음
-LATE_MS = 500
+HOLD_MS = 10_000                # 겹치기 이만큼 전에 다음 곡을 미리 풀어 놓음(유튜브가 늦게 열어 줄 때가 있어서 넉넉히)
+LATE_MIN_MS = 1500              # 다음 곡이 늦게 열리면 남은 만큼만 겹침. 이만큼도 안 남았으면 겹치지 않음
 CUT_MS = 5000                   # 링크 곡이 끝까지 이만큼 넘게 남았는데 오류를 남기고 끝났으면 도중에 끊긴 것
+HOLD_MAX_S = 3.0                # 같이 듣기에서 시작 시각을 기다리는 시간
 SPEAKER = threading.Lock()      # 스피커를 열고, 켜고, 끊고, 닫는 건 한 번에 하나씩. 두 곡을 동시에 끊으면 Mac에서 서로 기다리다 멈출 수 있음
 
 
@@ -40,11 +41,16 @@ def _pick_rate(want: int) -> int:
     return want or 48000
 
 
+def late_ms(fade_ms: int) -> int:
+    """앞 곡이 이보다 적게 남았으면 겹치지 않음."""
+    return min(LATE_MIN_MS, fade_ms // 2)
+
+
 class Voice:
     """스피커로 나가는 곡 하나. 곡이 겹치는 동안에는 둘이 같이 나감(저마다 자기 샘플레이트로)."""
 
-    def __init__(self, track: Track, start_ms: int, gen: int, speed: float = 1.0):
-        self.line = Timeline(start_ms, speed, track.skips)       # 배속과 건너뛸 구간: 내보낸 만큼이 곡의 어디인지
+    def __init__(self, track: Track, start_ms: int, gen: int, speed: float = 1.0, keep_pitch: bool = True):
+        self.line = Timeline(start_ms, speed, track.skips, keep_pitch)       # 배속과 건너뛸 구간: 내보낸 만큼이 곡의 어디인지
         self.track, self.base_ms, self.gen = track, self.line.start_ms, gen
         self.rate = _pick_rate(track.sample_rate or 48000)
         self.frames = 0                          # 내보낸 샘플 수
@@ -55,6 +61,17 @@ class Voice:
         self.proc: Optional[subprocess.Popen] = None
         self.fade_in = self.fade_out = 0         # 겹치는 길이(샘플)
         self.out_from = 0                        # 작아지기 시작한 자리(샘플)
+        # 고른 사람과 같이 듣기(party): 정한 시각에 시작하고, 조금 어긋나면 표 안 나게 맞춤
+        self.holding = False                     # 첫 조각까지 풀어 놓고 party가 시각을 정해 주기를 기다림
+        self.when: Optional[float] = None        # 소리를 시작할 시각(time.monotonic)
+        self.catch_up = False                    # 그 시각을 지나서 준비됐으면 지난 만큼 건너뛰고 시작
+        self.origin_ms = 0.0                     # 만든 사람의 소리로 치면 몇 ms째에서 시작했는지
+        self.latency_ms = 0.0                    # 스피커에 넘긴 뒤 들리기까지
+        self.stamp = 0.0                         # 마지막 조각을 넘긴 시각. 멈춰 있으면 0
+        self.mark = (0.0, 0)                     # 소리가 나기 시작한(멈췄다 다시 나온 것도) 시각과 그때까지 내보낸 샘플 수
+        self.realign = False                     # 다시 틀 때 when에 맞춰 기다리거나 넘김
+        self.nudge = 0                           # 더 건너뛸(+), 늘일(-) 샘플. 한 번에 1%씩
+        self.began = False                       # 소리가 나가기 시작함
 
     @property
     def pos_ms(self) -> int:
@@ -64,6 +81,26 @@ class Voice:
     def left_ms(self) -> float:
         """끝까지 남은 실제 시간(배속과 건너뛸 구간을 셈)."""
         return self.line.length(self.track.duration_ms) - self.frames * 1000 / self.rate
+
+    @property
+    def heard_ms(self) -> float:
+        """시작한 뒤 귀에 들린 만큼(실제 시간). 조각 단위로만 세면 40ms씩 튀어서, 마지막 조각을 넘긴 뒤 흐른 시간을 더함."""
+        frames, at = self.frames, self.stamp
+        extra = min((time.monotonic() - at) * 1000, BLOCK * 1000 / self.rate) if at else 0.0
+        return max(0.0, frames * 1000 / self.rate - self.latency_ms + extra)
+
+    def shift(self, a, n: int):
+        """nudge만큼 이번 조각을 아주 조금 줄이거나 늘림. (바뀐 조각, 내보낼 샘플 수). a가 없으면 수만."""
+        k = max(-(n // 100), min(n // 100, self.nudge, n - 1))
+        self.nudge -= k
+        m = n - k
+        if a is None or not k:
+            return a, m
+        import numpy as np
+        x = np.linspace(0, n - 1, m)
+        i = np.minimum(x.astype(np.int64), n - 2)
+        f = (x - i).astype(np.float32)[:, None]
+        return a[i] * (1 - f) + a[i + 1] * f, m
 
     @property
     def done(self) -> bool:
@@ -95,6 +132,7 @@ class LocalPlayer:
         self.on_broken = on_broken      # 링크 곡의 음원을 못 열거나 끊김: (곡, 위치, 까닭, gen, 미리 풀던 다음 곡인지)
         self.volume = volume
         self.speed = 1.0
+        self.keep_pitch = True          # 배속에도 음정 그대로. 끄면 테이프처럼 같이 바뀜
         self.track: Optional[Track] = None
         self.playing = False
         self.paused = False
@@ -109,10 +147,17 @@ class LocalPlayer:
         self._tail: Optional[Voice] = None                      # 겹치며 작아지는 앞 곡
         self._plan: Optional[tuple[Track, int]] = None          # (다음 곡, 겹치는 ms)
         self._held: Optional[Voice] = None                      # 미리 풀어 둔 다음 곡
+        self.crossed_ms = 0                                     # 마지막으로 겹친 길이
+        self.no_cross = ""                                      # 겹치려다 못 한 까닭(기록에 남김)
         self.null_output = False
         self.error = ""
+        self.hold = False                                       # 참이면 새 곡을 풀어만 놓고 party가 시작 시각을 정함
 
     # ---- 위치
+    @property
+    def voice(self) -> Optional[Voice]:
+        return self._voice
+
     @property
     def position_ms(self) -> int:
         v = self._voice or self._ended
@@ -127,6 +172,12 @@ class LocalPlayer:
         return v is not None and v.track.duration_ms > 0 and v.left_ms < 1500
 
     @property
+    def ended_early_ms(self) -> float:
+        """끝까지 튼 곡이 알려진 길이보다 얼마나 일찍 끝났는지."""
+        v = self._ended
+        return max(0.0, v.left_ms) if v else 0.0
+
+    @property
     def left_ms(self) -> float:
         v = self._voice
         return v.left_ms if v else 0.0
@@ -137,24 +188,39 @@ class LocalPlayer:
 
     def state(self) -> dict:
         return {"playing": self.playing and not self.paused, "paused": self.paused,
-                "position_ms": self.position_ms, "speed": self.speed, "out_rate": self.out_rate, "volume": self.volume,
+                "position_ms": self.position_ms, "speed": self.speed, "keep_pitch": self.keep_pitch, "out_rate": self.out_rate, "volume": self.volume,
                 "null_output": self.null_output, "error": self.error, "fading": self._tail is not None}
 
     # ---- 조작
     def play(self, track: Track, start_ms: int = 0, paused: bool = False) -> None:
+        self._begin(track, start_ms, paused, self.hold)
+
+    def cue(self, track: Track, start_ms: int, origin_ms: float, when: Optional[float]) -> Voice:
+        """같이 듣기를 받는 쪽: when에 맞춰 시작. 아직 모르면(None) 풀어 놓고 release를 기다림."""
+        return self._begin(track, start_ms, False, when is None, when, origin_ms, True)
+
+    def release(self, v: Voice, when: Optional[float]) -> None:
+        v.when, v.holding = when, False
+        v.go.set()
+
+    def _begin(self, track: Track, start_ms: int, paused: bool, hold: bool, when: Optional[float] = None, origin_ms: float = 0.0,
+               catch_up: bool = False) -> Voice:
         self.stop()
         self.track = track
         with self._lock:
             self._gen += 1
-            v = Voice(track, start_ms, self._gen, self.speed)
-            v.go.set()
+            v = Voice(track, start_ms, self._gen, self.speed, self.keep_pitch)
+            v.holding, v.when, v.origin_ms, v.catch_up = hold, when, origin_ms, catch_up
+            if not hold:
+                v.go.set()
             self._take(v)
         self.playing, self.paused, self.error = True, paused, ""
         self._spawn(v)
+        return v
 
     def _take(self, v: Voice) -> None:
         """v를 지금 곡으로."""
-        self._voice, self._ended, self.track = v, None, v.track
+        self._voice, self._ended, self.track, self.no_cross = v, None, v.track, ""
         self._base_ms, self.out_rate, self.null_output = v.base_ms, v.rate, v.null
 
     def _spawn(self, v: Voice) -> None:
@@ -170,7 +236,11 @@ class LocalPlayer:
         if self.playing:
             self.paused = True
 
-    def resume(self) -> None:
+    def resume(self, when: Optional[float] = None) -> None:
+        """when: 이 곡의 첫소리가 났어야 하는 시각. 주면 그 시각에 맞는 자리에서 이어짐(같이 듣기를 받는 쪽)."""
+        v = self._voice
+        if v and when is not None:
+            v.when, v.nudge, v.realign = when, 0, True
         if self.playing:
             self.paused = False
 
@@ -178,12 +248,11 @@ class LocalPlayer:
         if self.track:
             self.play(self.track, pos_ms, **({"paused": True} if self.paused else {}))
 
-    def set_speed(self, v: float) -> None:
-        """배속. 듣는 중이면 지금 자리에서 바로 바뀜(자리 옮기기와 같은 방식)."""
-        if v == self.speed:
-            return
-        self.speed = v
-        if self.playing:
+    def set_speed(self, v: float, keep_pitch: Optional[bool] = None) -> None:
+        """배속과 음정. 듣는 중이면 지금 자리에서 바로 바뀜(자리 옮기기와 같은 방식)."""
+        old = (self.speed, self.speed == 1.0 or self.keep_pitch)
+        self.speed, self.keep_pitch = v, self.keep_pitch if keep_pitch is None else keep_pitch
+        if self.playing and old != (v, v == 1.0 or self.keep_pitch):
             self.seek(self.position_ms)
 
     def set_volume(self, v: float) -> None:
@@ -248,18 +317,24 @@ class LocalPlayer:
         with self._lock:
             if v.gen != self._gen or v is not self._voice or self._plan is not plan:
                 return
-            if left > 0:
-                if self._held is None:                          # 조금 앞서 다음 곡을 풀어 놓기 시작
-                    self._held = Voice(nxt, 0, v.gen, self.speed)
-                    self._spawn(self._held)
+            late = late_ms(fade_ms)
+            if self._held is None and v.left_ms > late:         # 조금 앞서 다음 곡을 풀어 놓기 시작
+                self._held = Voice(nxt, 0, v.gen, self.speed, self.keep_pitch)
+                self._spawn(self._held)
+            if self._held is None:                              # 끝나기 직전에 정해진 계획
+                self._plan, self.no_cross = None, "끝나기 직전에 정해짐"
+                return
+            if left > 0 or (not self._held.ready and v.left_ms > late):         # 늦게 열리면 남은 만큼이라도 겹치게 기다림
                 return
             held, self._plan = self._held, None
-            # 준비가 안 됐거나, 스피커를 하나 더 못 열었거나, 이미 겹칠 자리를 한참 지났으면 겹치지 않고 보통대로 넘어감
-            if held is None or not held.ready or (held.null and not v.null) or left < -LATE_MS:
+            # 끝날 때까지 준비가 안 됐거나, 스피커를 하나 더 못 열었거나, 거의 다 끝났으면 겹치지 않고 보통대로 넘어감
+            if not held.ready or (held.null and not v.null) or v.left_ms <= late:
+                self.no_cross = "다음 곡이 끝날 때까지 안 열림" if not held.ready else "스피커를 하나 더 못 엶" if held.null and not v.null else "너무 늦게 준비됨"
                 self._drop_held()
-                if held is not None and not held.ready:
+                if not held.ready:
                     self._broken(held, "겹칠 때까지 열리지 않음", True)
                 return
+            self.crossed_ms = fade_ms = int(min(fade_ms, v.left_ms))           # 늦게 준비됐으면 남은 만큼만
             v.fade_out, v.out_from = max(1, v.rate * fade_ms // 1000), v.frames
             held.fade_in = max(1, held.rate * fade_ms // 1000)
             self._held, self._tail = None, v
@@ -287,13 +362,15 @@ class LocalPlayer:
         ffmpeg = tool("ffmpeg")
         if not ffmpeg:
             return fail("ffmpeg가 없어요")
+        feed = getattr(v.track, "feed", None)        # 같이 듣는 사람의 앱이 보내 주는 소리(배속과 건너뛰기는 이미 되어 있음)
         cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
-               *ffmpeg_input_args(v.track, v.base_ms / 1000), "-map", "0:a:0", "-vn",
-               *(["-af", ",".join(v.line.filters())] if not v.line.plain else []),
+               *(feed.INPUT if feed else ffmpeg_input_args(v.track, v.base_ms / 1000)), "-map", "0:a:0", "-vn",
+               *(["-af", ",".join(v.line.filters(rate=v.rate))] if not v.line.plain and not feed else []),
                "-ac", str(CHANNELS), "-ar", str(v.rate), "-f", "f32le", "pipe:1"]
         kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
         try:
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, **kw)
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    stdin=subprocess.PIPE if feed else subprocess.DEVNULL, **kw)
         except OSError as e:
             return fail(f"재생 실패: {e}")
         self._procs.add(proc)
@@ -313,6 +390,8 @@ class LocalPlayer:
             proc.kill()
             self._procs.discard(proc)
             return
+        if feed:
+            threading.Thread(target=feed.pump, args=(proc.stdin, live), daemon=True).start()
         bytes_per_frame = 4 * CHANNELS
         got_any = failed = False
         broken = ""                                  # 링크 곡을 못 열었거나 도중에 끊김: ffmpeg가 남긴 말
@@ -322,20 +401,31 @@ class LocalPlayer:
             if not v.go.is_set():                    # 겹칠 다음 곡: 첫 조각까지 받아 두고 신호를 기다림
                 raw = proc.stdout.read(BLOCK * bytes_per_frame)
                 v.ready = bool(raw)
-                if not raw and live():
+                if not raw and live() and v is not self._voice:      # 지금 곡(시작 시각을 기다리는 것)은 아래에서 처리함
                     self._broken(v, last_words(), True)
+                until = time.monotonic() + HOLD_MAX_S
                 while live() and not v.go.wait(0.02):
-                    pass
+                    if v.holding and not v.catch_up and (not raw or time.monotonic() > until):
+                        v.go.set()                   # party가 시각을 안 정해 줘도 내 소리는 나가야 함
+            if v.when is not None and live():
+                raw = self._line_up(v, proc, raw, bytes_per_frame, live)
             if out is not None and live():
                 try:
                     with SPEAKER:
                         out.start()
                 except Exception as e:
                     out = self._no_speaker(v, e, out)
+            if out is not None:
+                v.latency_ms = min(500.0, max(0.0, float(getattr(out, "latency", 0) or 0) * 1000))
+            v.began = True
             while live() and not v.done:
                 if self.paused:
-                    due = 0.0
+                    due = v.stamp = 0.0
                     time.sleep(0.05)
+                    continue
+                if v.realign:
+                    v.realign = False
+                    raw = self._line_up(v, proc, raw, bytes_per_frame, live)
                     continue
                 self._maybe_cross(v)
                 raw = raw or proc.stdout.read(BLOCK * bytes_per_frame)
@@ -349,9 +439,11 @@ class LocalPlayer:
                     break
                 got_any = True
                 n = len(raw) // bytes_per_frame
+                if not v.stamp:
+                    v.mark = (time.monotonic(), v.frames)
                 if out is None:                      # 무음 출력: 재생 속도로 시간만 흐름
                     now = time.monotonic()           # 조금씩 늦게 깨어나도 밀리지 않게, 다음에 깰 시각을 이어서 셈
-                    due = max(due or now, now - 1.0) + n / v.rate
+                    due = max(due or now, now - 1.0) + (v.shift(None, n)[1] if v.nudge else n) / v.rate
                     time.sleep(max(0.0, due - now))
                 else:
                     import numpy as np
@@ -359,10 +451,13 @@ class LocalPlayer:
                     g = v.gain(n)
                     if g is not None:
                         a = a * g
+                    if v.nudge:
+                        a = v.shift(a, n)[0]
                     out.write((a * (self.volume ** 2)).astype(np.float32))   # 귀에 자연스럽게 제곱 곡선
                 raw = b""
                 with self._lock:
                     v.frames += n
+                    v.stamp = time.monotonic()
         except Exception as e:
             failed = True
             if live():                               # 이미 넘긴 옛 곡의 오류는 지금 곡에 표시하지 않음
@@ -399,6 +494,24 @@ class LocalPlayer:
                     self.on_end(v.track)
             elif faded:
                 self.on_change()
+
+    def _line_up(self, v: Voice, proc, raw: bytes, size: int, live) -> bytes:
+        """정한 시각까지 기다림. 이미 지났으면 지난 만큼은 소리 내지 않고 넘김(푸는 게 듣는 것보다 훨씬 빠름)."""
+        while live() and not self.paused and (left := v.when + v.frames / v.rate - time.monotonic()) > 0:
+            time.sleep(min(left, 0.05))
+        until = time.monotonic() + HOLD_MAX_S * 3
+        while v.catch_up and live() and not self.paused and time.monotonic() < until:
+            late = int((time.monotonic() - v.when) * v.rate) - v.frames
+            if late <= 0:
+                break
+            raw = raw or proc.stdout.read(BLOCK * size)
+            if not raw:
+                break
+            cut = min(len(raw) // size, late)
+            raw = raw[cut * size:]
+            with self._lock:
+                v.frames += cut
+        return raw
 
     def _open_output(self, v: Voice):
         """스피커 하나를 열어 둠(소리는 start부터)."""

@@ -1,0 +1,95 @@
+"""많이 들은 곡 세기, 장르별 목록, 목록에서 빼기. 소리와 장르 서비스 자리에는 가짜를 씀."""
+import asyncio, json, os, sys, tempfile, time
+from pathlib import Path
+from types import SimpleNamespace as NS
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ["KARLY_HOME"] = H = tempfile.mkdtemp(); os.environ["KARLY_TOKEN_FILE"] = os.path.join(H, "tok")
+from karly_app import cleanup, core as kcore, genres, paths, plays
+from karly_app.core import Core
+from karly_app.media import Track
+from karly_app.plays import Plays
+
+
+def check(n, ok, d=""): print("통과" if ok else "실패", n, "" if ok else d, flush=True); assert ok
+Y = lambda i: f"https://www.youtube.com/watch?v=v{i:010d}"
+T = lambda i, ms=200_000, **k: Track(f"곡 {i}", "가수", duration_ms=ms, kind="web", page_url=Y(i), **k)
+def listen(p, t, s, start=0):
+    p.begin(t, start); return sum(p.hear(t, 1000) for _ in range(s))
+names = lambda rows: [r["title"] for r in rows]
+
+
+def counting():
+    p = Plays([{"url": Y(90), "title": "전에 들은 곡", "artist": "가", "at": 5}, {"title": "주소 없음"}])
+    check("처음: 최근 곡은 장르에만, 횟수는 0", names(p.public()["genres"][0]["songs"]) == ["전에 들은 곡"] and p.public()["top"] == [] and p.path.exists())
+    a, b = T(1), T(2)
+    check("몇 초 듣고 넘긴 곡은 안 셈", listen(p, a, 29) == 0 and p.public()["top"] == [])
+    check("30초 넘게 들으면 한 번만", listen(p, a, 200) == 1 and p.public()["top"][0]["n"] == 1)
+    check("듣던 자리에서 이어 틀면 또 안 셈", listen(p, a, 100, start=40_000) == 0)
+    p.begin(b); [p.hear(b, 1000) for _ in range(20)]; p.begin(b, 20_000); check("넘어간 자리에서 이어도 들은 시간은 이어짐", sum(p.hear(b, 1000) for _ in range(20)) == 1)
+    check("반복해서 처음부터 들으면 또 셈", listen(p, a, 40) == 1 and [(r["title"], r["n"]) for r in p.public()["top"]] == [("곡 1", 2), ("곡 2", 1)])
+    check("짧은 곡은 절반", listen(p, T(3, 20_000), 9) == 0 and listen(p, T(3, 20_000), 11) == 1); check("길이를 모르면 30초", listen(p, T(4, 0), 29) == 0 and listen(p, T(4, 0), 30) == 1)
+    check("같은 곡의 다른 주소는 한 곡", listen(p, Track("곡 1", kind="web", page_url="https://youtu.be/v0000000001"), 40) == 1 and p.public()["top"][0]["n"] == 3)
+    f = Track("내 파일", src="/집/내 파일.flac", duration_ms=200_000); listen(p, f, 60); check("내 PC 파일은 안 적음", "내 파일" not in p.path.read_text(encoding="utf-8"))
+    check("다른 곡으로 넘어간 뒤의 앞 곡은 안 셈", p.hear(a, 99_000) is False)
+    q = Plays([{"url": Y(99), "title": "x"}]); check("껐다 켜도 남고, 최근 곡을 또 넣지 않음", q.public() == p.public())
+    check("추천곡에서 빼면 횟수만 지움", q.remove("top_remove", Y(1)) and "곡 1" not in names(q.public()["top"]) and "곡 1" in names(q.public()["genres"][0]["songs"]) and listen(q, a, 40) and [r["n"] for r in q.public()["top"] if r["title"] == "곡 1"] == [1])
+    check("장르에서 빼면 추천곡에는 남음", q.remove("genre_remove", Y(1)) and "곡 1" in names(q.public()["top"]) and "곡 1" not in names(q.public()["genres"][0]["songs"]) and listen(q, a, 40) and "곡 1" not in names(q.public()["genres"][0]["songs"]))
+    old = q.save; q.save = lambda: False; check("저장이 안 되면 그대로", not q.remove("top_remove", Y(2)) and "곡 2" in names(q.public()["top"])); q.save = old
+    was = plays.KEEP, plays.FRESH; plays.KEEP, plays.FRESH = 10, 3; [listen(q, T(100 + i), 40) for i in range(20)]
+    check("많아지면 적게 들은 것부터 버림", len(q.rows) == 10 and "곡 1" in names(q.public()["top"]) and "곡 119" in names(q.public()["top"])); plays.KEEP, plays.FRESH = was
+    for bad in ("{깨짐", "[]", '{"songs": 3}', '{"songs": [{"url": "http://x"}, 5, {"url": "https://a.b/c", "n": "많이", "thumb": 3, "g": 7}]}'):
+        p.path.write_text(bad, encoding="utf-8"); r = Plays([{"url": Y(1), "title": "a"}]); check(f"이상한 파일이어도 켜짐: {bad[:14]}", r.public()["top"] == [] and len(r.rows) <= 1)
+    p.path.unlink(missing_ok=True); p.path.with_suffix(".broken").unlink()
+
+
+def finding():
+    R = lambda t, a, g, ms=200_000: {"trackName": t, "artistName": a, "primaryGenreName": g, "trackTimeMillis": ms}
+    S = {"title": "아이유(IU) - 밤편지 [Official MV]", "artist": "1theK", "duration_ms": 253_000}
+    c = lambda rows, s=S, a="아이유", t="밤편지": genres.choose(rows, s, a, t)
+    check("곡과 가수가 맞는 것", c([R("다른 노래", "아이유", "팝"), R("밤편지", "아이유", "K-Pop")]) == "K-Pop")
+    check("가수 이름이 영어여도 곡 이름이 같고 길이가 비슷하면", c([R("밤편지 (Through the Night)", "IU", "K-Pop", 252_000)]) == "K-Pop" and c([R("밤편지", "EUN", "Jazz", 100_000)]) == "")
+    check("곡이 없으면 그 가수의 흔한 장르", c([R("봄", "아이유", "K-Pop"), R("꽃", "아이유", "K-Pop"), R("잎", "아이유", "Soundtrack")]) == "K-Pop")
+    check("엉뚱한 답과 이상한 답은 모름", c([R("Night", "Someone", "Rock")]) == "" and c(None) == "" and c([5, {}, {"primaryGenreName": 3}, {"primaryGenreName": "Rock"}]) == "")
+    g = genres.group; check("장르 이름", [g(x) for x in ("K-Pop", "Korean Hip-Hop", "Hip-Hop/Rap", "R&B/Soul", "Korean Indie", "Indie Pop", "J-Pop", "Rock", "Pop", "Holiday", "발라드", "Worldbeat", "")] == ["케이팝", "힙합", "힙합", "알앤비·소울", "인디", "인디", "제이팝", "록", "팝", "캐럴", "발라드", "Worldbeat", ""])
+    check("한 시간짜리 모음은 안 물어봄", genres.terms({"title": "겨울 노래 모음", "duration_ms": 3_600_000}) == [] and genres.terms(S)[0][1] == "밤편지", genres.terms(S))
+    sent = []; genres.get_json = lambda u: sent.append(u) or {"results": [R("밤편지", "아이유", "K-Pop")]}
+    check("곡 이름과 가수만 보냄", genres.ask(S, "아이유", "밤편지") == "K-Pop" and sent[0].startswith("https://itunes.apple.com/search?term=") and set(p.split("=")[0] for p in sent[0].split("?")[1].split("&")) == {"term", "country", "media", "entity", "limit"})
+
+
+async def app():
+    core = Core(asyncio.get_running_loop()); core.settings.update({"lyrics": False, "skip_sponsors": False}); ev = []
+    async def sub(m): ev.append(m["kind"])
+    core.subscribers.add(sub)
+    async def cov(ts): pass
+    core._load_covers = cov
+    p = core.player; p.play = lambda t, ms=0: (setattr(p, "track", t), setattr(p, "playing", True))
+    async def ready(t, say=None): t.found_at = time.time()
+    core._make_ready = ready; pos = [0]; type(p).position_ms = property(lambda self: pos[0]); clock = [100.0]; real = time.monotonic; kcore.time = NS(monotonic=lambda: clock[0], time=time.time)
+    def sec(n, moving=True):
+        for _ in range(n): clock[0] += 1; pos[0] += 1000 * moving; core._count_plays()
+    mine = lambda: core.library_public()["mine"]
+    a = T(1); await core._add([a, T(2)], True); sec(25); p.paused = True; sec(60); p.paused = False; check("멈춘 동안은 안 셈", mine()["top"] == [])
+    sec(60, False); check("소리가 안 나가면 안 셈", mine()["top"] == []); clock[0] += 5000; pos[0] += 1000; core._count_plays(); check("PC가 잠들었다 깬 시간은 안 셈", mine()["top"] == [])
+    ev.clear(); sec(10); await asyncio.sleep(0); check("30초를 넘으면 세고 화면에 알림", [r["n"] for r in mine()["top"]] == [1] and ev.count("library") == 1); sec(100); check("한 번 들을 때 한 번", mine()["top"][0]["n"] == 1)
+    await core._play_local(a, 60_000, again=True); sec(60); check("끊겨서 다시 연 곡은 또 안 셈", mine()["top"][0]["n"] == 1)
+    run = NS(track=a, phase="live", now_moving=True, speed=1.0, now_ms=0, played_ms=0, bitrate_k=0, queue_pos=0, reason=""); core.together = {"guild_id": "1", "run": run}; core._song_started(a, 90_000); sec(60); check("공유로 옮겨도 또 안 셈", mine()["top"][0]["n"] == 1)
+    b = core.queue[1]; core.index = 1; run.track = b; core._song_started(b); run.now_moving = False; sec(50); check("공유: 통화방에 안 나가는 동안은 안 셈", len(mine()["top"]) == 1); run.now_moving = True; sec(31); check("공유: 통화방에 나간 곡도 셈", len(mine()["top"]) == 2)
+    core.together = None; core.party.role = "guest"; core._song_started(a); core.index = 0; g = core.party.guest; sec(60); check("남의 같이 듣기를 듣는 동안은 안 셈", g and mine()["top"][-1]["n"] == 1); core.party.role = ""
+    for op, left in (("recent_remove", lambda l: l["recent"]), ("top_remove", lambda l: l["mine"]["top"]), ("genre_remove", lambda l: l["mine"]["genres"][0]["songs"] if l["mine"]["genres"] else [])):
+        n = len(left(core.library_public())); r = await core.lib_act(op, song={"url": Y(1), "title": "곡 1"}); check(f"빼기 {op}: 그 목록에서만", r["ok"] and len(left(core.library_public())) == n - 1 and Y(1) not in [s["url"] for s in left(core.library_public())])
+    check("저장된 최근 목록에서도 빠짐", Y(1) not in (paths.data_dir() / "recent.json").read_text(encoding="utf-8")); check("다시 들으면 1번부터", core.plays.rows["v0000000001"]["n"] == 0)
+    # 장르 찾기: 하나씩, 안 되면 쉬었다 다시, 아는 곡은 다시 안 물어봄
+    asked = []; down = [True]
+    def ask(song, artist, title):
+        asked.append((song["title"], real()))
+        if down[0]: down[0] = False; raise OSError("먹통")
+        return "K-Pop" if song["title"] != "곡 7" else ""
+    genres.ask = ask; kcore.GENRE_FIRST_S, kcore.GENRE_GAP_S, kcore.GENRE_REST_S = .05, .02, .2; [listen(core.plays, T(i), 40) for i in (5, 6, 7)]
+    job = asyncio.create_task(core._find_genres()); await asyncio.sleep(.02); check("켜자마자는 안 물어봄", not asked); await asyncio.sleep(.13); check("서비스가 안 되면 쉼", len(asked) == 1); await asyncio.sleep(.6)
+    got = {g["name"]: sorted(names(g["songs"])) for g in mine()["genres"]}; check("장르별 목록, 모르는 곡은 따로", got == {"케이팝": ["곡 2", "곡 5", "곡 6"], "": ["곡 7"]} and mine()["genres"][-1]["name"] == "" and mine()["finding"] == 0, got)
+    n = len(asked); listen(core.plays, T(5), 40); core._genre_more.set(); await asyncio.sleep(.1); check("아는 곡은 다시 안 물어봄", len(asked) == n)
+    listen(core.plays, T(8), 40); core._genre_more.set(); await asyncio.sleep(.1); check("새 곡만 물어봄", [x[0] for x in asked[n:]] == ["곡 8"]); core.plays.rows["v0000000007"]["g_at"] -= plays.RETRY_S + 9; check("못 찾은 곡은 한 달 뒤에 다시", core.plays.unknown()["title"] == "곡 7"); job.cancel()
+    kcore.time = time; core.presence.shutdown(); cleanup.wipe(remote_logout=False); check("모두 지우면 아무것도 안 남음", not paths.data_dir().exists())
+
+
+counting(); finding(); asyncio.run(app()); print("모두 통과")

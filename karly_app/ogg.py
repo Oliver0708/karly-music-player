@@ -44,5 +44,43 @@ class OggPacketReader:
         return out
 
 
+def _crc_table() -> list[int]:
+    out = []
+    for i in range(256):
+        r = i << 24
+        for _ in range(8):
+            r = ((r << 1) ^ 0x04C11DB7) if r & 0x80000000 else r << 1
+        out.append(r & 0xFFFFFFFF)
+    return out
+
+
+_CRC = _crc_table()
+
+
+class OggOpusWriter:
+    """Opus 패킷(48kHz 스테레오, 20ms) → ffmpeg가 읽는 Ogg. 한 페이지에 패킷 하나라 바로바로 풀림."""
+
+    def __init__(self) -> None:
+        self._seq = self._granule = 0
+
+    def _page(self, packet: bytes, kind: int) -> bytes:
+        lacing = bytes([255] * (len(packet) // 255) + [len(packet) % 255])
+        page = bytearray(_HDR.pack(b"OggS", 0, kind, self._granule, 0x4B41524C, self._seq, 0, len(lacing)) + lacing + packet)
+        crc = 0
+        for b in page:
+            crc = ((crc << 8) & 0xFFFFFFFF) ^ _CRC[(crc >> 24) ^ b]
+        page[22:26] = struct.pack("<I", crc)
+        self._seq += 1
+        return bytes(page)
+
+    def head(self) -> bytes:
+        return (self._page(b"OpusHead" + struct.pack("<BBHIhB", 1, 2, 0, 48000, 0, 0), 2)
+                + self._page(b"OpusTags" + struct.pack("<I", 5) + b"karly" + struct.pack("<I", 0), 0))
+
+    def packet(self, opus: bytes) -> bytes:
+        self._granule += 960
+        return self._page(opus, 0)
+
+
 def opus_audio_packets(packets: list[bytes]) -> list[bytes]:
     return [p for p in packets if not (p.startswith(b"OpusHead") or p.startswith(b"OpusTags"))]

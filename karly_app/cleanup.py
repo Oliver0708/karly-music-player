@@ -12,12 +12,13 @@ import shutil
 import sys
 import time
 
-from . import paths, swap
+from . import autostart, paths, swap
 from .vault import Vault
 
 
 def targets() -> list[str]:
     items = ["키체인/자격 증명 관리자의 'Karly Music Player' 기기 토큰 (있으면 칼리 쪽 로그인도 끊음)"]
+    items += autostart.marks()
     items += [str(d) for d in paths.all_dirs() if d.exists()]
     items += [str(d) for d in swap.leftovers() if d != swap.home()]      # 새 버전으로 바꾸다 남은 앱
     return items
@@ -68,7 +69,11 @@ def finish(seconds: float = 12) -> bool:
 
 
 def wipe(remote_logout: bool = True) -> list[str]:
-    removed = []
+    removed = autostart.marks()
+    try:
+        autostart.remove(last=True, everything=True)      # 디스코드 감시. 지우는 중에 다시 켜지지 않게 맨 먼저
+    except Exception as e:
+        logging.getLogger("karly").warning("디스코드 감시를 빼지 못함: %s %s", type(e).__name__, e)
     if remote_logout:
         try:
             asyncio.run(_logout_remote())

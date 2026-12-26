@@ -17,7 +17,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from . import APP_NAME, APP_VERSION, cleanup, paths, swap
+from . import APP_NAME, APP_VERSION, autostart, cleanup, native, paths, swap
 
 
 def _logging() -> None:
@@ -51,6 +51,8 @@ def main() -> None:
     ap.add_argument("--swap-test", metavar="zip", help=argparse.SUPPRESS)          # 배포 전 검사: 받기만 빼고 이 zip으로 업데이트를 해 봄
     ap.add_argument("--swap-fail", action="store_true", help=argparse.SUPPRESS)    # 배포 전 검사: 바꾼 앱이 안 켜지는 척(되돌리기 시험)
     ap.add_argument("--fail-start", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument(autostart.QUIET, dest="quiet", action="store_true", help=argparse.SUPPRESS)       # 디스코드가 켜져서 열림(autostart.py): 최소화한 채로
+    ap.add_argument("--logout-test", action="store_true", help=argparse.SUPPRESS)  # 배포 전 검사: 창이 뜨면 로그아웃할 때처럼 닫힘
     a = ap.parse_args()
     if a.swap:
         sys.exit(swap.run(a.swap))
@@ -67,7 +69,7 @@ def main() -> None:
         return
     if a.uninstall_data:
         sys.exit(cleanup.cli(a.yes))
-    if swap.hold():
+    if swap.hold() or not native.only_one(a.quiet):
         sys.exit(0)
     _logging()
     swap.report("begin")
@@ -139,6 +141,12 @@ def main() -> None:
     def leave() -> None:
         """정리를 다 한 뒤 바로 끝냄. 남은 스레드를 둔 채 보통 방법으로 끝내면
         Mac에서 '예기치 않게 종료되었습니다'가 뜰 수 있음."""
+        if native.ending() or core.update.get("state") == "swapping":
+            autostart.keep()                 # 컴퓨터를 끄거나 새 버전으로 바꾸는 중: 다음에도 디스코드와 함께 열림
+            log.info("디스코드 감시는 그대로 둠")
+        elif core._autostart_public():
+            drop_watch()
+        native.let_go()
         shutdown()
         if holder.get("wiped"):
             logging.shutdown()
@@ -147,6 +155,18 @@ def main() -> None:
             log.info("%s 끝", APP_NAME)
             logging.shutdown()
         os._exit(holder.get("code", 0))
+
+    def drop_watch() -> None:
+        try:
+            autostart.remove(last=True)
+        except Exception as e:
+            log.warning("디스코드 감시를 빼지 못함: %s %s", type(e).__name__, e)
+
+    def watch_discord() -> None:
+        """설정대로 감시 기능을 넣거나 뺌. 창이 뜬 뒤에 부름: 켜지지 않는 앱을 감시 기능이 열지 않게."""
+        core.window_up = True
+        res = core.apply_discord_start()
+        log.info("디스코드와 함께 열기: %s", res)
 
     use_window = not a.browser
     if use_window:
@@ -167,15 +187,20 @@ def main() -> None:
         return
 
     w = webview.create_window(APP_NAME, server.url, width=1200, height=780, min_size=(480, 420),
-                              background_color="#0E0E12")
+                              background_color="#0E0E12", **native.window_args(a.quiet))
     window_box["w"] = w
+    show = native.attach(w, a.quiet, w.destroy)
+    core.autostart = autostart
     w.events.loaded += lambda: (logging.getLogger("karly").info("앱 창에 화면이 떴어요"), swap.report("window")) and None
+    w.events.loaded += watch_discord     # 창이 떴다고 알린 다음에(업데이트가 되돌려지면 새 앱은 감시를 넣지 않은 채 끝남)
     if a.swap_test:
         async def swap_test() -> None:
             core.updater.start_args = ["--fail-start"] if a.swap_fail else []
             core.updater.job = asyncio.create_task(core.updater._guarded(core.updater.install_zip(Path(a.swap_test), APP_VERSION)))
         first_swap = threading.Event()
         w.events.loaded += lambda: None if first_swap.is_set() else (first_swap.set(), asyncio.run_coroutine_threadsafe(swap_test(), loop)) and None
+    if a.logout_test:
+        w.events.loaded += lambda: threading.Timer(2, native.fake_logout, (w,)).start()
     if a.wipe_test:
         w.events.loaded += lambda: asyncio.run_coroutine_threadsafe(server.wipe(), loop) and None
 
@@ -188,6 +213,7 @@ def main() -> None:
         w.events.loaded += play_test
     if a.fade_test:
         async def fade_test() -> None:
+            core.access.on = False           # 로그인 없이 소리만 봄(화면은 그대로 잠겨 있음)
             await core.add_files([a.fade_test, a.fade_test], play=True)
             await core.seek(core.current.duration_ms - 10000)
             while not core.player.state()["fading"]:
@@ -205,7 +231,8 @@ def main() -> None:
     def on_closing():
         # 다 같이 듣는 중이면 닫기 전에 물어봄(화면이 '넘기고 닫기 / 숨겨 두기'를 보여 줌)
         if core.together and core.together.get("run") and core.together["run"].phase in ("live", "paused") \
-                and not window_box.get("confirmed"):
+                and not window_box.get("confirmed") and not native.ending():
+            show()                       # 최소화했거나 숨겨 둔 창이면 묻는 것이 안 보임
             core.emit("confirm_close", {})
             return False
         if sys.platform == "darwin" and not holder.get("wiped"):
@@ -216,6 +243,6 @@ def main() -> None:
     def confirm_close() -> None:
         window_box["confirmed"] = True
         w.destroy()
-    core.window_ops = {"close": confirm_close, "hide": w.hide}
+    core.window_ops = {"close": confirm_close, "hide": lambda: native.hide(w)}
     webview.start(private_mode=True, storage_path=str(paths.cache_dir() / "webview"))
     leave()

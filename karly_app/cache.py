@@ -15,6 +15,7 @@ from typing import Optional
 import aiohttp
 
 from . import media, paths
+from .net import host_of
 
 SMALL_PX = 160                      # 목록 커버의 너비. 화면에는 40~46px로 보임(고해상도 화면은 그 두 배)
 ALLOWED_HOSTS = {"cdn.discordapp.com", "media.discordapp.net"}
@@ -55,9 +56,8 @@ class ImageCache:
     def local_name(self, url: str) -> Optional[str]:
         if not url:
             return None
-        u = urllib.parse.urlparse(url)
-        host = u.hostname or ""
-        if u.scheme != "https" or not (host in ALLOWED_HOSTS or any(host == h or host.endswith("." + h) for h in COVER_HOSTS)):
+        host = host_of(url)
+        if not (host in ALLOWED_HOSTS or host_of(url, COVER_HOSTS)):
             return None
         return _name(url)
 

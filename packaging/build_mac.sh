@@ -22,6 +22,7 @@ ADD=(--add-data "$ROOT/karly_app/ui:karly_app/ui" --add-data "$ROOT/karly_app/de
 if [ -n "$FF" ]; then
   mkdir -p "$HERE/build/bin"; cp "$FF/ffmpeg" "$FF/ffprobe" "$HERE/build/bin/"
   ADD+=(--add-binary "$HERE/build/bin/ffmpeg:karly_app/bin" --add-binary "$HERE/build/bin/ffprobe:karly_app/bin")
+  [ ! -f "$FF/LICENSE-ffmpeg.txt" ] || ADD+=(--add-data "$FF/LICENSE-ffmpeg.txt:karly_app/bin")
   echo "ffmpeg 소스 안내(THIRD_PARTY.md)를 zip에 같이 넣어요."
 fi
 cd "$HERE"

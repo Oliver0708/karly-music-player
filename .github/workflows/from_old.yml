@@ -1,0 +1,40 @@
+name: from_old      # 이미 나간 앱의 업데이트 버튼으로 새로 묶은 앱이 되는지. 앱 파일과 릴리스는 만들지 않음
+on:
+  workflow_dispatch:
+    inputs:
+      old: {description: "옛 앱을 묶은 run 번호(주소 끝의 숫자)", required: true}
+      new: {description: "새 앱을 묶은 run 번호", required: true}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  go:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-15, art: Karly-mac-apple}
+          - {os: macos-15-intel, art: Karly-mac-intel}
+          - {os: macos-26, art: Karly-mac-apple}
+          - {os: windows-latest, art: Karly-windows}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: "${{ matrix.art }}", path: old, run-id: "${{ inputs.old }}", github-token: "${{ github.token }}"}
+      - uses: actions/download-artifact@v8
+        with: {name: "${{ matrix.art }}", path: new, run-id: "${{ inputs.new }}", github-token: "${{ github.token }}"}
+      - if: runner.os == 'macOS'
+        run: |
+          mkdir t u; ditto -x -k old/*.zip t; ditto t/*/"Karly Music Player.app" u/"Karly Music Player.app"
+          /usr/bin/python3 packaging/check_from_old.py u/"Karly Music Player.app" new/*.zip "v$(sed -n 's/^APP_VERSION = "\(.*\)"$/\1/p' karly_app/__init__.py)"
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Expand-Archive old\Karly-Music-Player-windows.zip t
+          Push-Location "t\Karly Music Player"; "" | cmd /c Install.cmd; Pop-Location
+          $v = (Select-String -Path karly_app\__init__.py -Pattern '^APP_VERSION = "(.*)"$').Matches[0].Groups[1].Value
+          python packaging\check_from_old.py "$env:LOCALAPPDATA\Programs\Karly Music Player" "$PWD\new\Karly-Music-Player-windows.zip" "v$v"
+          exit $LASTEXITCODE

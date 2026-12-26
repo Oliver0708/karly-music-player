@@ -116,7 +116,7 @@ async def app():
         calls.append(t)
         if t.kind == "web":
             if not ok[0]: raise RuntimeError("막힘")
-            t.src, t.found_at = C.src, time.time()
+            t.src, t.found_at = C.src, time.time(); t.checked_at = t.found_at
         return t
     media.get_ready = ready; old = media.ffmpeg_input_args
     import karly_app.player as pl; pl.ffmpeg_input_args = lambda t, st: ["-ss", str(st), "-i", t.src]

@@ -1,0 +1,220 @@
+"""이미 나간 앱이 새 버전으로 정말 바뀌는지, 버튼을 누르는 데서부터 끝까지. GitHub의 빌드 컴퓨터에서만 씀(이 컴퓨터의 hosts와 믿는 인증서를 바꿈).
+  python packaging/check_from_old.py "옛 앱" "새 zip" 태그      옛 앱: Mac은 .app, 윈도우는 설치 폴더
+이 컴퓨터 안에 가짜 GitHub을 켜서, 새 버전을 공개한 뒤와 같은 답을 줌(파일 이름, 크기, sha256, 받을 주소, 파일을 두는 곳으로 넘기기까지).
+옛 앱은 손대지 않은 그대로이고, 가짜 GitHub을 믿도록 인증서 하나만 더해 줌. 끝나면 되돌림."""
+import hashlib
+import http.server
+import json
+import os
+import shutil
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+REPO = os.environ.get("GITHUB_REPOSITORY", "")
+MAC, NAME = sys.platform == "darwin", "Karly Music Player"
+HOSTS = ("api.github.com", "github.com", "release-assets.githubusercontent.com")
+CNF = f"""[req]
+distinguished_name=dn
+prompt=no
+[dn]
+CN=karly-check
+[ca]
+basicConstraints=critical,CA:TRUE
+keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=hash
+[leaf]
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid
+subjectAltName={",".join("DNS:" + h for h in HOSTS)}
+"""
+
+
+def certs(d: Path) -> None:
+    """오늘만 쓰는 인증서: ca.pem(믿을 것), leaf.pem과 key.pem(가짜 GitHub 것)."""
+    ssl_ = shutil.which("openssl") or r"C:\Program Files\Git\usr\bin\openssl.exe"
+    (d / "c.cnf").write_text(CNF)
+
+    def run(*a):
+        subprocess.run([ssl_, *a], cwd=d, check=True, capture_output=True)
+    run("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-config", "c.cnf", "-extensions", "ca", "-keyout", "cakey.pem", "-out", "ca.pem")
+    run("req", "-newkey", "rsa:2048", "-nodes", "-config", "c.cnf", "-keyout", "key.pem", "-out", "leaf.csr")
+    run("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "cakey.pem", "-CAcreateserial", "-days", "2", "-extfile", "c.cnf", "-extensions", "leaf", "-out", "leaf.pem")
+
+
+def github(d: Path, zip_: Path, tag: str, asked: list) -> http.server.ThreadingHTTPServer:
+    """공개된 릴리스 하나가 있는 가짜 GitHub."""
+    data = zip_.read_bytes()
+    url = f"https://github.com/{REPO}/releases/download/{tag}/{zip_.name}"
+    rel = {"tag_name": tag, "draft": False, "prerelease": False, "html_url": f"https://github.com/{REPO}/releases/tag/{tag}",
+           "assets": [{"name": zip_.name, "state": "uploaded", "size": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest(), "browser_download_url": url}]}
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            host, path = self.headers.get("Host", ""), self.path
+            asked.append(host + path)
+            if (host, path) == (HOSTS[0], f"/repos/{REPO}/releases/latest"):
+                self.answer(200, json.dumps(rel).encode())
+            elif "https://" + host + path == url:
+                self.answer(302, b"", ("Location", f"https://{HOSTS[2]}/file"))
+            elif (host, path) == (HOSTS[2], "/file"):
+                self.answer(200, data)
+            else:
+                self.answer(404, b"{}")
+
+        def answer(self, code, body, *more):
+            self.send_response(code)
+            for k, v in (("Content-Length", str(len(body))), *more):
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    s = http.server.ThreadingHTTPServer(("", 443), H)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(d / "leaf.pem", d / "key.pem")
+    s.socket = ctx.wrap_socket(s.socket, server_side=True)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s
+
+
+def main() -> int:
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        sys.exit("빌드 컴퓨터에서만 돌려요")
+    sys.stdout.reconfigure(encoding="utf-8")
+    app, zip_, tag = Path(sys.argv[1]).absolute(), Path(sys.argv[2]).absolute(), sys.argv[3]
+    exe = app / "Contents/MacOS" / NAME if MAC else app / f"{NAME}.exe"
+    if MAC:
+        lib = Path.home() / "Library"
+        data, cache, log, hosts = lib / "Application Support/Karly", lib / "Caches/Karly", lib / "Logs/Karly/karly.log", Path("/etc/hosts")
+    else:
+        local = Path(os.environ["LOCALAPPDATA"])
+        data, cache, log = Path(os.environ["APPDATA"]) / "Karly", local / "Karly/Cache", local / "Karly/Logs/karly.log"
+        hosts = Path(os.environ["SystemRoot"]) / "System32/drivers/etc/hosts"
+    d, asked, bad = Path(tempfile.mkdtemp()), [], []
+
+    def sh(*a, **k):
+        return subprocess.run(a, capture_output=True, text=True, errors="replace", timeout=90, **k).stdout.strip()
+
+    def text(p=log):
+        try:
+            return p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+
+    def pids():
+        if MAC:
+            return sh("pgrep", "-f", str(exe)).split()
+        return sh("powershell", "-NoProfile", "-Command", f"Get-CimInstance Win32_Process -Filter \"Name='{NAME}.exe'\" | Where-Object {{ $_.CommandLine -notlike '*--watch-discord*' }} | ForEach-Object {{ $_.ProcessId }}").split()
+
+    def address():
+        """앱 창이 연 주소. 여기로 화면의 버튼과 같은 부탁을 보냄."""
+        if MAC:
+            return sh("osascript", "-e", f'''tell application "System Events" to tell process "{NAME}"
+                repeat with e in (entire contents of window 1)
+                    try
+                        if role of e is "AXWebArea" then return value of attribute "AXURL" of e
+                    end try
+                end repeat
+            end tell''')
+        try:
+            for t in json.load(urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=5)):
+                if t.get("url", "").startswith("http://127.0.0.1:"):
+                    return t["url"]
+        except OSError:
+            pass
+        return ""
+
+    def wait(what, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            if got := what():
+                return got
+            time.sleep(0.5)
+        return None
+
+    def check(name, ok, detail=""):
+        print("통과" if ok else "실패", name, "" if ok else detail, flush=True)
+        if not ok:
+            bad.append(name)
+        return ok
+
+    def left():
+        return [str(p) for p in [*app.parent.glob(f"{NAME}.karly-*"), cache / "update"] if p.exists()]
+
+    certs(d)
+    before = hosts.read_text(encoding="utf-8", errors="replace")
+    after = before.rstrip("\n") + "\n" + "".join(f"127.0.0.1 {h}\n" for h in HOSTS)
+
+    def put(s):
+        if MAC:
+            subprocess.run(["sudo", "tee", str(hosts)], input=s, text=True, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["sudo", "killall", "-HUP", "mDNSResponder"])
+        else:
+            hosts.write_text(s, encoding="utf-8")
+            subprocess.run(["ipconfig", "/flushdns"], stdout=subprocess.DEVNULL)
+    if MAC:
+        for p in {p.resolve() for p in app.rglob("certifi/cacert.pem")}:
+            p.write_text(p.read_text(encoding="utf-8") + "\n" + (d / "ca.pem").read_text(), encoding="utf-8")
+    else:
+        subprocess.run(["certutil", "-addstore", "Root", str(d / "ca.pem")], check=True, stdout=subprocess.DEVNULL)
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "settings.json").write_text(json.dumps({"volume": 0.33, "bg_color": "#123456", "bg_mode": "color"}), encoding="utf-8")
+    log.unlink(missing_ok=True)
+    server = github(d, zip_, tag, asked)
+    old = None
+    try:
+        put(after)
+        old = subprocess.Popen([str(exe)], cwd=str(app.parent), env={**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=9222"})
+        check("옛 앱이 켜짐", bool(wait(lambda: "화면이 떴어요" in text(), 90)), text()[-1500:])
+        print("  옛 앱:", next((x.split(" INFO ")[-1] for x in text().splitlines() if "시작 (" in x), "?"), flush=True)
+        url = wait(address, 40)
+        if not check("앱 창의 주소를 읽음", bool(url), sh("osascript", "-e", f'tell application "System Events" to tell process "{NAME}" to get role of entire contents of window 1')[:1500] if MAC else ""):
+            return 1
+        base, key = url.split("/?k=")
+
+        def ask(method):
+            r = urllib.request.Request(f"{base}/api/{method}", b"{}", {"X-Karly-Key": key, "Content-Type": "application/json"})
+            return json.load(urllib.request.urlopen(r, timeout=30))
+
+        def state():
+            s = ask("snapshot")
+            return (s.get("value") or s)["update"]
+        ready = wait(lambda: state().get("available"), 30)
+        now = state()
+        check("새 버전을 찾아 버튼이 켜짐", bool(ready) and now["latest"] == tag.lstrip("v") and now.get("auto"), json.dumps(now, ensure_ascii=False) + " " + str(asked))
+        start = time.time()
+        check("버튼을 누름", ask("update_now").get("ok"))
+        done = wait(lambda: f"업데이트를 마쳤어요: {tag.lstrip('v')}" in text() and not left() and old.poll() is not None, 240)
+        took = round(time.time() - start)
+        check(f"받아서 바꾸고 새 앱이 켜짐({took}초)", bool(done) and len(pids()) >= 1, f"끝난 값 {old.poll()}, 켜진 앱 {pids()}, 남은 것 {left()}, 물은 곳 {asked}")
+        time.sleep(4)
+        kept = json.loads(text(data / "settings.json") or "{}")
+        check("설정이 그대로", kept.get("volume") == 0.33 and kept.get("bg_color") == "#123456", str(kept))
+        print("  새 앱:", [x.split(" INFO ")[-1] for x in text().splitlines() if "시작 (" in x][-1:], flush=True)
+        wrong = [x for x in text().splitlines() if any(w in x for w in (" ERROR ", " CRITICAL ", "Traceback"))]
+        check("기록에 오류가 없음", not wrong, "\n".join(wrong[:10]))
+        if bad:
+            print(text()[-5000:], "\n--- swap.log\n", text(cache / "update/swap.log")[-3000:], flush=True)
+    finally:
+        put(before)
+        server.shutdown()
+        for p in pids():
+            subprocess.run(["kill", "-9", p] if MAC else ["taskkill", "/F", "/T", "/PID", p], capture_output=True)
+        if not MAC:
+            subprocess.run(["certutil", "-delstore", "Root", "karly-check"], stdout=subprocess.DEVNULL)
+    print("RESULT", "FAIL" if bad else "OK")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

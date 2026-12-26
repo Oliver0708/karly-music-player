@@ -33,6 +33,7 @@ VER = {"proto": PROTO, "app_version": APP_VERSION}
 HEADER = struct.Struct(">II")
 FRAME_MS = 20
 PREBUFFER_FRAMES = 50          # 처음 1초 분량은 한꺼번에 보내 칼리 버퍼를 채움
+DENIED_S = 60.0                # 쓸 수 없다는 답을 받은 뒤 다시 물어보는 간격(허가되면 저절로 열리게)
 NOW_MAX_S = 1.5                     # 칼리의 답이 늦으면 이만큼까지만 흐른 것으로 봄
 AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
 Emit = Callable[[str, dict], None]
@@ -48,7 +49,26 @@ SHARE_REASONS = {
     "not_in_voice": "통화방에 먼저 들어가 주세요.",
     "karly_elsewhere": "칼리가 이 서버의 다른 통화방에 있어요.",
     "karly_busy": "칼리가 다른 음악을 틀고 있어요.",
+    "queue_full": "이 서버의 대기열에 내 곡이 너무 많아요. 앞의 곡이 끝난 뒤에 다시 해 주세요.",
 }
+
+
+STOP_CAUSES = {
+    "room_deleted": "통화방이 없어져서 서버 재생이 끝났어요.",
+    "empty": "통화방에 듣는 사람이 없어서 서버 재생이 끝났어요.",
+    "bot_left": "칼리가 통화방에서 나가서 서버 재생이 끝났어요.",
+    "not_approved": "칼리가 이 서버를 더는 허가하지 않아서 서버 재생이 끝났어요.",
+    "bot_moved": "칼리가 다른 통화방으로 옮겨져서 서버 재생이 끝났어요.",
+    "unknown": "칼리가 재생을 멈춰서 서버 재생이 끝났어요.",
+}
+
+
+def stop_text(d: dict, me: str = "") -> str:
+    """통화방 쪽에서 멈춘 까닭. 확실할 때만 누가 눌렀는지 말하고, 옛 접속구라 까닭을 모르면 사람 탓을 하지 않음."""
+    if d.get("cause") == "person" and (d.get("by") or d.get("by_id")):
+        who = "" if me and str(d.get("by_id")) == me else f"{d.get('by') or '누군가'}님이 "
+        return who + ("칼리를 통화방에서 내보내서 서버 재생이 끝났어요." if d.get("act") == "leave" else "정지를 눌러서 서버 재생이 끝났어요.")
+    return STOP_CAUSES.get(d.get("cause"), "통화방에서 재생이 멈춰서 서버 재생이 끝났어요.")
 
 
 def device_name(custom: str = "") -> str:
@@ -63,11 +83,12 @@ class GateLink:
         self.get_url, self.get_pin, self.get_token, self.emit = get_url, get_pin, get_token, emit
         self.ws: Optional[aiohttp.ClientWebSocketResponse] = None
         self.hello: dict = {}
-        self.state = "off"           # off | connecting | online | offline | login | update_required | gate_outdated
+        self.state = "off"           # off | connecting | online | offline | login | denied | update_required | gate_outdated
         self._task: Optional[asyncio.Task] = None
         self._wake = asyncio.Event()
         self._session: Optional[aiohttp.ClientSession] = None
         self.chat_guild: Optional[str] = None
+        self.on_bytes: Callable[[bytes], None] = lambda raw: None      # 같이 듣기에서 받는 소리 조각
 
     def start(self) -> None:
         if self._task is None or self._task.done():
@@ -109,9 +130,16 @@ class GateLink:
                     fails = 0
                 elif result in ("login", "update_required", "gate_outdated"):
                     pass                         # 사람이 무언가 해야 하니 다시 붙지 않고 기다림
+                elif result == "denied":
+                    try:
+                        await asyncio.wait_for(self._wake.wait(), DENIED_S)
+                    except asyncio.TimeoutError:
+                        pass
+                    self._wake.clear()
+                    continue
                 else:
-                    fails += 1
-                    self._set("offline", message="칼리에 연결할 수 없어요. 칼리가 켜져 있는지 확인해 주세요.",
+                    fails = 1 if result == "closed" else fails + 1       # 잘 이어져 있다가 끊긴 것이면(칼리를 다시 켤 때) 바로 다시 붙음
+                    self._set("offline", message="칼리가 아직 확인해 줄 수 없대요. 잠시 뒤 저절로 다시 물어봐요." if result == "wait" else "칼리에 연결할 수 없어요. 칼리가 켜져 있는지 확인해 주세요.",
                               retry_s=delays[min(fails - 1, len(delays) - 1)])
                     try:
                         await asyncio.wait_for(self._wake.wait(), delays[min(fails - 1, len(delays) - 1)])
@@ -141,6 +169,11 @@ class GateLink:
             hello = json.loads(first.data) if first.type == aiohttp.WSMsgType.TEXT else {}
             kind = hello.get("type")
             if kind != "hello_ok":
+                if hello.get("why"):             # 칼리가 허가한 서버에 없는 사람. 로그인은 남겨 두고, 다시 허가되면 이어짐
+                    self._set("denied", why=hello["why"])
+                    return "denied"
+                if kind == "access_wait":        # 칼리가 막 켜졌거나 디스코드가 대답하지 않음
+                    return "wait"
                 if kind == "login_expired":
                     self.emit("login_expired", hello)
                     self._set("login", message=REFUSALS["login_expired"])
@@ -159,10 +192,15 @@ class GateLink:
                 if m.type == aiohttp.WSMsgType.TEXT:
                     data = json.loads(m.data)
                     if data.get("type") == "logged_out":
+                        if data.get("why"):
+                            self._set("denied", why=data["why"])
+                            return "denied"
                         self.emit("login_expired", data)
                         self._set("login", message="이 기기의 로그인이 끊겼어요.")
                         return "login"
                     self.emit("gate", data)
+                elif m.type == aiohttp.WSMsgType.BINARY:
+                    self.on_bytes(m.data)
             return "closed"
         except (asyncio.TimeoutError, aiohttp.ClientError, ValueError) as e:
             log.info("gate session error: %s", e)
@@ -177,6 +215,15 @@ class GateLink:
             return False
         try:
             await self.ws.send_json(payload)
+            return True
+        except Exception:
+            return False
+
+    async def send_bytes(self, raw: bytes) -> bool:
+        if self.ws is None or self.ws.closed:
+            return False
+        try:
+            await self.ws.send_bytes(raw)
             return True
         except Exception:
             return False
@@ -282,8 +329,10 @@ class GateLink:
         try:
             async with aiohttp.ClientSession() as http:
                 async with http.ws_connect(url, ssl=ssl_for(url, self.get_pin())) as ws:
-                    await ws.send_json({"type": "hello", "token": token, **VER})
+                    await ws.send_json({"type": "hello", "token": token, "bye": True, **VER})      # bye: 막힌 사람도 로그아웃되게(옛 접속구는 모르고 지나감)
                     first = await asyncio.wait_for(ws.receive_json(), 10)
+                    if first.get("type") == "logged_out":
+                        return True
                     if first.get("type") == "hello_ok":
                         await ws.send_json({"type": "logout"})
                         await asyncio.wait_for(ws.receive(), 5)
@@ -306,6 +355,7 @@ class GateLink:
                         err = (await r.json(content_type=None) or {}).get("error", str(r.status))
                         return None, {"too_big": "파일이 너무 커요(100MB까지).",
                                       "too_many": "올려 둔 파일이 너무 많아요.",
+                                      "full": "칼리에 지금은 파일을 더 둘 자리가 없어요.", "too_slow": "올리는 데 너무 오래 걸렸어요.",
                                       "auth": "로그인이 풀렸어요."}.get(err, f"올리기 실패({err})")
         except Exception as e:
             return None, f"올리기 실패({type(e).__name__})"
@@ -317,7 +367,7 @@ class ShareRun:
     def __init__(self, url: str, pin: str, token: str, track: Track, guild_id: str, start_ms: int,
                  fallback: Optional[str], emit: Emit,
                  prepare: Optional[Callable[[Track], Awaitable[Track]]] = None, fade_ms: int = 0, fade_in: bool = False,
-                 speed: float = 1.0):
+                 speed: float = 1.0, keep_pitch: bool = True):
         self.url, self.pin, self.token = url, pin, token
         self.track, self.guild_id, self.start_ms, self.fallback = track, guild_id, int(start_ms), fallback
         self.emit = emit
@@ -326,11 +376,13 @@ class ShareRun:
         # 합쳐서 정한 길이가 되게 반씩. 보내는 조각 수와 위치는 그대로라 이어받기에는 영향이 없음
         self.half_s = fade_ms / 2000
         self.fade_in = fade_in
-        self.speed = speed
+        self.speed, self.keep_pitch = speed, keep_pitch
         self.ws: Optional[aiohttp.ClientWebSocketResponse] = None
         self.phase = "starting"      # starting | queued | live | paused | karly | finished | denied | error
         self.reason = ""
         self.end_reason = ""         # finished | skipped | stopped | ... (칼리가 알려 준 끝난 이유)
+        self.ended: dict = {}        # 칼리가 알려 준 끝난 까닭 (cause, by, act)
+        self.code = ""               # 공유를 거절한 까닭
         self.played_ms = int(start_ms)
         self.sent_ms = int(start_ms)
         self.now_moving = False      # 통화방 소리가 정말 나가는 중인지(칼리는 시작할 때와 끊긴 뒤에 조금 모았다가 틂)
@@ -343,6 +395,9 @@ class ShareRun:
         self._paused = False
         self._stop = False
         self.unopened = ""           # 새 주소로도 못 연 곡: 사람에게 할 말
+        self.taking_back = False     # 칼리가 틀던 내 곡을 되가져오는 연결
+        self.lead_ms = 0             # 칼리가 틀던 곡을 되가져올 때: 이만큼 뒤에 나갈 자리부터 보냄. 그때까지는 칼리가 계속 틂
+        self.broke_at = 0.0          # 끊겼거나 칼리가 이어받은 때
         self.replaced = False        # 앱이 다른 곡으로 바꾸거나 끝내려고 멈춘 곡
         self._seek_to: Optional[int] = None
         self._ok = asyncio.Event()
@@ -403,10 +458,10 @@ class ShareRun:
         if self.phase in ("live", "paused"):
             self._seek_to = max(0, int(pos_ms))
 
-    def set_speed(self, v: float) -> None:
-        """배속: 지금 들리는 자리부터 새 빠르기로 다시 보냄. 위치는 늘 곡 안의 자리라 칼리가 이어받아도 맞음."""
-        if v != self.speed:
-            self.speed = v
+    def set_speed(self, v: float, keep_pitch: bool = True) -> None:
+        """배속과 음정: 지금 들리는 자리부터 새 빠르기로 다시 보냄. 위치는 늘 곡 안의 자리라 칼리가 이어받아도 맞음."""
+        if (v, v == 1.0 or keep_pitch) != (self.speed, self.speed == 1.0 or self.keep_pitch):
+            self.speed, self.keep_pitch = v, keep_pitch
             if self.phase in ("live", "paused") and self._seek_to is None:
                 self._seek_to = self.played_ms
 
@@ -419,6 +474,23 @@ class ShareRun:
         """칼리에게 넘기기(앱을 닫거나 PC가 잠들기 전): 칼리가 지금 자리부터 이어서 틂."""
         self._stop = True
         await self._send({"type": "handoff"})
+
+    async def leave(self) -> None:
+        """연결만 닫음: 칼리가 이어서 틀고 있는 소리는 그대로."""
+        self._stop = True
+        if self.ws is not None and not self.ws.closed:
+            await self.ws.close()
+
+    @property
+    def over(self) -> bool:
+        """끊긴 뒤로 칼리가 이 곡을 끝까지 틀었을 시간이 지났는지."""
+        return bool(self.broke_at and self.fallback and self.track.duration_ms) and \
+            self.played_ms + (time.monotonic() - self.broke_at) * 1000 > self.track.duration_ms - 2000
+
+    @property
+    def cut_off(self) -> bool:
+        """칼리와 이어져 있지 않아서, 이 곡이 끝나도 앱이 다음 곡을 이어 보내지 않음."""
+        return self.phase in ("error", "denied") or (self.phase == "karly" and self._done.is_set())
 
     # ---- 본체
     async def _run(self) -> None:
@@ -440,7 +512,8 @@ class ShareRun:
                                              # 칼리 음악 채널 패널에 보여 줄 것
                                              "track": self.track.title[:200], "artist": self.track.artist[:200],
                                              "page_url": self.track.page_url if self.track.kind == "web" else "",
-                                             "thumb": self.track.thumb if self.track.kind == "web" else ""})
+                                             "thumb": self.track.thumb if self.track.kind == "web" else "",
+                                             "back": True})     # 끊긴 뒤 칼리가 틀던 내 곡이면 줄을 서지 않고 그 자리부터 이어받음
                     waiter = asyncio.create_task(self._ok.wait())
                     await asyncio.wait({waiter, reader}, return_when=asyncio.FIRST_COMPLETED)
                     waiter.cancel()
@@ -451,7 +524,10 @@ class ShareRun:
                     pinger.cancel()
                     reader.cancel()
         except Exception as e:
-            log.warning("share error: %s: %s", type(e).__name__, clean_error(e))
+            log.warning("share error: %s: %s, 위치 %d초", type(e).__name__, clean_error(e), self.played_ms // 1000)
+            self.broke_at = self.broke_at or time.monotonic()
+            if isinstance(e, AudioError):
+                await self._send({"type": "broken", "why": e.why})      # 칼리의 기록에 끊긴 까닭이 남게(글은 안 보내고 종류만)
             if self.phase not in ("finished", "karly", "denied"):
                 self.phase, self.reason = "error", (WHY_TEXT[e.why] if self.track.kind == "web" else "이 파일을 열지 못했어요.") if isinstance(e, AudioError) else f"칼리와 연결이 끊겼어요 ({type(e).__name__})"
                 self._push()
@@ -485,6 +561,12 @@ class ShareRun:
             elif kind == "share_ok":
                 self.bitrate_k = int(d.get("bitrate_k") or 96)
                 self.lufs = d.get("loudness_lufs")
+                if isinstance(d.get("start_ms"), int):       # 칼리가 틀던 곡을 되가져옴: 칼리가 알려 준 자리부터
+                    self.taking_back = True
+                    self.start_ms = self.sent_ms = d["start_ms"]
+                    self.lead_ms = max(0, min(int(d.get("lead_ms") or 0), 10_000))
+                    self.played_ms = self.start_ms - self.lead_ms
+                    self._mark(self.played_ms, True)
                 self.phase = "live"
                 self._ok.set()
                 self._push(channel_id=d.get("channel_id"))
@@ -492,7 +574,7 @@ class ShareRun:
                 self.phase, self.queue_pos = "queued", int(d.get("position") or 0)
                 self._push()
             elif kind == "share_denied":
-                self.phase = "denied"
+                self.phase, self.code = "denied", str(d.get("reason") or "")
                 self.reason = SHARE_REASONS.get(d.get("reason"), "칼리가 공유를 받지 않았어요.")
                 self._push(code=d.get("reason"))
                 return
@@ -507,11 +589,13 @@ class ShareRun:
                 if d.get("by") == "karly":            # 칼리가 이어받음: 더 보내지 않음
                     self._stop = True
                     self.phase = "karly"
+                    self.broke_at = time.monotonic()
+                    log.info("칼리가 이어받음: %s, 위치 %d초", str(d.get("reason"))[:20], int(d.get("resume_ms") or 0) // 1000)
                     self.played_ms = int(d.get("resume_ms") or self.played_ms)
                 self._push(now=d)
             elif kind == "finished":
                 self._stop = True
-                self.end_reason = d.get("reason", "finished")
+                self.end_reason, self.ended = d.get("reason", "finished"), d
                 self.played_ms = int(d.get("played_ms") or self.played_ms)
                 self.phase = "finished"
                 self._push()
@@ -522,12 +606,14 @@ class ShareRun:
         if self.prepare:
             try:
                 self.track = await self.prepare(self.track)
+            except AudioError:
+                raise
             except Exception as e:
                 raise AudioError(str(e) or type(e).__name__)
 
     async def _stream(self) -> None:
         """곡을 끝까지 보냄. 링크 곡을 못 열거나 도중에 끊기면 새 주소를 찾아, 보낸 데부터 한 번 더 이어 보냄."""
-        self._seq, self._t0, pos, again = 0, time.monotonic(), self.start_ms, None
+        self._seq, self._t0, pos, again = 0, time.monotonic() + self.lead_ms / 1000, self.start_ms, None
         fade_in_s = self.half_s if self.fade_in else 0.0
         while not self._stop:
             try:
@@ -542,12 +628,16 @@ class ShareRun:
                 if self.track.kind != "web" or self._stop:
                     raise
                 forget_address(self.track)
-                if again is None or pos > again + 30_000:
+                if not e.tried and (again is None or pos > again + 30_000):
                     again, fade_in_s = pos, fade_in_s if pos == self.start_ms else 0.0
                     continue
                 if e.why == "net":                       # 이 PC의 인터넷이 문제: 연결을 끊으면 칼리가 같은 곡을 이어받음
                     raise
                 self.unopened = WHY_TEXT[e.why]
+                if self.taking_back and not self._seq:   # 되가져오려던 곡이 이 PC에서만 안 열림: 칼리가 잘 틀고 있는 소리는 두고, 다음 곡이 그 뒤에 줄을 섬
+                    self.phase = "finished"
+                    await self.leave()
+                    return
                 await self.stop()
                 return
 
@@ -569,7 +659,7 @@ class ShareRun:
             restarted = False
             fades = (fade_in_s, self.half_s) if self.half_s else ()
             fade_in_s = 0.0                              # 자리를 옮긴 뒤에는 바로 제 크기로
-            line = Timeline(pos_ms, self.speed, self.track.skips)
+            line = Timeline(pos_ms, self.speed, self.track.skips, self.keep_pitch)
             self._skips = line.skips
             async for opus in opus_frames(self.track, line, self.bitrate_k, self.lufs, *fades):
                 if self._stop:
@@ -593,7 +683,16 @@ class ShareRun:
                 if late > PREBUFFER_FRAMES * FRAME_MS / 1000:
                     self._t0 += late - PREBUFFER_FRAMES * FRAME_MS / 1000
                 elif late < 0:
-                    await asyncio.sleep(-late)
+                    while late < 0 and not self._stop and self._seek_to is None:      # 되가져올 때는 몇 초를 기다리기도 해서, 그 사이 누른 것을 바로 알게
+                        p0 = time.monotonic()
+                        await asyncio.sleep(min(-late, 0.1))
+                        if self._paused:
+                            self._t0 += time.monotonic() - p0
+                        late = time.monotonic() - self._t0 - (self._seq - PREBUFFER_FRAMES) * FRAME_MS / 1000
+                    if self._stop:
+                        break
+                    if self._seek_to is not None:
+                        continue
                 n = self._seq - first
                 await self.ws.send_bytes(HEADER.pack(self._seq, line.at(n * FRAME_MS)) + opus)
                 self.sent_ms = line.at((n + 1) * FRAME_MS)

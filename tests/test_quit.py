@@ -28,7 +28,7 @@ CHILD = textwrap.dedent('''
     class Ev(list):
         def __iadd__(s, fn): s.append(fn); return s
     class Win:
-        def __init__(s): s.events = types.SimpleNamespace(loaded=Ev(), closing=Ev())
+        def __init__(s): s.events = types.SimpleNamespace(loaded=Ev(), closing=Ev(), before_show=Ev(), shown=Ev())
         def destroy(s): pass
         def hide(s): pass
     win = Win()

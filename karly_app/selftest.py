@@ -73,12 +73,15 @@ def sizes(w) -> bool:
         bad.push(id+(r?'['+[r.left,r.top,r.right,r.bottom].map(Math.round)+']':' missing'))});
       if(document.documentElement.scrollWidth>W+1)bad.push('wide '+document.documentElement.scrollWidth);
       return W+'x'+H+' '+(bad.length?'BAD '+bad.join(' '):'GOOD')})()"""
+    # 로그인하지 않은 앱은 잠금 화면만 보임. 재는 동안만 이 창의 그림을 재생 화면으로 바꿈(앱이 부탁을 거절하는 것은 그대로라 아무것도 할 수 없음)
+    page = "(function(){S.snap.access=null;renderLock();setView('now');return ''})()"
     time.sleep(2)
-    w.run_js("(function(){var b=document.querySelector('.nav-item[data-view=now]');if(b)b.click();return ''})()")
     good = True
     for size in ((480, 420), (900, 600), (1600, 1000)):
         w.resize(*size)
-        time.sleep(1.5)
+        time.sleep(0.5)
+        w.run_js(page)
+        time.sleep(1)
         got = str(w.run_js(look))
         good = good and "GOOD" in got
         log.info("창 크기 %sx%s: %s", *size, got)
@@ -123,6 +126,7 @@ def _ffmpeg(tmp: str) -> str:
     # 배속과 광고 건너뛰기에 쓰는 거르개, MP3로 저장
     from .timeline import Timeline
     subprocess.run([ff, "-y", "-i", tone, "-af", ",".join(Timeline(0, 1.5, [(200, 700)]).filters()), "-f", "null", "-"], **kw)
+    _speed(ff, kw)
     try:
         from . import mp3
     except ImportError:
@@ -143,6 +147,28 @@ def _ffmpeg(tmp: str) -> str:
     if t.title != "한글 제목 ♪":
         raise RuntimeError(f"한글 제목이 깨짐: {t.title}")
     return t.fmt
+
+
+def _speed(ff: str, kw: dict) -> None:
+    """배속: 고음질 방식이 들어 있고 정말 그 방식으로 도는지. 화음에 1.5배를 걸어 음 사이가 깨끗한지 잼(옛 방식이면 +5dB, atempo면 -20dB쯤)."""
+    import numpy as np
+    from .timeline import can_fine, speed_filters
+    if not can_fine():
+        raise RuntimeError("ffmpeg에 Rubber Band가 없음")
+    notes = (110, 164.8, 220, 277.2, 329.6)
+    for keep, up in ((True, 1.0), (False, 1.5)):
+        chord = "+".join(f"0.1*sin(2*PI*{n}*t)" for n in notes)
+        raw = subprocess.run([ff, "-loglevel", "error", "-f", "lavfi", "-i", f"aevalsrc={chord}|{chord}:s=48000:d=12", "-af", ",".join(speed_filters(1.5, keep, 48000)),
+                              "-ac", "1", "-f", "f32le", "-"], **kw).stdout
+        a = np.frombuffer(raw, dtype=np.float32)
+        if abs(len(a) / 48000 - 8) > 0.2:
+            raise RuntimeError(f"배속 길이가 이상함: {len(a) / 48000:.2f}초")
+        a = a[48000:48000 + 2 ** 18]
+        s, f = np.abs(np.fft.rfft(a * np.blackman(len(a)))) ** 2, np.fft.rfftfreq(len(a), 1 / 48000)
+        near = np.any([np.abs(f - n * up) < 1.5 for n in notes], axis=0)
+        dirt = 10 * np.log10(s[~near].sum() / s[near].sum())
+        if dirt > -40:
+            raise RuntimeError(f"배속 소리가 깨끗하지 않음(음정 {'그대로' if keep else '같이'}): {dirt:.0f}dB")
 
 
 async def _https() -> str:

@@ -287,6 +287,8 @@ def hand_over(plan: Path) -> None:
         d = json.loads(plan.read_text(encoding="utf-8"))
         for n in ("stage.json", "result.json", "opened.json", "helper.json"):
             (home() / n).unlink(missing_ok=True)
+        from . import autostart
+        autostart.pause()                                    # 윈도우: 디스코드 감시가 앱 폴더를 붙잡고 있으면 이름을 못 바꿈
         subprocess.Popen([d["helper"], "--swap", str(plan)], cwd=str(home()), env=child_env(), **_quiet())
     except (OSError, ValueError) as e:
         log(f"도우미를 켜지 못함: {e}")

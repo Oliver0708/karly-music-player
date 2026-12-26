@@ -20,7 +20,14 @@ METHODS = {
     "play_next", "clear_queue", "set_speed", "set_lyric_sync",
     "lib_refresh", "lib_act", "lib_play", "lib_genre", "save_mp3", "stop_mp3",
     "library", "covers", "cache_info", "clear_cache", "share_link", "check_share", "start_together", "resend", "handoff", "stop_together",
-    "send_chat", "report", "login", "pair", "logout", "save_settings", "set_look", "clear_background", "open_download", "update_now", "close_app",
+    "room_open", "room_send", "room_react", "room_delete", "party_start", "party_answer", "party_kick", "party_leave", "party_ask", "party_unask", "party_let",
+    "send_chat", "report", "login", "pair", "logout", "recheck", "save_settings", "set_look", "clear_background", "open_download", "update_now", "close_app",
+}
+
+# 칼리가 확인하기 전이나 쓸 수 없는 사람에게도 되는 것: 로그인, 설정, 새 버전, 지우기. 나머지는 모두 거절
+LOCKED_OK = {
+    "snapshot", "login", "pair", "logout", "recheck", "check_gate", "save_settings", "set_look", "clear_background", "image_name",
+    "cache_info", "clear_cache", "open_download", "update_now", "close_app", "wipe",
 }
 
 
@@ -118,6 +125,8 @@ class UIServer:
         except json.JSONDecodeError:
             body = {}
         args = body.get("args") or {}
+        if method not in LOCKED_OK and not self.core.access.open:
+            return web.json_response({"ok": False, "locked": True, "message": "칼리가 확인한 뒤에 쓸 수 있어요."})
         try:
             if method == "pick":
                 if not self.pick:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import urllib.parse
 import urllib.request
 
 import aiohttp
@@ -16,6 +17,26 @@ def ssl_for(url: str, pin: str = ""):
     if pin:
         return aiohttp.Fingerprint(bytes.fromhex(pin.replace(":", "").strip().lower()))
     return True
+
+
+def host_of(url: str, sites: tuple = ()) -> str:
+    """https 주소의 서버 이름. 프로그램마다 다른 서버로 읽는 모양(\\, @)이거나 sites 밖이면 빈 글."""
+    try:
+        u = urllib.parse.urlparse(url or "")
+        host = (u.hostname or "").lower().rstrip(".")
+    except ValueError:
+        return ""
+    if u.scheme != "https" or "\\" in url or "@" in u.netloc or (sites and not any(host == s or host.endswith("." + s) for s in sites)):
+        return ""
+    return host
+
+
+def same_gate(old_url: str, old_pin: str, new_url: str, new_pin: str) -> bool:
+    """주소를 바꿔도 같은 칼리인지. 지문이 있으면 지문이 같아야 하고, 없으면 서버와 포트가 그대로여야 함."""
+    if old_pin or new_pin:
+        return old_pin == new_pin and old_url.startswith("wss://") == new_url.startswith("wss://")
+    a, b = urllib.parse.urlparse(old_url), urllib.parse.urlparse(new_url)
+    return (a.scheme, a.netloc) == (b.scheme, b.netloc)
 
 
 def http_base(url: str) -> str:
