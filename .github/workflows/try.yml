@@ -1,14 +1,10 @@
 name: try
 on: workflow_dispatch
-permissions: {contents: read, actions: read}
+permissions: {contents: read}
 jobs:
   t:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env: {GH_TOKEN: "${{ github.token }}"}
+    timeout-minutes: 5
     steps:
       - run: |
-          R=repos/$GITHUB_REPOSITORY; mkdir w; cd w
-          gh api "$R/releases/tags/v0.1.8" -q '.assets[]|"RELEASE \(.name) \(.size) \(.digest)"'
-          gh api "$R/actions/artifacts?per_page=100" -q '.artifacts[]|select((.name|test("^Karly-(mac|windows)")) and (.expired|not))|"\(.id) \(.name) \(.workflow_run.id) \(.workflow_run.head_sha[0:7]) \(.created_at)"' > list
-          while read i n r s t; do gh api $R/actions/artifacts/$i/zip > a.zip </dev/null; f=$(unzip -Z1 a.zip | head -1); unzip -qo a.zip; echo "FILE $r $s $t $f $(stat -c %s "$f") $(sha256sum "$f" | cut -c1-64)"; rm -f a.zip "$f"; done < list
+          for n in windows mac-apple mac-intel; do f=Karly-Music-Player-$n.zip; curl -sSL -o $f https://github.com/$GITHUB_REPOSITORY/releases/download/v0.1.8/$f; echo "GOT $f $(stat -c %s $f) $(sha256sum $f | cut -c1-64)"; done
