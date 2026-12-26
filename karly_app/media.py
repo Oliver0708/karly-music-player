@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -210,6 +211,22 @@ def _track_from_info(info: dict) -> Track:
                  headers=dict(info.get("http_headers") or {}),
                  ready_at=float(info.get("available_at") or 0), found_at=time.time(),
                  thumb=info.get("thumbnail") or "")
+
+
+YT_THUMB = re.compile(r"^https://i\d?\.ytimg\.com/vi(?:_webp)?/([\w-]{11})/(\w+)")
+
+
+def cover_urls(thumb: str) -> list[str]:
+    """커버로 받아 볼 주소를 좋은 것부터. 유튜브의 4:3 그림(hqdefault, sddefault)은 위아래 검은 띠가 그림 안에
+    그려져 있어서, 띠가 없는 16:9 그림을 먼저 받아 봄(영상에 따라 없으면 다음 것)."""
+    if not thumb:
+        return []
+    m = YT_THUMB.match(thumb)
+    if not m:
+        return [thumb]
+    base = f"https://i.ytimg.com/vi/{m[1]}/"
+    wide = m[2].startswith(("maxres", "hq720")) or "sqp=" in thumb
+    return list(dict.fromkeys(([thumb] if wide else []) + [base + "maxresdefault.jpg", base + "hq720.jpg", thumb, base + "hqdefault.jpg"]))
 
 
 FRESH_S = 30 * 60                   # 찾은 지 이만큼 안 됐으면 같은 주소를 다시 씀(유튜브 주소는 몇 시간 감)

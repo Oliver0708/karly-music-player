@@ -18,7 +18,7 @@ from .core import Core
 METHODS = {
     "snapshot", "add_files", "add_web", "play_index", "toggle", "next", "prev", "seek", "set_volume", "remove", "move",
     "library", "share_link", "check_share", "start_together", "resend", "handoff", "stop_together",
-    "send_chat", "report", "login", "pair", "logout", "save_settings", "open_download", "close_app",
+    "send_chat", "report", "login", "pair", "logout", "save_settings", "set_look", "clear_background", "open_download", "close_app",
 }
 
 
@@ -43,6 +43,8 @@ class UIServer:
         app.router.add_post("/api/{method}", self.api)
         app.router.add_get("/events", self.events)
         app.router.add_get("/img/{name}", self.image)
+        app.router.add_get("/background", self.background)
+        app.router.add_post("/background", self.set_background)
         return app
 
     async def start(self, port: int = 0) -> None:
@@ -91,6 +93,21 @@ class UIServer:
         if not p:
             raise web.HTTPNotFound()
         return web.FileResponse(p)
+
+    async def background(self, request: web.Request) -> web.StreamResponse:
+        p = self.core.background_path()
+        if not p:
+            raise web.HTTPNotFound()
+        return web.FileResponse(p)
+
+    async def set_background(self, request: web.Request) -> web.Response:
+        """배경 사진 받기. 화면이 줄여서 JPG로 바꾼 것만(2MB까지)."""
+        data = await request.read()
+        try:
+            shade = float(request.query.get("shade", 0.7))
+        except ValueError:
+            shade = 0.7
+        return web.json_response(self.core.set_background(data, shade if shade == shade else 0.7))
 
     async def api(self, request: web.Request) -> web.Response:
         method = request.match_info["method"]

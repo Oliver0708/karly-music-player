@@ -61,12 +61,10 @@ def one(play, how):
         p.kill()
         print("20초 안에 안 꺼짐:", r.stderr.strip())
         return False
-    for _ in range(12):
+    for i in range(5 if code == 0 else 60):            # 오류 기록은 한참 뒤에 써질 때가 있음
         time.sleep(1)
         if reports() - before:
             time.sleep(2)
-            break
-        if code == 0 and _ >= 5:
             break
     new = reports() - before
     log = open(LOG, encoding="utf-8").read() if os.path.exists(LOG) else ""

@@ -55,5 +55,15 @@ async def main():
     await im.fetch(v, Local()); check("깨져 저장된 그림을 새로, 끝까지 받음", f.read_bytes() == png)
     await real.close(); await rn.cleanup()
     cache.KEEP_FILES = 2; im._prune(); check("오래된 그림 정리", len(list(im.dir.iterdir())) == 2)
+    y = "https://i.ytimg.com/vi/abcdefghijk/"
+    check("유튜브는 띠 없는 그림부터", media.cover_urls(y + "hqdefault.jpg")[:3] == [y + "maxresdefault.jpg", y + "hq720.jpg", y + "hqdefault.jpg"])
+    check("이미 16:9면 그대로 먼저, 다른 사이트는 안 바꿈", media.cover_urls("https://i.ytimg.com/vi_webp/abcdefghijk/maxresdefault.webp")[0].endswith("webp")
+          and media.cover_urls("https://i1.sndcdn.com/a.jpg") == ["https://i1.sndcdn.com/a.jpg"] and media.cover_urls("") == [])
+    asked = []
+    async def fake(u, session=None):
+        asked.append(u); return "b.jpg" if "hq720" in u else None
+    im.fetch, im.path_of = fake, lambda n: n
+    w = media.Track("곡", kind="web", thumb=y + "hqdefault.jpg"); await core._load_covers([w])
+    check("큰 그림이 없는 영상은 다음 그림으로, 패널에도 같은 그림", w.cover == "b.jpg" and w.thumb == y + "hq720.jpg" and len(asked) == 2)
     print("모두 통과")
 asyncio.run(main())

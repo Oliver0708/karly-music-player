@@ -11,7 +11,7 @@
 | 무엇 | Mac | 윈도우 |
 |---|---|---|
 | 로그인 토큰 | 키체인 'Karly Music Player' | 자격 증명 관리자 'Karly Music Player' |
-| 설정 | ~/Library/Application Support/Karly | %APPDATA%\Karly |
+| 설정(고른 배경 사진 포함) | ~/Library/Application Support/Karly | %APPDATA%\Karly |
 | 캐시 | ~/Library/Caches/Karly | %LOCALAPPDATA%\Karly\Cache |
 | 기록 | ~/Library/Logs/Karly | %LOCALAPPDATA%\Karly\Logs |
 

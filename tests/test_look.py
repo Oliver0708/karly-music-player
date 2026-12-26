@@ -1,0 +1,52 @@
+"""화면 설정: 배경 색과 사진, 창 접기, 소식 줄 저장. 사진이 앱을 지울 때 같이 지워지는지도 봄. (인터넷 필요 없음)"""
+import asyncio, os, subprocess, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ["KARLY_HOME"] = H = tempfile.mkdtemp()
+os.environ["KARLY_TOKEN_FILE"] = os.path.join(H, "data", "device_token")
+import aiohttp
+from karly_app import APP_VERSION, cleanup, news, paths
+from karly_app.core import Core
+from karly_app.server import UIServer
+from karly_app.settings import Settings
+
+
+def check(n, ok, d=""): print("통과" if ok else "실패", n, "" if ok else d); assert ok
+
+
+async def main():
+    core = Core(asyncio.get_running_loop()); ui = UIServer(core); await ui.start()
+    base, key = f"http://127.0.0.1:{ui.port}", {"X-Karly-Key": ui.key}
+    jpg = Path(H) / "p.jpg"; png = Path(__file__).resolve().parent / "data" / "red900.png"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(png), str(jpg)], check=True)
+    pic = paths.data_dir() / "background.jpg"
+    async with aiohttp.ClientSession() as h:
+        async def api(m, **a):
+            async with h.post(f"{base}/api/{m}", json={"args": a}, headers=key) as r: return await r.json()
+
+        async def send(data, q="", hd=key):
+            async with h.post(f"{base}/background{q}", data=data, headers=hd) as r: return r.status, await r.json() if r.status == 200 else {}
+        check("이 버전 소식이 있음", news.current() and core.snapshot()["app"]["news"] == news.current(APP_VERSION))
+        check("처음 값: 이어 듣기, 창 펼침, 기본 배경", core.settings.get("resume_after_share") and core.settings.get("side_open")
+              and core.settings.get("aside_open") and core.settings.get("ticker") and core.settings.get("bg_mode") == "default")
+        check("사진 없이 사진 배경은 거절", not (await api("set_look", changes={"bg_mode": "image"}))["ok"])
+        check("이상한 색은 거절", not (await api("set_look", changes={"bg_mode": "color", "bg_color": "red;}"}))["ok"] and core.settings.get("bg_color") == "")
+        await api("set_look", changes={"side_open": False, "bg_mode": "color", "bg_color": "#aabbcc", "gate_url": "wss://x"})
+        s = Settings()
+        check("창 접기와 색을 기억하고 다른 설정은 못 바꿈", s.get("side_open") is False and s.get("bg_color") == "#aabbcc" and s.get("gate_url") == "")
+        check("키가 없으면 사진을 못 넣음", (await send(jpg.read_bytes(), hd={}))[0] == 403 and not pic.exists())
+        check("사진이 아니거나 잘린 것은 거절", not (await send(b"hello"))[1]["ok"] and not (await send(jpg.read_bytes()[:-50]))[1]["ok"] and not pic.exists())
+        check("2MB가 넘으면 거절", (await send(b"\xff\xd8\xff" + b"0" * 3_000_000))[0] == 413)
+        r = (await send(jpg.read_bytes(), "?shade=7"))[1]
+        check("사진 배경", r["ok"] and pic.exists() and core.settings.get("bg_mode") == "image" and core.settings.get("bg_shade") == 1.0)
+        async with h.get(f"{base}/background?k={ui.key}") as r: check("화면이 사진을 읽음", r.status == 200 and await r.read() == jpg.read_bytes())
+        check("shade가 이상해도 괜찮음", (await send(jpg.read_bytes(), "?shade=nan"))[1]["ok"] and core.settings.get("bg_shade") == 0.7)
+        await api("set_look", changes={"bg_mode": "default"}); check("기본으로 바꿔도 사진은 남아 다시 고를 수 있음", pic.exists() and (await api("set_look", changes={"bg_mode": "image"}))["ok"])
+        await api("clear_background")
+        async with h.get(f"{base}/background?k={ui.key}") as r: check("사진 빼기", r.status == 404 and not pic.exists() and core.settings.get("bg_mode") == "default")
+        await send(jpg.read_bytes())
+    await ui.stop()
+    await asyncio.to_thread(cleanup.wipe, False)
+    check("앱을 지우면 배경 사진도 지워짐", not pic.exists() and not paths.data_dir().exists())
+    print("모두 통과")
+asyncio.run(main())

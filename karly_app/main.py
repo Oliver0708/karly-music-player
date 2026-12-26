@@ -43,6 +43,7 @@ def main() -> None:
     ap.add_argument("--selftest", metavar="결과파일", help="묶은 앱이 제대로 도는지 스스로 확인(배포 전 검사용)")
     ap.add_argument("--wipe-test", action="store_true", help=argparse.SUPPRESS)   # 배포 전 검사: 창이 뜨면 "모두 지우고 닫기"를 함
     ap.add_argument("--play-test", metavar="파일", help=argparse.SUPPRESS)       # 배포 전 검사: 창이 뜨면 이 소리를 틂
+    ap.add_argument("--size-test", action="store_true", help=argparse.SUPPRESS)   # 배포 전 검사: 창을 작게, 크게 해 보고 끔
     a = ap.parse_args()
     if a.selftest:
         from .selftest import run
@@ -126,7 +127,7 @@ def main() -> None:
         else:
             log.info("%s 끝", APP_NAME)
             logging.shutdown()
-        os._exit(0)
+        os._exit(holder.get("code", 0))
 
     use_window = not a.browser
     if use_window:
@@ -146,7 +147,7 @@ def main() -> None:
         shutdown()
         return
 
-    w = webview.create_window(APP_NAME, server.url, width=1200, height=780, min_size=(900, 600),
+    w = webview.create_window(APP_NAME, server.url, width=1200, height=780, min_size=(480, 420),
                               background_color="#0E0E12")
     window_box["w"] = w
     w.events.loaded += lambda: logging.getLogger("karly").info("앱 창에 화면이 떴어요")
@@ -160,6 +161,13 @@ def main() -> None:
             threading.Timer(1.5, lambda: logging.getLogger("karly").info(
                 "시험 소리 재생=%s 스피커=%s %s", core.player.playing, not core.player.null_output, core.player.error)).start()
         w.events.loaded += play_test
+    if a.size_test:
+        def size_test() -> None:
+            from .selftest import sizes
+            holder["code"] = 0 if sizes(w) else 1
+            w.destroy()
+        first = threading.Event()        # 화면이 두 번 불려도 한 번만
+        w.events.loaded += lambda: None if first.is_set() else (first.set(), threading.Thread(target=size_test, daemon=True).start()) and None
 
     def on_closing():
         # 다 같이 듣는 중이면 닫기 전에 물어봄(화면이 '넘기고 닫기 / 숨겨 두기'를 보여 줌)

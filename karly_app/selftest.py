@@ -40,6 +40,29 @@ def run(out: str) -> int:
     return 1 if bad else 0
 
 
+def sizes(w) -> bool:
+    """앱 창을 작게, 보통, 크게 바꾸며 레코드와 재생 버튼이 창 안에 다 보이는지. 결과는 기록(karly.log)에."""
+    import logging
+    import time
+    log = logging.getLogger("karly")
+    look = """(function(){var W=innerWidth,H=innerHeight,bad=[];['cover','play-btn','seek'].forEach(function(id){
+      var e=document.getElementById(id),r=e&&e.getBoundingClientRect();
+      if(!r||r.width<8||r.height<4||r.left<-1||r.top<-1||r.right>W+1||r.bottom>H+1)
+        bad.push(id+(r?'['+[r.left,r.top,r.right,r.bottom].map(Math.round)+']':' missing'))});
+      if(document.documentElement.scrollWidth>W+1)bad.push('wide '+document.documentElement.scrollWidth);
+      return W+'x'+H+' '+(bad.length?'BAD '+bad.join(' '):'GOOD')})()"""
+    time.sleep(2)
+    w.run_js("(function(){var b=document.querySelector('.nav-item[data-view=now]');if(b)b.click();return ''})()")
+    good = True
+    for size in ((480, 420), (900, 600), (1600, 1000)):
+        w.resize(*size)
+        time.sleep(1.5)
+        got = str(w.run_js(look))
+        good = good and "GOOD" in got
+        log.info("창 크기 %sx%s: %s", *size, got)
+    return good
+
+
 def _webview() -> str:
     from webview.guilib import initialize
     return initialize().__name__

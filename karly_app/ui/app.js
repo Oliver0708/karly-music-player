@@ -1,7 +1,7 @@
 "use strict";
 // Karly 화면. 남이 쓴 글(채팅, 곡 이름, 서버 이름)은 모두 textContent로만 넣어요(innerHTML 안 씀).
 const KEY = new URLSearchParams(location.search).get("k") || "";
-const S = {snap: null, view: "now", tab: "next", lib: [], seeking: false, updateDismissed: false};
+const S = {snap: null, view: "now", tab: "chat", lib: [], seeking: false, updateDismissed: false};
 const $ = (id) => document.getElementById(id);
 
 async function call(method, args = {}) {
@@ -50,11 +50,11 @@ function handle({kind, data}) {
     case "conn": s.conn = data; renderConn(); maybeLogin(); break;
     case "me": Object.assign(s, data); renderConn(); renderGuilds(); renderSettings(); break;
     case "chat": s.chat = data; renderChat(); renderPeople(); break;
-    case "chat_msg": s.chat.messages.push(data); if (s.chat.messages.length > 200) s.chat.messages.shift(); renderChat(); break;
+    case "chat_msg": if (!asideVisible()) $("rail-chat-dot").hidden = false; s.chat.messages.push(data); if (s.chat.messages.length > 200) s.chat.messages.shift(); renderChat(); break;
     case "chat_preview": { const m = s.chat.messages.find((x) => x.id === data.id); if (m) { m.preview = data.preview; renderChat(); } break; }
     case "images": S.imgGen = (S.imgGen || 0) + 1; renderChat(); renderPeople(); renderConn(); break;
     case "update": s.update = data; renderUpdate(); break;
-    case "settings": s.settings = data; renderSettings(); renderConn(); break;
+    case "settings": s.settings = data; applyLook(); renderSettings(); renderConn(); renderUpdate(); renderNow(); break;
     case "busy": s.busy = data.text; $("busy-line").textContent = data.text || ""; renderNow(); break;
     case "toast": toast(data.text); break;
     case "confirm_close": $("close-text").textContent = `지금 ${s.together?.guild_name || "통화방"}에 송출 중이에요. 닫으면 칼리가 이 곡을 이어서 직접 틀어요.`; show("close-modal"); break;
@@ -62,7 +62,7 @@ function handle({kind, data}) {
 }
 
 // ---------------- 그리기
-function renderAll() { renderNow(); renderQueue(); renderTogether(); renderConn(); renderChat(); renderPeople(); renderSettings(); renderUpdate(); renderGuilds(); maybeLogin(); }
+function renderAll() { applyLook(); renderNow(); renderQueue(); renderTogether(); renderConn(); renderChat(); renderPeople(); renderSettings(); renderUpdate(); renderGuilds(); maybeLogin(); }
 function cur() { const s = S.snap; return s && s.index >= 0 ? s.queue[s.index] : null; }
 
 function renderNow() {
@@ -72,8 +72,9 @@ function renderNow() {
                                  : "대기열이나 내 음악 폴더에서 곡을 추가하면 여기서 들을 수 있어요.";
   $("cover-label").style.background = t ? swatch(t) : "";
   const ci = $("cover-img"), csrc = t && imgSrc(t.cover);
-  if (csrc) { if (ci.getAttribute("src") !== csrc) { ci.onerror = () => { ci.hidden = true; }; ci.src = csrc; ci.hidden = false; } }
-  else { ci.hidden = true; ci.removeAttribute("src"); }
+  if (csrc) { if (ci.getAttribute("src") !== csrc) { ci.onerror = () => { ci.hidden = true; S.glow = false; showGlow(); }; ci.onload = () => { ci.classList.toggle("bars", hasBars(t, ci.naturalWidth, ci.naturalHeight)); drawGlow(ci); }; ci.src = csrc; ci.hidden = false; } }
+  else { ci.hidden = true; ci.removeAttribute("src"); S.glow = false; }
+  showGlow();
   const b = $("np-badges"); b.replaceChildren();
   if (t) {
     if (t.hires) b.append(el("span", {class: "badge hires", text: "Hi-Res"}));
@@ -91,6 +92,8 @@ function renderNow() {
   $("play-btn").setAttribute("aria-label", playing ? "일시정지" : "재생");
   $("np-note").textContent = s.busy || (s.together ? "" : s.player.error) || "";
   if (!S.volTouched) $("volume").value = Math.round((s.player.volume ?? 0.7) * 100);
+  $("vol-num").textContent = `${$("volume").value}%`;
+  $("np-title").title = t ? t.title : "";
   renderProgress();
   renderNext();
 }
@@ -105,7 +108,7 @@ function renderProgress() {
 function trackRow(t, i, active, onPlay, extra) {
   const li = el("li", {class: active ? "current" : ""});
   const sw = el("span", {class: "sw"}); sw.style.background = swatch(t);
-  const tsrc = imgSrc(t.cover); if (tsrc) { const i = el("img", {src: tsrc, alt: ""}); i.onerror = () => i.remove(); sw.append(i); }
+  const tsrc = imgSrc(t.cover); if (tsrc) { const i = el("img", {src: tsrc, alt: ""}); i.onerror = () => i.remove(); i.onload = () => i.classList.toggle("bars", hasBars(t, i.naturalWidth, i.naturalHeight)); sw.append(i); }
   li.append(sw, el("div", {class: "tl-main", onclick: onPlay}, el("span", {class: "tl-title", text: t.title || t.name}),
     el("span", {class: "tl-sub", text: [t.artist, t.fmt || t.folder].filter(Boolean).join(" · ")})),
     el("span", {class: "tl-dur", text: t.duration_ms ? fmt(t.duration_ms) : ""}));
@@ -119,11 +122,15 @@ function renderQueue() {
     el("button", {class: "icon-btn small", "aria-label": "빼기", text: "✕", onclick: () => call("remove", {i})}))));
   renderNext();
 }
-function renderNext() {
-  const s = S.snap, list = $("next-list"); list.replaceChildren();
-  const rest = s.queue.slice(s.index + 1);
-  if (!rest.length) list.append(el("li", {class: "muted small", text: "다음 곡이 없어요."}));
-  rest.slice(0, 30).forEach((t, k) => list.append(trackRow(t, s.index + 1 + k, false, () => call("play_index", {i: s.index + 1 + k}))));
+// 다음 곡: 플레이어 아래. 몇 곡을 어떤 모양으로 보일지는 fitNow가 남는 자리를 보고 정함
+function renderNext() { S.upKey = null; fitNow(); }
+function drawNext(line, count, cols) {
+  const s = S.snap; if (!s) return;
+  const rest = s.queue.slice(s.index + 1), key = `${line}|${count}|${cols}`; if (S.upKey === key) return; S.upKey = key;
+  $("up-next").classList.toggle("line", line); $("up-list").style.setProperty("--up-cols", cols);
+  $("up-list").replaceChildren(...rest.slice(0, count).map((t, k) => trackRow(t, 0, false, () => call("play_index", {i: s.index + 1 + k}))));
+  if (!rest.length) $("up-list").append(el("li", {class: "none", text: "다음 곡이 없어요."}));
+  const left = rest.length - Math.min(count, rest.length); $("up-more").hidden = !left; $("up-more").textContent = line ? `${left}곡 더` : `${left}곡 더 보기`;
 }
 const PHASE = {starting: "송출 준비 중", queued: "칼리 대기열에서 차례를 기다리는 중", live: "내 PC에서 송출 중", paused: "일시정지",
   karly: "칼리가 직접 재생 중", finished: "곡이 끝났어요", denied: "칼리가 받지 않았어요", error: "연결이 끊겼어요"};
@@ -135,6 +142,7 @@ function renderTogether() {
   $("tb-where").textContent = ` ${tg.guild_name || ""}${tg.bitrate_k ? ` · ${tg.bitrate_k}kbps` : ""}`;
   $("tb-room").textContent = tg.phase === "queued" ? `대기열 ${tg.queue_pos}번째` : "통화방";
   $("tb-msg").textContent = tg.reason || tg.message || (tg.phase === "live" ? "앱을 끄거나 PC가 잠들면 칼리가 알아채고, 같은 곡을 멈춘 자리부터 직접 이어서 틀어요." : "");
+  $("tb-msg").classList.toggle("usual", !tg.reason && !tg.message);
   $("tb-resend").hidden = !tg.can_resend;
   $("tb-handoff").hidden = !["live", "paused"].includes(tg.phase);
 }
@@ -144,6 +152,8 @@ function renderConn() {
   const titles = {online: "칼리에 연결됨", connecting: "칼리에 연결하는 중", offline: "칼리에 연결할 수 없어요", login: "로그인이 필요해요",
     off: "칼리 접속 주소가 없어요", update_required: "새 버전이 필요해요", gate_outdated: "칼리 쪽이 옛 버전이에요"};
   $("conn-title").textContent = titles[st] || "칼리 연결";
+  $("conn-card").title = titles[st] || "";
+  $("set-conn").textContent = titles[st] || "칼리 연결"; $("set-dot").className = "dot " + (st === "online" ? "ok" : st === "connecting" ? "warn" : "bad");
   const meBox = $("conn-me"), meKey = `${me.name || ""}|${me.img || ""}|${S.imgGen || 0}`;     // 1초마다 새로 그리면 그림이 깜빡임
   if (meBox.dataset.key !== meKey) meBox.replaceChildren();
   if (me.name && meBox.dataset.key !== meKey) meBox.append(avatar(me, "av"), el("span", {text: me.name}));
@@ -164,8 +174,9 @@ function maybeLogin() {
 }
 function renderUpdate() {
   const u = S.snap.update;
-  $("update-bar").hidden = !(u.available && !S.updateDismissed && !u.required);
-  $("update-text").textContent = u.latest ? `새 버전 ${u.latest}이 있어요. 지금은 ${S.snap.app.version}이에요.` : "새 버전이 있어요.";
+  const line = tickerLine(S.snap, S.updateDismissed);
+  $("ticker").hidden = !line; $("ticker").classList.toggle("new", !!line?.update); $("tk-get").hidden = !line?.update;
+  if (line) setTicker(line.items);
   if (u.required && !S.requiredShown) { S.requiredShown = true; show("required-modal"); }
 }
 function renderGuilds() {
@@ -215,20 +226,32 @@ function renderChat() {
 }
 function renderPeople() {
   const c = S.snap.chat, list = $("people-list"); list.replaceChildren();
-  $("people-count").textContent = c.listeners.length ? String(c.listeners.length) : "";
+  $("people-count").textContent = $("rail-people").textContent = c.listeners.length ? String(c.listeners.length) : "";
   $("people-note").textContent = c.joined ? (c.listeners.length ? "칼리가 있는 통화방에서 같이 듣는 사람이에요." : "아직 아무도 없어요.")
     : (S.snap.features.includes("listeners") || !S.snap.me?.name ? "다 같이 듣기를 시작하면 보여요." : "칼리 쪽 접속구를 새로 넣으면 보여요.");
   for (const p of c.listeners) list.append(el("li", {}, avatar(p), el("span", {text: p.name})));
 }
-const SETTING_KEYS = ["gate_url", "pin", "device_name", "discord_client_id", "update_url", "download_url", "share_link_template"];
-const CHECK_KEYS = ["upload_local", "fallback_search", "hear_while_sharing", "presence", "link_previews"];
+const FIELD_KEYS = ["device_name", "share_link_template"];                       // 칸마다 저장 버튼
+const ADV_KEYS = ["discord_client_id", "update_url", "download_url"];             // 고급 설정: '고치기'를 눌러야 바뀜
+const SECRET_KEYS = ["gate_url", "pin"];                                          // 고급 설정: 값은 화면에 안 보여 줌
+const CHECK_KEYS = ["resume_after_share", "upload_local", "fallback_search", "hear_while_sharing", "presence", "link_previews"];   // 누르면 바로 저장
+const LOOK_CHECKS = ["bg_blur", "ticker"];
+const DIRTY = new Set();                                                          // 쓰는 중인 칸은 새 값으로 덮지 않음
 function renderSettings() {
   const s = S.snap.settings; if (!s) return;
-  for (const k of SETTING_KEYS) if (document.activeElement !== $(`s-${k}`)) $(`s-${k}`).value = s[k] || "";
-  for (const k of CHECK_KEYS) $(`s-${k}`).checked = !!s[k];
+  for (const k of FIELD_KEYS) if (!DIRTY.has(k)) $(`s-${k}`).value = s[k] || "";
+  for (const k of [...CHECK_KEYS, ...LOOK_CHECKS]) $(`s-${k}`).checked = !!s[k];
+  if (!S.advEdit) {
+    for (const k of ADV_KEYS) $(`s-${k}`).value = s[k] || "";
+    for (const k of SECRET_KEYS) { $(`s-${k}`).value = s[k] ? "저장돼 있어요 (가려 둠)" : ""; $(`s-${k}`).placeholder = "비어 있어요"; }
+  }
+  $("first-gate").hidden = !!s.gate_url;
+  for (const b of document.querySelectorAll(".seg button")) b.classList.toggle("on", b.dataset.mode === (s.bg_mode || "default"));
+  $("bg-color-row").hidden = s.bg_mode !== "color"; $("bg-image-row").hidden = s.bg_mode !== "image";
+  if (s.bg_mode === "color") renderSwatches(s.bg_color);
   if (document.activeElement !== $("lib-folder")) $("lib-folder").value = s.music_dir || "";
   const row = $("account-row"); row.replaceChildren();
-  if (s.logged_in) row.append(el("span", {class: "muted small", text: `로그인됨${S.snap.me?.name ? ` (${S.snap.me.name})` : ""} · 토큰은 ${S.snap.token_store}에 있어요.`}),
+  if (s.logged_in) row.append(el("span", {class: "muted small", text: `로그인됨${S.snap.me?.name ? ` (${S.snap.me.name})` : ""}`}),
     el("button", {class: "btn ghost small", text: "이 기기 로그아웃", onclick: async () => { await call("logout"); toast("로그아웃했어요."); }}));
   else row.append(el("button", {class: "btn discord small", text: "로그인", onclick: () => show("login-modal")}));
   $("version-line").textContent = `지금 버전 ${S.snap.app.version}`;
@@ -240,17 +263,187 @@ function renderLib() {
     el("button", {class: "btn ghost small", text: "대기열에", onclick: () => call("add_files", {files: [f.path]}).then(() => toast("대기열에 넣었어요."))})));
 }
 
+// ---------------- 화면 모양: 배경, 창 접기, 작은 창
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const hex6 = (c) => "#" + c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+const mix = (a, b, t) => hex6(rgb(a).map((v, i) => v + (rgb(b)[i] - v) * t));
+function lum(hex) { const [r, g, b] = rgb(hex).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
+function contrast(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+// 고른 색에서 글씨, 칸, 줄 색을 정함: 어떤 색이든 글씨 대비가 4.5를 넘게
+function palette(bg) {
+  const ink = contrast("#ffffff", bg) >= contrast("#000000", bg) ? "#ffffff" : contrast("#101014", bg) >= 5 ? "#101014" : "#000000";
+  const away = ink === "#ffffff" ? "#000000" : "#ffffff", roomy = contrast(ink, bg) > 9;
+  const lift = (t) => roomy ? mix(bg, ink, t) : mix(bg, away, t * 2.5);      // 글씨와 가까워지면 안 되는 색에서는 반대쪽으로
+  const cells = {"--side": mix(bg, away, 0.22), "--card": mix(bg, away, 0.16), "--card2": lift(0.1), "--hover": lift(0.06), "--field": mix(bg, away, 0.3), "--btn": lift(0.1), "--tag": lift(0.14)};
+  const all = [bg, ...Object.values(cells)], worst = (c) => Math.min(...all.map((b) => contrast(c, b)));
+  const soft = (t) => { for (; t > 0; t -= 0.05) { const c = mix(ink, bg, t); if (worst(c) >= 4.6) return c; } return ink; };
+  const first = (...cs) => cs.find((c) => worst(c) >= 4.5) || ink;
+  const fill = contrast("#a78bfa", bg) >= 1.7;
+  return {"--bg": bg, ...cells, "--line": mix(bg, ink, 0.14), "--line2": mix(bg, ink, 0.18), "--field-line": mix(bg, ink, 0.24), "--strong": ink,
+    "--text": soft(0.05), "--sub": soft(0.2), "--muted": soft(0.35), "--dim": soft(0.4), "--accent-text": first("#a78bfa", "#5b3fc4"),
+    "--accent": fill ? "#a78bfa" : ink, "--accent-ink": fill ? "#120a2a" : bg, "--link": first("#9fb0ff", "#3448b8"), "--head": first("#b9beff", "#3448b8"), "--tag-ink": soft(0.1)};
+}
+// 사진 위: 어두운 막을 덮고 글씨를 밝게. 막의 세기는 사진 밝기(0~255)로 정함
+const OVER_IMAGE = {"--side": "rgba(10,10,13,.62)", "--aside": "rgba(10,10,13,.5)", "--side-solid": "#121217", "--card": "rgba(16,16,22,.72)", "--card2": "rgba(255,255,255,.12)", "--hover": "rgba(255,255,255,.08)",
+  "--field": "rgba(10,10,14,.7)", "--btn": "rgba(20,19,28,.8)", "--tag": "rgba(37,30,62,.9)", "--line": "rgba(255,255,255,.12)", "--line2": "rgba(255,255,255,.14)", "--field-line": "rgba(255,255,255,.26)",
+  "--text": "#f6f5fa", "--sub": "#e6e4ee", "--muted": "#d3d0de", "--dim": "#c4c1d0", "--accent-text": "#cbb9ff"};
+const shadeFor = (bright) => Math.max(0.35, Math.min(0.8, (bright - 72) / Math.max(1, bright - 16)));
+const LOOK_VARS = [...new Set([...Object.keys(palette("#000000")), ...Object.keys(OVER_IMAGE), "--shade", "--bg-img"])];
+function applyLook(preview) {
+  const s = S.snap?.settings; if (!s) return;
+  const color = preview || s.bg_color, mode = preview ? "color" : s.bg_mode, st = document.documentElement.style;
+  const img = mode === "image" && s.bg_image, vars = img ? {...OVER_IMAGE, "--shade": String(s.bg_shade ?? 0.7), "--bg-img": `url("/background?k=${encodeURIComponent(KEY)}&v=${encodeURIComponent(s.bg_image)}")`}
+    : mode === "color" && /^#[0-9a-f]{6}$/i.test(color) ? palette(color) : {};
+  for (const k of LOOK_VARS) if (k in vars) st.setProperty(k, vars[k]); else st.removeProperty(k);
+  showGlow(); $("bg").hidden = !img; $("bg").classList.toggle("blur", !!s.bg_blur);
+  applyPanels();
+}
+function look(changes) { Object.assign(S.snap.settings, changes); applyLook(); renderSettings(); renderUpdate(); return call("set_look", {changes}); }
+
+const COLORS = [["#14141c", "검정"], ["#1b2a41", "남색"], ["#1f3a2e", "초록"], ["#3a1f2b", "와인"], ["#3b2f5c", "보라"], ["#f7dfe7", "분홍"], ["#dfeaf6", "하늘"], ["#f3efe4", "크림"]];
+function renderSwatches(now) {
+  const box = $("bg-color-row"); now = (now || "").toLowerCase();
+  if (!S.colorInput) {
+    S.colorInput = el("input", {type: "color", "aria-label": "배경 색 직접 고르기"});
+    S.colorInput.addEventListener("input", () => { const c = S.colorInput.value; applyLook(c); clearTimeout(S.colorT); S.colorT = setTimeout(() => look({bg_mode: "color", bg_color: c}), 350); });
+    for (const [c, name] of COLORS) { const b = el("button", {"aria-label": name, title: name, "data-color": c, onclick: () => look({bg_mode: "color", bg_color: c})}); b.style.background = c; box.append(b); }
+    box.append(el("label", {class: "small"}, S.colorInput, "직접 고르기"));
+  }
+  for (const b of box.querySelectorAll("button")) b.classList.toggle("on", b.dataset.color === now);
+  if (now && document.activeElement !== S.colorInput) S.colorInput.value = now;
+}
+async function useImage(file) {
+  if (!file) return;
+  try {
+    const url = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(file); });
+    const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    const k = Math.min(1, 1920 / Math.max(im.naturalWidth, im.naturalHeight));
+    const draw = (w, h) => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
+      const g = c.getContext("2d"); g.fillStyle = "#0e0e12"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); return [c, g]; };
+    const [, g] = draw(32, 32), px = g.getImageData(0, 0, 32, 32).data, br = [];
+    for (let i = 0; i < px.length; i += 4) br.push(0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]);
+    const bright = br.sort((a, b) => a - b)[Math.floor(br.length * 0.95)];
+    const [c] = draw(im.naturalWidth * k, im.naturalHeight * k);
+    let blob = null;
+    for (const q of [0.86, 0.7, 0.5, 0.3]) { blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", q)); if (blob && blob.size < 1900000) break; }
+    const r = await (await fetch(`/background?shade=${shadeFor(bright).toFixed(2)}`, {method: "POST", headers: {"X-Karly-Key": KEY}, body: blob})).json();
+    toast(r.ok ? "배경을 바꿨어요." : r.message);
+  } catch { toast("이 사진은 열지 못했어요. JPG나 PNG로 해 주세요."); }
+}
+
+// 창 접기: 고른 대로 두되, 가운데 칸이 너무 좁아지면 저절로 접음(고른 값은 그대로 기억)
+const SIDE_W = 224, SIDE_RAIL = 56, ASIDE_W = 300, ASIDE_RAIL = 44, MAIN_MIN = 440;
+function panels(w, wantSide, wantAside) {
+  const side = wantSide && w - SIDE_W - ASIDE_RAIL >= MAIN_MIN;
+  return {side, aside: wantAside && w - (side ? SIDE_W : SIDE_RAIL) - ASIDE_W >= MAIN_MIN};
+}
+function wants() { const s = S.snap?.settings || {}; return [s.side_open !== false, s.aside_open !== false]; }
+function asideVisible() { return !!S.panels?.aside || S.peek === "aside"; }
+function applyPanels() {
+  const w = window.innerWidth, sh = $("shell"), [ws, wa] = wants(), p = S.panels = panels(w, ws, wa);
+  if (S.peek && panels(w, ws || S.peek === "side", wa || S.peek === "aside")[S.peek]) S.peek = null;      // 넓어지면 겹쳐 뜬 창은 닫음
+  sh.classList.toggle("side-rail", !p.side && S.peek !== "side"); sh.classList.toggle("side-peek", S.peek === "side");
+  sh.classList.toggle("aside-rail", !p.aside && S.peek !== "aside"); sh.classList.toggle("aside-peek", S.peek === "aside");
+  const t = p.side || S.peek === "side" ? "메뉴 접기" : "메뉴 펼치기"; $("side-fold").title = t; $("side-fold").setAttribute("aria-label", t);
+  if (asideVisible()) $("rail-chat-dot").hidden = true;
+  fitNow();
+}
+function togglePanel(name) {
+  const [ws, wa] = wants(), key = `${name}_open`;
+  if (S.peek === name) S.peek = null;
+  else if (S.panels[name]) { look({[key]: false}); return; }
+  else if (panels(window.innerWidth, ws || name === "side", wa || name === "aside")[name]) { S.peek = null; look({[key]: true}); return; }
+  else S.peek = name;
+  applyPanels();
+}
+// 가운데 칸 크기 → 어떤 모양으로, 레코드는 얼마나 크게
+function nowShape(w, h, sharing) { if (sharing) h -= 110; return {narrow: w < 560, slim: w < 300, short: h < 470, tiny: h < 300, stack: w < 560 && h >= 470}; }
+function recordSize(stack, w, h, infoH, k = 1) { return Math.round(Math.max(72, stack ? Math.min(280, w * 0.8, h - infoH - 16) : Math.min(280 * k, w * 0.42, h))); }
+// 레코드를 그리고 남은 높이에 다음 곡을 몇 곡 보일지. 카드 한 줄도 안 들어가면 한 줄짜리로
+const UP_LINE = 32;
+function nextShape(w, free, n) {
+  const cols = Math.max(1, Math.min(4, Math.floor((w + 10) / 250))), rows = Math.min(4, Math.floor((free + UP_LINE - 28 + 10) / 74));
+  return rows < 1 || !n ? {line: true, count: 1, cols: 1} : {line: false, count: Math.min(n, rows * cols), cols: Math.min(cols, Math.max(2, n))};
+}
+function grow(w, h) { return Math.round(Math.max(1, Math.min(2, w / 900, h / 680)) * 100) / 100; }            // 큰 창에서 얼마나 키울지
+function fitNow() {
+  const m = $("main"); if (S.view !== "now" || !m.clientWidth) { m.classList.remove("short", "tiny", "stack", "slim"); m.classList.toggle("narrow", m.clientWidth < 560); return; }
+  const shape = nowShape(m.clientWidth, m.clientHeight, !$("together-bar").hidden); for (const k in shape) m.classList.toggle(k, shape[k]);
+  const root = document.documentElement.style, k = grow(m.clientWidth, m.clientHeight);
+  root.setProperty("--k", k); root.setProperty("--kc", Math.round((1 + (k - 1) * 0.6) * 100) / 100); root.setProperty("--now-w", k > 1 ? `${Math.round(900 * k)}px` : "none"); m.classList.toggle("big", k > 1);
+  const v = $("view-now"), gap = parseFloat(getComputedStyle(v).rowGap) || 0;
+  let used = 0; for (const c of v.children) if (c.id !== "now-top" && c.id !== "up-next" && c.offsetHeight) used += c.offsetHeight + gap;
+  used += UP_LINE + gap;                                                       // 다음 곡 한 줄 자리는 늘 남겨 둠
+  const bar = $("together-bar"), cs = getComputedStyle(m);
+  const w = Math.min(k > 1 ? 900 * k : 1e4, m.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+  const h = m.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - used - (bar.hidden ? 0 : bar.offsetHeight + gap);
+  const rec = recordSize(shape.stack, w, h, $("np-info").offsetHeight, k); root.setProperty("--rec", `${rec}px`);
+  const n = S.snap ? S.snap.queue.length - S.snap.index - 1 : 0, u = nextShape(w, h - (shape.stack ? rec + $("np-info").offsetHeight + 16 : Math.max(rec, $("np-info").offsetHeight)), n);
+  drawNext(u.line, u.count, u.cols);
+}
+
+// 커버 색 번짐: 64x40 그림에 한 번 그려 흐리고, 가장자리는 투명하게, 글씨가 읽히게 어둡게 눌러 둠
+function glowPixels(px, w, h) {
+  let a = Float32Array.from(px); const at = (x, y) => (Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))) * 4;
+  for (let pass = 0; pass < 3; pass++) for (const [dx, dy] of [[1, 0], [0, 1]]) { const b = new Float32Array(a.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) { let s = 0; for (let r = -6; r <= 6; r++) s += a[at(x + r * dx, y + r * dy) + c]; b[(y * w + x) * 4 + c] = s / 13; }
+    a = b; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, l = 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], f = Math.min(1, 52 / Math.max(1, l));
+    const d = Math.hypot((x / (w - 1) - 0.42) / 0.62, (y / (h - 1) - 0.45) / 0.6);
+    for (let c = 0; c < 3; c++) px[i + c] = a[i + c] * f; px[i + 3] = 255 * Math.max(0, 1 - d) ** 0.8; }
+}
+function drawGlow(im) {
+  try { const c = $("glow"), g = c.getContext("2d", {willReadFrequently: true}); g.clearRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+    const d = g.getImageData(0, 0, c.width, c.height); glowPixels(d.data, c.width, c.height); g.putImageData(d, 0, 0); S.glow = true; } catch { S.glow = false; }
+  showGlow();
+}
+function showGlow() { const m = S.snap?.settings?.bg_mode || "default"; $("glow").hidden = !(S.glow && S.view === "now" && m === "default"); }
+
+// 유튜브의 4:3 그림은 위아래 검은 띠가 그려져 있어서 조금 키워 띠를 밖으로 밀어냄
+function hasBars(t, w, h) { return t.kind === "web" && /youtu/.test(t.page_url || "") && Math.abs(w / h - 4 / 3) < 0.03; }
+
+// 맨 아래 소식 줄: 새 버전이 나왔으면 그 소식, 아니면 이 버전에서 달라진 것
+function tickerLine(snap, dismissed) {
+  const u = snap.update || {};
+  if (u.available && !u.required && !dismissed) return {update: true, items: [u.latest ? `새 버전 ${u.latest} 나왔어요. 지금 쓰는 버전은 ${snap.app.version}이에요.` : "새 버전이 나왔어요."]};
+  const news = snap.app?.news || [];
+  return snap.settings?.ticker !== false && news.length ? {update: false, items: news.map((n, i) => i ? n : `${snap.app.version}에서 달라진 것 · ${n}`)} : null;
+}
+const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+function setTicker(items) {
+  const key = items.join("|"); if (S.tickerKey !== key) { S.tickerKey = key; S.tickerI = 0; S.tickerItems = items; }
+  const text = calm.matches ? items[S.tickerI % items.length] : items.join("   ·   ");
+  if ($("tk-a").textContent !== text) { $("tk-a").textContent = $("tk-b").textContent = text; $("tk-view").title = calm.matches ? text : ""; }
+  const mv = $("tk-move").style; mv.setProperty("--tk-w", `${$("tk-view").clientWidth}px`);
+  const wide = $("tk-a").offsetWidth; if (wide) mv.setProperty("--tk-s", `${Math.round(wide / 45)}s`);
+}
+setInterval(() => { if (calm.matches && S.tickerItems && !$("ticker").hidden) { S.tickerI++; setTicker(S.tickerItems); } }, 8000);   // 움직임을 줄인 PC에서는 한 줄씩 바꿔 보여 줌
+
 // ---------------- 보기와 창
 function setView(v) {
   S.view = v;
   for (const b of document.querySelectorAll(".nav-item")) b.classList.toggle("active", b.dataset.view === v);
   for (const sec of document.querySelectorAll(".view")) sec.hidden = sec.id !== `view-${v}`;
   if (v === "library") loadLib();
+  if (S.peek === "side") S.peek = null;
+  showGlow(); applyPanels();
 }
 function setTab(t) {
   S.tab = t;
   for (const b of document.querySelectorAll(".tab")) b.classList.toggle("active", b.dataset.tab === t);
-  for (const id of ["next", "chat", "people"]) $(`tab-${id}`).hidden = id !== t;
+  for (const id of ["chat", "people"]) $(`tab-${id}`).hidden = id !== t;
+}
+// 접속 주소를 바꿀 때: 비워 두면 그대로, 새 주소에 지문이 없으면 옛 지문은 버림(같은 주소면 그대로)
+function gateChange(addr, pin, s) {
+  addr = addr.trim(); pin = pin.trim();
+  if (!addr) return pin ? {pin} : {};
+  return {gate_url: addr, pin: pin || (addr === s.gate_url ? s.pin || "" : "")};
+}
+function setAdv(on) {
+  S.advEdit = on; $("adv-edit").hidden = on; $("adv-save").hidden = $("adv-cancel").hidden = !on;
+  for (const k of [...ADV_KEYS, ...SECRET_KEYS]) $(`s-${k}`).readOnly = !on;
+  if (on) for (const k of SECRET_KEYS) { const i = $(`s-${k}`); i.value = ""; i.placeholder = S.snap.settings[k] ? "저장돼 있어요. 바꿀 때만 새로 붙여넣어요" : k === "pin" ? "접속 주소 한 줄에 같이 들어 있으면 비워 둬요" : "서버에서 받은 한 줄을 그대로 붙여넣어요"; }
+  else renderSettings();
 }
 function show(id) { $(id).hidden = false; }
 function hide(id) { $(id).hidden = true; }
@@ -286,11 +479,18 @@ const ACTIONS = {
     $("login-err").textContent = "브라우저에서 디스코드 승인 화면을 열었어요. 승인하고 돌아오세요. 안 보이면 다시 눌러 주세요."; const r = await call("login");
     if (r.reason === "replaced") return;                       // 새로 연 로그인 쪽이 결과를 알려 줌
     $("login-err").textContent = r.ok ? "" : r.message; if (r.ok) { hide("login-modal"); toast("연결됐어요."); } },
-  save_settings: async () => { const ch = {}; for (const k of SETTING_KEYS) ch[k] = $(`s-${k}`).value; for (const k of CHECK_KEYS) ch[k] = $(`s-${k}`).checked;
-    const r = await call("save_settings", {changes: ch}); toast(r.ok ? "저장했어요." : r.message); },
+  save_field: async (a) => { const k = a.dataset.key, r = await call("save_settings", {changes: {[k]: $(`s-${k}`).value}}); if (r.ok) DIRTY.delete(k); toast(r.ok ? "저장했어요." : r.message); },
+  adv_edit: () => setAdv(true), adv_cancel: () => setAdv(false),
+  adv_save: async () => { const ch = {}; for (const k of ADV_KEYS) ch[k] = $(`s-${k}`).value;
+    Object.assign(ch, gateChange($("s-gate_url").value, $("s-pin").value, S.snap.settings));
+    const r = await call("save_settings", {changes: ch}); if (r.ok) setAdv(false); toast(r.ok ? "저장했어요." : r.message); },
+  fold_side: () => togglePanel("side"), fold_aside: () => togglePanel("aside"),
+  bg_mode: (a) => { const m = a.dataset.mode, s = S.snap.settings; if (m === "image" && !s.bg_image) return $("bg-file").click();
+    look(m === "color" ? {bg_mode: m, bg_color: s.bg_color || COLORS[1][0]} : {bg_mode: m}); },
+  pick_bg: () => $("bg-file").click(), clear_bg: () => call("clear_background"),
+  hide_ticker: () => { if (tickerLine(S.snap, S.updateDismissed)?.update) { S.updateDismissed = true; return renderUpdate(); } look({ticker: false}); toast("설정의 화면에서 다시 켤 수 있어요."); },
   check_gate: async () => { $("gate-check").textContent = "확인 중…"; const r = await call("check_gate"); $("gate-check").textContent = r.message; },
   open_download: async () => { const r = await call("open_download"); if (!r.ok) toast(r.message); },
-  dismiss_update: () => { S.updateDismissed = true; renderUpdate(); },
   pick_files: async () => { const r = await call("pick", {what: "files"}); if (r.unsupported) return toast("이 창에서는 파일 고르기를 못 해요. 내 음악 폴더를 써 주세요.");
     if (r.paths?.length) { const n = await call("add_files", {files: r.paths}); toast(`${n.value || 0}곡을 넣었어요.`); } },
   pick_folder: async () => { const r = await call("pick", {what: "folder"}); if (r.paths?.[0]) { $("lib-folder").value = r.paths[0]; ACTIONS.save_folder(); } },
@@ -302,13 +502,15 @@ const ACTIONS = {
   wipe_yes: async () => { const r = await call("wipe"); hide("wipe-modal"); toast(r.ok ? "모두 지웠어요. 앱을 닫아요." : "지우지 못했어요."); },
 };
 document.addEventListener("click", (e) => {
-  const a = e.target.closest("[data-act]"); if (a) { e.preventDefault(); ACTIONS[a.dataset.act]?.(); return; }
+  const a = e.target.closest("[data-act]"); if (a) { e.preventDefault(); ACTIONS[a.dataset.act]?.(a); return; }
+  const rail = e.target.closest("[data-rail]"); if (rail) { setTab(rail.dataset.rail); togglePanel("aside"); return; }
+  if (S.peek && e.target === $("shell")) { S.peek = null; applyPanels(); return; }
   const v = e.target.closest("[data-view]"); if (v) { document.querySelectorAll(".modal").forEach((m) => (m.hidden = true)); setView(v.dataset.view); return; }
   const t = e.target.closest("[data-tab]"); if (t) setTab(t.dataset.tab);
 });
 $("seek").addEventListener("input", () => { S.seeking = true; const t = cur(); if (t) $("t-pos").textContent = fmt($("seek").value / 1000 * t.duration_ms); });
 $("seek").addEventListener("change", () => { const t = cur(); S.seeking = false; if (t) call("seek", {pos_ms: Math.round($("seek").value / 1000 * t.duration_ms)}); });
-$("volume").addEventListener("input", () => { S.volTouched = true; call("set_volume", {v: $("volume").value / 100}); });
+$("volume").addEventListener("input", () => { S.volTouched = true; $("vol-num").textContent = `${$("volume").value}%`; call("set_volume", {v: $("volume").value / 100}); });
 $("add-form").addEventListener("submit", async (e) => { e.preventDefault(); const q = $("add-input").value.trim(); if (!q) return;
   const r = await call("add_web", {query: q}); if (r.ok) { $("add-input").value = ""; toast(`넣었어요: ${r.track.title}`); } else toast(r.message); });
 $("chat-form").addEventListener("submit", async (e) => { e.preventDefault(); const text = $("chat-input").value; if (!text.trim()) return;
@@ -319,5 +521,13 @@ $("share-guild").addEventListener("change", refreshShareState);
 $("share-guild-id").addEventListener("change", refreshShareState);
 $("lib-filter").addEventListener("input", renderLib);
 document.addEventListener("keydown", (e) => { if (e.key === " " && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) { e.preventDefault(); call("toggle"); }
-  if (e.key === "Escape") ACTIONS.close_modal(); });
+  if (e.key === "Escape") { ACTIONS.close_modal(); if (S.peek) { S.peek = null; applyPanels(); } } });
+for (const k of CHECK_KEYS) $(`s-${k}`).addEventListener("change", (e) => call("save_settings", {changes: {[k]: e.target.checked}}));
+for (const k of LOOK_CHECKS) $(`s-${k}`).addEventListener("change", (e) => look({[k]: e.target.checked}));
+for (const k of FIELD_KEYS) $(`s-${k}`).addEventListener("input", () => DIRTY.add(k));
+$("first-gate").addEventListener("submit", async (e) => { e.preventDefault(); const v = $("first-gate-input").value; if (!v.trim()) return;
+  const r = await call("save_settings", {changes: gateChange(v, "", S.snap.settings)}); if (r.ok) $("first-gate-input").value = ""; toast(r.ok ? "저장했어요. 칼리에 연결하는 중이에요." : r.message); });
+$("bg-file").addEventListener("change", () => { const f = $("bg-file").files[0]; $("bg-file").value = ""; useImage(f); });
+window.addEventListener("resize", () => { applyPanels(); if (S.tickerItems) setTicker(S.tickerItems); });
+if (window.ResizeObserver) { const ro = new ResizeObserver(() => fitNow()); ro.observe($("main")); ro.observe($("together-bar")); ro.observe($("np-info")); }
 connect();

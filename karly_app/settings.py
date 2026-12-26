@@ -22,7 +22,17 @@ DEFAULTS: dict[str, Any] = {
     "fallback_search": False,  # 내 PC에만 있는 곡: 올리기 대신 유튜브에서 같은 곡을 찾아 대체 링크로 쓰기
     "upload_local": True,      # 내 PC에만 있는 곡: 칼리에 미리 올려 두기(100MB까지, 다 틀면 칼리가 지움)
     "hear_while_sharing": False,  # 다 같이 듣는 동안 내 PC에서도 원음으로 듣기(통화방 소리와 겹침)
+    "resume_after_share": True,   # 서버 재생을 끝내면 듣던 자리부터 내 PC에서 이어 듣기. 끄면 그 자리에 멈춰 있음
     "device_name": "",
+    # 화면
+    "bg_mode": "default",      # 배경: default | color | image
+    "bg_color": "",            # "#RRGGBB"
+    "bg_image": "",            # 고른 배경 사진의 번호(사진은 설정 폴더의 background.jpg). 비우면 사진 없음
+    "bg_shade": 0.7,           # 사진 위에 덮는 어둠(글씨가 읽히게 화면이 사진 밝기를 보고 정함)
+    "bg_blur": True,           # 배경 사진 흐리게
+    "side_open": True,         # 왼쪽 메뉴 펼침
+    "aside_open": True,        # 오른쪽 창(채팅, 같이 듣는 사람) 펼침
+    "ticker": True,            # 맨 아래 소식 줄
 }
 
 

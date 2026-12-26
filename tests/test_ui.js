@@ -3,14 +3,14 @@ const fs = require("fs"), path = require("path"), vm = require("vm"), assert = r
 const els = {};
 function mk() {
   const cls = new Set();
-  return {hidden: false, textContent: "", className: "", value: "", dataset: {}, style: {}, children: [], disabled: false,
+  return {hidden: false, textContent: "", className: "", value: "", dataset: {}, style: {setProperty() {}, removeProperty() {}}, children: [], disabled: false,
     classList: {add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c), toggle: (c, on) => { on = on ?? !cls.has(c); on ? cls.add(c) : cls.delete(c); return on; }},
     append() {}, replaceChildren() {}, remove() {}, addEventListener() {}, setAttribute(k, v) { this[k] = v; }, getAttribute() { return null; }, removeAttribute() {}, querySelector: () => mk(), querySelectorAll: () => [], focus() {}, scrollTo() {}};
 }
 const document = {getElementById: (id) => els[id] ??= mk(), createElement: mk, createTextNode: (t) => t, addEventListener() {}, querySelectorAll: () => [], querySelector: () => mk(), body: mk(), documentElement: mk()};
-const ctx = {document, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, fetch: async () => ({json: async () => ({})}), window: {addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
+const ctx = {document, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.js"), "utf8") + "\n;globalThis.T={S,handle,renderTogether,renderNow};", ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.js"), "utf8") + "\n;globalThis.T={S,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,gateChange,glowPixels};", ctx);
 const {S, handle} = ctx.T, spin = () => els.cover.classList.contains("spin");
 const track = {id: "1", title: "곡", artist: "가수", duration_ms: 100000, badges: []};
 const live = {guild_id: "1", guild_name: "서버", phase: "live", played_ms: 5000, bitrate_k: 96};
@@ -24,4 +24,34 @@ assert(spin() && els["np-eyebrow"].textContent === "NOW PLAYING", "내 PC 재생
 handle({kind: "together", data: live});
 handle({kind: "tick", data: {player: {playing: true, paused: false, position_ms: 6000}, together: null, presence: "off"}});
 assert(els["together-bar"].hidden && els["np-eyebrow"].textContent === "NOW PLAYING", "알림을 놓쳐도 1초 안에 맞춰짐");
+
+// ---- 배경 색: 어떤 색을 골라도 글씨가 읽히는지(대비 4.5)
+const T = ctx.T; let worst = 99;
+for (let r = 0; r < 256; r += 51) for (let g = 0; g < 256; g += 51) for (let b = 0; b < 256; b += 51) {
+  const bg = "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join(""), p = T.palette(bg);
+  for (const under of ["--bg", "--side", "--card", "--field"]) for (const ink of ["--text", "--sub", "--muted", "--dim", "--accent-text", "--link"]) worst = Math.min(worst, T.contrast(p[ink], p[under]));
+  assert(T.contrast(p["--accent"], bg) >= 1.7 && T.contrast(p["--accent"], p["--accent-ink"]) > 4, `${bg} 재생 버튼`);
+}
+assert(worst >= 4.5, `글씨 대비 ${worst}`);
+// 사진: 가장 밝은 데(255)와 어두운 데 모두 막을 덮은 뒤 흐린 글씨(#c4c1d0)가 읽힘
+for (let v = 0; v <= 255; v += 15) { const a = T.shadeFor(v), c = Math.round(14 * a + v * (1 - a)).toString(16).padStart(2, "0"); assert(T.contrast("#c4c1d0", `#${c}${c}${c}`) >= 4.5, `사진 밝기 ${v}`); }
+// ---- 커버 색 번짐도 글씨가 읽히는 밝기까지만
+const px = new Uint8ClampedArray(64 * 40 * 4).fill(255); T.glowPixels(px, 64, 40);
+for (let i = 0; i < px.length; i += 4) assert(px[i] <= 56, "번짐이 너무 밝음"); assert(px[3] < 60 && px[(18 * 64 + 27) * 4 + 3] > 200, "가운데가 진하고 구석은 옅음");
+// ---- 창 접기: 좁으면 오른쪽부터 저절로 접히고, 접어 둔 건 넓어도 그대로
+assert.deepStrictEqual({...T.panels(1200, true, true)}, {side: true, aside: true}); assert.deepStrictEqual({...T.panels(900, true, true)}, {side: true, aside: false});
+assert.deepStrictEqual({...T.panels(900, false, true)}, {side: false, aside: true}); assert.deepStrictEqual({...T.panels(560, true, true)}, {side: false, aside: false}); assert.deepStrictEqual({...T.panels(2000, false, false)}, {side: false, aside: false});
+// ---- 레코드 크기: 늘 72 이상, 큰 창에서 커지고, 있는 자리를 안 넘음
+assert(T.recordSize(false, 340, 40, 100) === 72 && T.recordSize(false, 1954, 900, 200, 1.85) === 518 && T.recordSize(false, 600, 200, 100) === 200 && T.recordSize(true, 340, 500, 120) === 272);
+assert(T.grow(676, 724) === 1 && T.grow(5000, 5000) === 2 && T.nowShape(500, 364, true).tiny && T.nowShape(500, 800).stack);
+// ---- 다음 곡: 자리가 없으면 한 줄, 있으면 카드, 곡이 적으면 적게
+assert(T.nextShape(600, 30, 9).line && T.nextShape(600, 200, 0).line); assert.strictEqual(T.nextShape(600, 100, 9).count, 2); assert.strictEqual(T.nextShape(1600, 400, 3).count, 3);
+// ---- 유튜브 4:3 그림만 키움
+const yt = {kind: "web", page_url: "https://www.youtube.com/watch?v=x"}; assert(T.hasBars(yt, 480, 360) && T.hasBars(yt, 640, 480) && !T.hasBars(yt, 1280, 720) && !T.hasBars(yt, 600, 600) && !T.hasBars({kind: "file"}, 480, 360));
+// ---- 소식 줄: 꺼 두어도 새 버전은 알리고, 닫으면 사라짐
+const app = {version: "0.1.2", news: ["가", "나"]}, off = {app, settings: {ticker: false}, update: {}}, up = {...off, update: {available: true, latest: "0.2.0"}};
+assert(T.tickerLine(off, false) === null && T.tickerLine(up, false).items[0].includes("0.2.0") && T.tickerLine(up, true) === null && T.tickerLine({...off, settings: {}}, false).items.length === 2);
+// ---- 접속 주소: 비우면 그대로, 새 주소에 지문이 없으면 옛 지문은 버림
+const g0 = {gate_url: "wss://a/k", pin: "p"}, gc = (a, p) => JSON.stringify(T.gateChange(a, p, g0));
+assert(gc("", "") === "{}" && gc("wss://a/k", "") === '{"gate_url":"wss://a/k","pin":"p"}' && gc("wss://b/k", "") === '{"gate_url":"wss://b/k","pin":""}' && gc("", "q") === '{"pin":"q"}');
 console.log("화면 시험 통과");

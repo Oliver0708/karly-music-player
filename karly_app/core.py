@@ -13,7 +13,7 @@ import webbrowser
 from collections import deque
 from typing import Awaitable, Callable, Optional
 
-from . import APP_NAME, APP_VERSION, media, updater
+from . import APP_NAME, APP_VERSION, media, news, paths, updater
 from .cache import ImageCache, emoji_url
 from .gate import SHARE_REASONS, GateLink, ShareRun, device_name
 from .media import Track
@@ -24,8 +24,10 @@ from .settings import Settings
 from .vault import Vault
 
 log = logging.getLogger("karly.core")
+BG_FILE = "background.jpg"
 MAX_UPLOAD = 100 * 1024 * 1024
 CHAT_KEEP = 200
+LOOK_KEYS = ("bg_mode", "bg_color", "bg_blur", "side_open", "aside_open", "ticker")    # 화면 모양만 바꾸는 설정
 EMOJI_RE = re.compile(r"<a?:(\w{2,32}):(\d{5,25})>")
 
 
@@ -98,7 +100,7 @@ class Core:
 
     def snapshot(self) -> dict:
         return {
-            "app": {"name": APP_NAME, "version": APP_VERSION},
+            "app": {"name": APP_NAME, "version": APP_VERSION, "news": news.current()},
             "conn": self.conn, "me": self.me, "guilds": self.guilds, "features": self.features,
             "queue": [t.public() for t in self.queue], "index": self.index,
             "player": self._player_state(), "together": self._together_public(), "share": self.share_state,
@@ -200,7 +202,12 @@ class Core:
         """앨범 커버는 재생을 막지 않게 뒤에서 받음. 못 받으면 지금처럼 색으로 그림."""
         for t in tracks:
             if t.kind == "web":
-                name = await self.images.fetch(t.thumb)
+                name = None
+                for url in media.cover_urls(t.thumb):       # 유튜브는 위아래 검은 띠가 없는 그림부터
+                    name = await self.images.fetch(url)
+                    if name:
+                        t.thumb = url                       # 칼리 음악 패널에도 같은 그림이 감
+                        break
             else:
                 name = await asyncio.to_thread(self.images.save_file_cover, t.src, media.extract_cover)
             if name and self.images.path_of(name):
@@ -499,12 +506,16 @@ class Core:
         return {"ok": False}
 
     async def stop_together(self, resume_local: bool = True) -> dict:
-        """서버 재생 끝내기: 통화방은 멈추고, 듣던 자리부터 내 PC에서 이어서 들음. 일시정지였으면 그 자리에 멈춘 채로."""
+        """서버 재생 끝내기: 통화방은 멈추고, 듣던 자리부터 내 PC에서 이어서 들음.
+        일시정지였거나 설정에서 이어 듣기를 껐으면 그 자리에 멈춘 채로(재생을 누르면 그 자리부터)."""
         run = self.together.get("run") if self.together else None
         playing = bool(run) and run.phase in ("starting", "queued", "live")
         if run and run.phase in ("starting", "queued", "live", "paused"):
             await self._stop_run(run, handoff=False)
-        await self._end_together("서버 재생을 끝냈어요.", resume_local=resume_local and playing)
+        keep = resume_local and playing and self.settings.get("resume_after_share")
+        if resume_local and not keep:
+            self.player.stop()                       # 멈춰 있기: 공유 중에 내 PC에서도 듣고 있었어도 같이 멈춤
+        await self._end_together("서버 재생을 끝냈어요.", resume_local=keep)
         return {"ok": True}
 
     async def _end_together(self, message: str, resume_local: bool = False, keep_message: bool = False) -> None:
@@ -733,6 +744,42 @@ class Core:
         if before != (self.settings.get("gate_url"), self.settings.get("pin")):
             self.gate.reconnect()
             self.gate.start()
+        self.emit("settings", self.public_settings())
+        return {"ok": True}
+
+    def set_look(self, changes: dict) -> dict:
+        """화면 모양(배경, 창 접기, 소식 줄)만 저장. 칼리 연결과 소리는 건드리지 않음."""
+        ch = {k: v for k, v in dict(changes).items() if k in LOOK_KEYS}
+        if "bg_mode" in ch and ch["bg_mode"] not in ("default", "color", "image"):
+            return {"ok": False, "message": "배경은 기본, 색, 사진 가운데 하나예요."}
+        if "bg_color" in ch and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(ch["bg_color"])):
+            return {"ok": False, "message": "색을 읽지 못했어요."}
+        if ch.get("bg_mode") == "image" and not self.background_path():
+            return {"ok": False, "message": "먼저 사진을 골라 주세요."}
+        self.settings.update(ch)
+        self.emit("settings", self.public_settings())
+        return {"ok": True}
+
+    def background_path(self) -> Optional[str]:
+        p = paths.data_dir() / BG_FILE
+        return str(p) if self.settings.get("bg_image") and p.exists() else None
+
+    def set_background(self, data: bytes, shade: float) -> dict:
+        """배경 사진: 화면이 줄여서 보낸 JPG 한 장만 설정 폴더에 둠(원본은 안 건드림, 앱을 지울 때 같이 지워짐)."""
+        if data[:3] != b"\xff\xd8\xff" or data[-2:] != b"\xff\xd9":
+            return {"ok": False, "message": "이 사진은 배경으로 쓸 수 없어요."}
+        p = paths.data_dir() / BG_FILE
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".part")
+        tmp.write_bytes(data)
+        os.replace(tmp, p)
+        self.settings.update({"bg_mode": "image", "bg_image": str(time.time_ns()), "bg_shade": shade})
+        self.emit("settings", self.public_settings())
+        return {"ok": True}
+
+    def clear_background(self) -> dict:
+        (paths.data_dir() / BG_FILE).unlink(missing_ok=True)
+        self.settings.update({"bg_mode": "default", "bg_image": ""})
         self.emit("settings", self.public_settings())
         return {"ok": True}
 
