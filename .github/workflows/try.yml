@@ -1,0 +1,17 @@
+name: try
+on: workflow_dispatch
+permissions: {contents: read}
+jobs:
+  t:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy: {fail-fast: false, matrix: {os: [macos-15-intel, macos-26-intel, windows-latest]}}
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: python -m pip install -q -r requirements.txt
+      - run: python tests/run.py update
+      - if: always()
+        run: python tests/run.py swap

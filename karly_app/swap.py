@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import plistlib
+import posixpath
 import shutil
 import stat
 import subprocess
@@ -137,9 +138,9 @@ def unpack(zip_: Path, to: Path) -> None:
                 raise Problem("받은 파일의 모양이 이상해서 멈췄어요.")
             mode = i.external_attr >> 16
             if stat.S_ISLNK(mode):
-                aim = z.read(i).decode("utf-8", "replace")
-                there = os.path.normpath(os.path.join(os.path.dirname("/".join(parts)), aim))
-                if aim.startswith("/") or there == ".." or there.startswith("../"):
+                aim = z.read(i).decode("utf-8", "replace").replace("\\", "/")
+                there = posixpath.normpath(posixpath.join(posixpath.dirname("/".join(parts)), aim))     # os.path는 윈도우에서 \로 바꿔 아래 비교가 빗나감
+                if aim.startswith("/") or ":" in aim.split("/")[0] or there == ".." or there.startswith("../"):
                     raise Problem("받은 파일의 모양이 이상해서 멈췄어요.")
             items.append((i, to.joinpath(*parts), name.endswith("/"), mode))
         total = sum(i.file_size for i, *_ in items)

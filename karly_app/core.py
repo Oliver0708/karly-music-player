@@ -903,6 +903,7 @@ class Core:
     async def lib_refresh(self) -> dict:
         """칼리와 같이 쓰는 목록을 새로 받음(디스코드에서 바꾼 것도 보이게). 목록을 열 때만 부름."""
         if "library" not in self.features:
+            self._lib_changed()                             # 칼리 없이도 '최근'은 이 PC에서 방금 들은 곡까지 보이게
             return {"ok": False}
         gid = self.settings.get("guild_id") or (self.guilds[0]["id"] if self.guilds else "")
         res = await self._ask_karly("home", guild_id=str(gid))
@@ -911,6 +912,8 @@ class Core:
             self._lib_changed("ok")
         elif self.lib_state == "loading":
             self._lib_changed("old" if res.get("reason") == "no_musicbot" else "offline")
+        else:
+            self._lib_changed()
         return {"ok": bool(res.get("ok")), "message": res.get("message", "")}
 
     async def lib_act(self, op: str, where: str = "", **d) -> dict:

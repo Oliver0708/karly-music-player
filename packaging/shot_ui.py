@@ -87,8 +87,11 @@ def go():
         w.resize(1200, 780)
         js("document.querySelector('.nav-item[data-view=pick]').click();document.querySelector('[data-pick=recent]').click()")
         shot("4-recent")
+        core.loop.call_soon_threadsafe(core.settings.update, {"bg_mode": "color", "bg_color": "#f3e9dc"}), core.loop.call_soon_threadsafe(lambda: core.emit("settings", core.public_settings()))
+        shot("5-recent-light")
+        core.loop.call_soon_threadsafe(core.settings.update, {"bg_mode": "default"}), core.loop.call_soon_threadsafe(lambda: core.emit("settings", core.public_settings()))
         js("document.querySelector('.nav-item[data-view=settings]').click();document.querySelector('[data-act=clear_cache]').scrollIntoView({block:'center'})")
-        shot("5-settings")
+        shot("6-settings")
     except Exception as e:
         fail.append(f"{type(e).__name__}: {e}")
         print("실패", fail[-1], flush=True)

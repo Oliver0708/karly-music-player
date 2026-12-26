@@ -546,6 +546,7 @@ function applyLook(preview) {
   const img = mode === "image" && s.bg_image, vars = img ? {...OVER_IMAGE, "--shade": String(s.bg_shade ?? 0.7), "--bg-img": `url("/background?k=${encodeURIComponent(KEY)}&v=${encodeURIComponent(s.bg_image)}")`}
     : mode === "color" && /^#[0-9a-f]{6}$/i.test(color) ? palette(color) : {};
   for (const k of LOOK_VARS) if (k in vars) st.setProperty(k, vars[k]); else st.removeProperty(k);
+  st.colorScheme = !img && vars["--text"] && lum(vars["--text"]) < 0.2 ? "light" : "dark";      // 스크롤 막대의 색
   showGlow(); $("bg").hidden = !img; $("bg").classList.toggle("blur", !!s.bg_blur);
   applyPanels();
 }

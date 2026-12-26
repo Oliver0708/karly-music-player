@@ -28,7 +28,8 @@ def refused(fn, *a):
 
 # ---- 풀기 (Mac은 ditto로 풀어서 안전 검사만 같음)
 for name, kw in {"위로 나가는 이름": {"files": {"a/../../x": "1"}}, "맨 위에서 시작하는 이름": {"files": {"/etc/x": "1"}}, "드라이브 이름": {"files": {"C:/x": "1"}},
-                 "밖을 가리키는 링크": {"files": {"a/b": "1"}, "links": [("a/l", "../../x")]}, "맨 위를 가리키는 링크": {"files": {"a/b": "1"}, "links": [("a/l", "/etc")]}}.items():
+                 "밖을 가리키는 링크": {"files": {"a/b": "1"}, "links": [("a/l", "../../x")]}, "맨 위를 가리키는 링크": {"files": {"a/b": "1"}, "links": [("a/l", "/etc")]},
+                 "\\로 밖을 가리키는 링크": {"files": {"a/b": "1"}, "links": [("a/l", "..\\..\\x")]}, "드라이브를 가리키는 링크": {"files": {"a/b": "1"}, "links": [("a/l", "C:\\x")]}}.items():
     check(f"풀지 않음: {name}", refused(swap.unpack, pack(**kw), T / "out") and not (T / "out").exists() and not (T / "x").exists())
 (T / "bad.zip").write_text("아님"); check("zip이 아니면 멈춤", refused(swap.unpack, T / "bad.zip", T / "out"))
 if not swap.MAC:
@@ -93,6 +94,8 @@ app(old, "옛"); cleanup.wipe(False); check("모두 지우고 닫기도 남은 �
 os.makedirs(new); (new / "반쯤 복사된 것").write_text("1"); swap._write(swap.home() / "placed.json", {"paths": [str(new)]}); check("복사하다 끊긴 것도 알아보고 지움", swap.sweep() and not new.exists() and not swap.home().exists())
 swap._write(swap.home() / "helper.json", {"pid": os.getpid()}); check("바꾸는 사이에 또 켜면 조용히 끝냄", swap.hold()); swap._write(swap.home() / "opened.json", {"at": 1}); check("새 앱은 그냥 켜짐", not swap.hold()); swap._drop(swap.home())
 os.makedirs(old); (old / "사진.jpg").write_text("1"); check("Karly 앱이 아닌 폴더는 이름이 같아도 안 지움", swap.sweep() and old.exists()); shutil.rmtree(old)
+if swap.WIN: check("임시 폴더(압축 파일 안)에서 켠 앱은 안 바꿈", "압축" in swap.blocked())
+tempfile.tempdir = str(T / "home"); os.makedirs(tempfile.tempdir, exist_ok=True)      # 이 시험은 임시 폴더 안에서 도므로, 거기가 임시 폴더가 아닌 척
 if not swap.MAC:
     check("바꿀 수 있는 자리", swap.blocked() == "", swap.blocked()); (root / "내 노래.mp3").write_text("1"); check("앱 폴더에 다른 파일이 있으면 통째로 바꾸지 않음", "다른 파일" in swap.blocked()); (root / "내 노래.mp3").unlink()
 free = shutil.disk_usage; swap.shutil.disk_usage = lambda p: type("D", (), {"free": 1_000_000})(); check("저장 공간이 모자라면 말함", refused(swap.need_space, 10 ** 8, 10 ** 8)); swap.shutil.disk_usage = free
