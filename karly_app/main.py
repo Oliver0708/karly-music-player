@@ -78,17 +78,22 @@ def main() -> None:
             w.destroy()
 
     def run_loop() -> None:
-        asyncio.set_event_loop(loop)
-        core = Core(loop)
-        server = UIServer(core, pick=pick, on_wipe=lambda: loop.call_later(1.5, quit_all))
-        loop.run_until_complete(server.start())
-        loop.run_until_complete(core.start())
-        holder.update(core=core, server=server)
-        ready.set()
+        try:
+            asyncio.set_event_loop(loop)
+            core = Core(loop)
+            core.vault.get()             # Mac이 키체인 사용을 물으면 답할 때까지 여기서 기다림(창은 그다음에 뜸)
+            server = UIServer(core, pick=pick, on_wipe=lambda: loop.call_later(1.5, quit_all))
+            loop.run_until_complete(server.start())
+            loop.run_until_complete(core.start())
+            holder.update(core=core, server=server)
+        finally:
+            ready.set()
         loop.run_forever()
 
     threading.Thread(target=run_loop, daemon=True).start()
-    ready.wait(20)
+    ready.wait()
+    if "core" not in holder:
+        sys.exit(1)                      # 이유는 위 스레드가 기록(karly.log)에 남김
     core, server = holder["core"], holder["server"]
 
     def shutdown() -> None:

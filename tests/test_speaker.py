@@ -28,7 +28,9 @@ t = Track(title="a", src=f, kind="file", duration_ms=4000)
 p.play(t)
 for i in range(25):
     time.sleep(.12); p.seek(i * 50) if i % 3 else (p.stop(), p.play(t))
-p.seek(3300); time.sleep(1.6)
-print("스피커", len(streams), "개, 어긋남", bad, "오류", errs, p.error, "끝", len(ends))
+p.seek(3300); t0 = time.time()
+while (not ends or not all(s.closed for s in streams)) and time.time() - t0 < 15: time.sleep(.05)      # 느린 컴퓨터에서는 ffmpeg가 늦게 켜짐
+took = time.time() - t0; time.sleep(.5)                     # 끝 알림이 두 번 오지 않는지 조금 더 봄
+print("스피커", len(streams), "개, 어긋남", bad, "오류", errs, p.error, "끝", len(ends), f"{took:.1f}초")
 assert not bad and not errs and not p.error and len(ends) == 1 and all(s.closed for s in streams)
 print("모두 통과")

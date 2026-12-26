@@ -19,6 +19,8 @@ class Vault:
     def __init__(self) -> None:
         self.file = os.getenv("KARLY_TOKEN_FILE")
         self._kr = None
+        self._read = False            # 키체인은 처음 한 번만 읽음: Mac이 허락을 물을 때 여러 번 묻지 않게
+        self._token: Optional[str] = None
         if not self.file:
             try:
                 import keyring
@@ -36,11 +38,13 @@ class Vault:
 
     def get(self) -> Optional[str]:
         if self._kr is not None:
-            try:
-                return self._kr.get_password(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)
-            except Exception as e:
-                log.warning("토큰 읽기 실패: %s", e)
-                return None
+            if not self._read:
+                try:
+                    self._token = self._kr.get_password(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)
+                except Exception as e:
+                    log.warning("토큰 읽기 실패: %s", e)
+                self._read = True
+            return self._token
         try:
             with open(self.file, encoding="utf-8") as f:
                 return f.read().strip() or None
@@ -50,6 +54,7 @@ class Vault:
     def set(self, token: str) -> None:
         if self._kr is not None:
             self._kr.set_password(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, token)
+            self._token, self._read = token, True
             return
         os.makedirs(os.path.dirname(self.file), exist_ok=True)
         fd = os.open(self.file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -63,5 +68,6 @@ class Vault:
                 self._kr.delete_password(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)
             except Exception:
                 pass                          # 이미 없음
+            self._token, self._read = None, True
         if self.file and os.path.exists(self.file):
             os.remove(self.file)

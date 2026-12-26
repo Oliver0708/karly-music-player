@@ -52,7 +52,7 @@ jobs:
       - name: open the app, then uninstall
         run: |
           mkdir -p ~/Applications && ditto t/*/"Karly Music Player.app" ~/Applications/"Karly Music Player.app"
-          security add-generic-password -s "Karly Music Player" -a device-token -w test
+          security add-generic-password -A -s "Karly Music Player" -a device-token -w test
           open ~/Applications/"Karly Music Player.app"; sleep 25
           pgrep -f "Karly Music Player.app/Contents/MacOS" || {
             echo "app is not running"; cat ~/Library/Logs/Karly/karly.log; ps ax | grep -i karly
@@ -107,7 +107,7 @@ jobs:
           if (-not (Test-Path $lnk)) { Write-Host "no start menu shortcut"; exit 1 }
           $py = (Get-Command python).Source
           & $py -c "import keyring; keyring.set_password('Karly Music Player', 'device-token', 'test')"
-          $env:PATH = "C:\Windows\System32;C:\Windows"; Remove-Item Env:PYTHONUTF8
+          $env:PATH = "C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"; Remove-Item Env:PYTHONUTF8
           $p = Start-Process -Wait -PassThru "$dest\Karly Music Player.exe" -ArgumentList "--selftest","$PWD\r.txt"
           Get-Content r.txt -Encoding UTF8
           if ($p.ExitCode -ne 0) { exit 1 }
