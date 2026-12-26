@@ -5,7 +5,9 @@
 import hashlib
 import http.server
 import json
+import mmap
 import os
+import re
 import shutil
 import ssl
 import subprocess
@@ -121,13 +123,18 @@ def main() -> int:
     def address():
         """앱 창이 연 주소. 여기로 화면의 버튼과 같은 부탁을 보냄."""
         if MAC:
-            return sh("osascript", "-e", f'''tell application "System Events" to tell process "{NAME}"
-                repeat with e in (entire contents of window 1)
-                    try
-                        if role of e is "AXWebArea" then return value of attribute "AXURL" of e
-                    end try
-                end repeat
-            end tell''')
+            # Mac의 창은 안의 주소를 밖에 안 알려 줌: 시험용 컴퓨터라, 돌고 있는 앱의 메모리에서 찾음
+            core = d / "core"
+            r = subprocess.run(["sudo", "gcore", "-o", str(core), pids()[0]], capture_output=True, text=True, timeout=120)
+            if not core.exists():
+                print("  gcore:", r.returncode, (r.stdout + r.stderr)[-300:], flush=True)
+                return ""
+            subprocess.run(["sudo", "chown", str(os.getuid()), str(core)])
+            with open(core, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+                got = re.search(rb"http://127\.0\.0\.1:\d+/\?k=[\w-]{32}", m)
+                found = got[0].decode() if got else ""
+            core.unlink()
+            return found
         return sh("powershell", "-NoProfile", "-Command", f"""
             Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
             $w = $A::RootElement.FindFirst($T::Children, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, '{NAME}')))
