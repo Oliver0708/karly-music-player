@@ -126,13 +126,20 @@ def main() -> int:
                     end try
                 end repeat
             end tell''')
-        try:
-            for t in json.load(urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=5)):
-                if t.get("url", "").startswith("http://127.0.0.1:"):
-                    return t["url"]
-        except OSError:
-            pass
-        return ""
+        return sh("powershell", "-NoProfile", "-Command", f"""
+            Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
+            $w = $A::RootElement.FindFirst($T::Children, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, '{NAME}')))
+            if ($w) {{ foreach ($d in $w.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {{
+                $v = $null; if ($d.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$v) -and $v.Current.Value -like 'http://127.0.0.1:*') {{ $v.Current.Value; break }} }} }}""")
+
+    def peek():
+        """주소를 못 읽었을 때: 창에서 보이는 것들."""
+        if MAC:
+            return sh("osascript", "-e", f'tell application "System Events" to tell process "{NAME}" to get role of entire contents of window 1')
+        return sh("powershell", "-NoProfile", "-Command", """
+            Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
+            foreach ($w in $A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition)) { "[$($w.Current.Name)]"
+                foreach ($d in $w.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Select-Object -First 40) { "  $($d.Current.ControlType.ProgrammaticName) $($d.Current.Name)" } }""")
 
     def wait(what, seconds):
         end = time.time() + seconds
@@ -174,11 +181,11 @@ def main() -> int:
     old = None
     try:
         put(after)
-        old = subprocess.Popen([str(exe)], cwd=str(app.parent), env={**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=9222"})
+        old = subprocess.Popen([str(exe)], cwd=str(app.parent))
         check("옛 앱이 켜짐", bool(wait(lambda: "화면이 떴어요" in text(), 90)), text()[-1500:])
         print("  옛 앱:", next((x.split(" INFO ")[-1] for x in text().splitlines() if "시작 (" in x), "?"), flush=True)
         url = wait(address, 40)
-        if not check("앱 창의 주소를 읽음", bool(url), sh("osascript", "-e", f'tell application "System Events" to tell process "{NAME}" to get role of entire contents of window 1')[:1500] if MAC else ""):
+        if not check("앱 창의 주소를 읽음", bool(url), peek()[:3000]):
             return 1
         base, key = url.split("/?k=")
 
