@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import logging
 import logging.handlers
+import os
 import sys
 import threading
 import webbrowser
@@ -102,12 +103,30 @@ def main() -> None:
         sys.exit(1)                      # 이유는 위 스레드가 기록(karly.log)에 남김
     core, server = holder["core"], holder["server"]
 
+    log = logging.getLogger("karly")
+
     def shutdown() -> None:
+        """소리, 칼리 연결, 상태 표시를 차례로 닫음. 두 번 불려도 한 번만."""
+        if holder.get("closed"):
+            return
+        holder["closed"] = True
         fut = asyncio.run_coroutine_threadsafe(core.shutdown(), loop)
         try:
             fut.result(5)
-        except Exception:
-            pass
+        except Exception as e:
+            log.warning("닫는 중 오류: %s", type(e).__name__)
+
+    def leave() -> None:
+        """정리를 다 한 뒤 바로 끝냄. 남은 스레드를 둔 채 보통 방법으로 끝내면
+        Mac에서 '예기치 않게 종료되었습니다'가 뜰 수 있음."""
+        shutdown()
+        if holder.get("wiped"):
+            logging.shutdown()
+            cleanup.finish()
+        else:
+            log.info("%s 끝", APP_NAME)
+            logging.shutdown()
+        os._exit(0)
 
     use_window = not a.browser
     if use_window:
@@ -148,6 +167,8 @@ def main() -> None:
                 and not window_box.get("confirmed"):
             core.emit("confirm_close", {})
             return False
+        if sys.platform == "darwin" and not holder.get("wiped"):
+            leave()                      # Cmd+Q와 독의 '종료'는 아래 webview.start 뒤로 돌아오지 않아서 여기서 정리함
         return True
     w.events.closing += on_closing
 
@@ -156,6 +177,4 @@ def main() -> None:
         w.destroy()
     core.window_ops = {"close": confirm_close, "hide": w.hide}
     webview.start(private_mode=True, storage_path=str(paths.cache_dir() / "webview"))
-    shutdown()
-    if holder.get("wiped"):
-        cleanup.finish()
+    leave()

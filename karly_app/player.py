@@ -44,6 +44,7 @@ class LocalPlayer:
         self.paused = False
         self.out_rate = 0
         self._base_ms = 0
+        self._threads: list[threading.Thread] = []
         self._frames = 0                # 지금 곡에서 내보낸 샘플 수 (위치 계산)
         self._gen = 0                   # 곡이나 위치가 바뀔 때마다 늘어남(옛 스레드 정리)
         self._lock = threading.Lock()
@@ -74,7 +75,9 @@ class LocalPlayer:
         with self._lock:
             self._gen += 1
             gen = self._gen
-        threading.Thread(target=self._run, args=(track, gen), daemon=True).start()
+        th = threading.Thread(target=self._run, args=(track, gen), daemon=True)
+        self._threads = [t for t in self._threads if t.is_alive()] + [th]
+        th.start()
 
     def pause(self) -> None:
         if self.playing:
@@ -102,6 +105,16 @@ class LocalPlayer:
         self.paused = False
         self._close()
         self._base_ms, self._frames, self.error = keep, 0, ""
+
+    def quit(self, timeout: float = 2.0) -> bool:
+        """앱을 끌 때: 멈추고 재생 스레드가 스피커를 다 닫을 때까지 기다림.
+        소리를 쓰는 중에 프로그램이 끝나면 '예기치 않게 종료'가 뜸."""
+        self.stop()
+        until = time.monotonic() + timeout
+        for t in self._threads:
+            if t is not threading.current_thread():
+                t.join(max(0.0, until - time.monotonic()))
+        return not any(t.is_alive() for t in self._threads)
 
     def _close(self) -> None:
         """ffmpeg만 끊음. 스피커는 그걸 쓰는 재생 스레드가 직접 닫음: 소리를 쓰는 도중에

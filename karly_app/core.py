@@ -73,7 +73,8 @@ class Core:
         if self.together and self.together.get("run") and self.together["run"].phase in ("live", "paused"):
             await self.together["run"].handoff()
             await asyncio.sleep(0.3)
-        self.player.stop()
+        if not await asyncio.to_thread(self.player.quit):
+            logging.getLogger("karly").warning("스피커가 제때 닫히지 않았어요")
         self.presence.shutdown()
         if self._tick:
             self._tick.cancel()
