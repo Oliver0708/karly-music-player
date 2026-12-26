@@ -58,6 +58,8 @@ def github(d: Path, zip_: Path, tag: str, asked: list) -> http.server.ThreadingH
            "assets": [{"name": zip_.name, "state": "uploaded", "size": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest(), "browser_download_url": url}]}
 
     class H(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"                      # 진짜처럼 답한 뒤에도 연결을 바로 안 끊음
+
         def do_GET(self):
             host, path = self.headers.get("Host", ""), self.path
             asked.append(host + path)
@@ -208,8 +210,12 @@ def main() -> int:
         kept = json.loads(text(data / "settings.json") or "{}")
         check("설정이 그대로", kept.get("volume") == 0.33 and kept.get("bg_color") == "#123456", str(kept))
         print("  새 앱:", [x.split(" INFO ")[-1] for x in text().splitlines() if "시작 (" in x][-1:], flush=True)
-        wrong = [x for x in text().splitlines() if any(w in x for w in (" ERROR ", " CRITICAL ", "Traceback"))]
-        check("기록에 오류가 없음", not wrong, "\n".join(wrong[:10]))
+        # 이미 나간 옛 앱의 기록은 고칠 수 없으니 보여 주기만 하고, 새 앱의 기록만 봄
+        lines = text().splitlines()
+        cut = next((i for i, x in enumerate(lines) if f"{NAME} {tag.lstrip('v')} 시작 (" in x), len(lines))
+        wrong = [[x for x in part if any(w in x for w in (" ERROR ", " CRITICAL ", "Traceback"))] for part in (lines[:cut], lines[cut:])]
+        print("  옛 앱의 기록에 있던 오류:", wrong[0][:5] or "없음", flush=True)
+        check("새 앱의 기록에 오류가 없음", cut < len(lines) and not wrong[1], "\n".join(wrong[1][:10]))
         if bad:
             print(text()[-5000:], "\n--- swap.log\n", text(cache / "update/swap.log")[-3000:], flush=True)
     finally:
