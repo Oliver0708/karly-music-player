@@ -44,7 +44,7 @@ for _ in range(60):
     last = n
 print("탐색기로 푼 뒤 표시:", marked(e)); run("탐색기로 풀고 바로 켬", e / NAME / f"{NAME}.exe")
 # 2. 표시 없이 풀고 켬(비교)
-c = W / "clean"; ps(f"Expand-Archive '{Z}' '{c}'"); print("표시:", marked(c)); run("표시 없이", c / NAME / f"{NAME}.exe")
+c = W / "clean"; __import__('zipfile').ZipFile(Z).extractall(c); print("표시:", marked(c)); run("표시 없이", c / NAME / f"{NAME}.exe")
 # 3. 파일마다 표시(반디집)
 m = W / "marked"; shutil.copytree(c, m); [mark(f) for f in m.rglob("*") if f.is_file()]; print("표시:", marked(m)); run("파일마다 표시", m / NAME / f"{NAME}.exe")
 # 4. 표시된 채 설치
