@@ -34,6 +34,14 @@ def _logging() -> None:
     log.info("%s %s 시작 (%s)", APP_NAME, APP_VERSION, sys.platform)
 
 
+def hung_up(loop, ctx: dict) -> None:
+    """윈도우: 창이 닫히면서 화면이 먼저 연결을 끊으면 파이썬이 뒷정리하다 내는 오류. 잘못된 것이 아니라 끊긴 것뿐이므로 조용히 넘기고, 나머지는 그대로 오류로 적음."""
+    if isinstance(ctx.get("exception"), ConnectionError) and "_call_connection_lost" in str(ctx.get("message")):
+        logging.getLogger("karly").info("화면이 연결을 끊음")
+    else:
+        loop.default_exception_handler(ctx)
+
+
 def main() -> None:
     paths.use_bundled_certs()
     ap = argparse.ArgumentParser(prog="karly")
@@ -87,6 +95,7 @@ def main() -> None:
     from .server import UIServer
 
     loop = asyncio.new_event_loop()
+    loop.set_exception_handler(hung_up)
     ready = threading.Event()
     holder: dict = {}
     window_box: dict = {}

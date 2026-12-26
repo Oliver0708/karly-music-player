@@ -26,6 +26,8 @@ jobs:
         with: {name: "${{ matrix.art }}", path: old, run-id: "${{ inputs.old }}", github-token: "${{ github.token }}"}
       - uses: actions/download-artifact@v8
         with: {name: "${{ matrix.art }}", path: new, run-id: "${{ inputs.new }}", github-token: "${{ github.token }}"}
+      - shell: bash
+        run: ls -l new/*; sha256sum new/* 2>/dev/null || shasum -a 256 new/*       # 묶은 파일이 그 파일인지 나중에 견줄 수 있게
       - if: runner.os == 'macOS'
         run: |
           mkdir t u; ditto -x -k old/*.zip t; ditto t/*/"Karly Music Player.app" u/"Karly Music Player.app"

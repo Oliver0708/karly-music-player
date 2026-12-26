@@ -43,6 +43,19 @@ CHILD = textwrap.dedent('''
     sys.modules["webview"] = types.SimpleNamespace(create_window=lambda *a, **k: win, start=start)
     sys.argv = ["karly"]; m.main(); print("main이 돌아옴"); real(4)
 ''')
+# 창이 닫히며 연결이 끊긴 것만 조용히, 다른 오류는 그대로 적힘
+sys.path.insert(0, str(ROOT))
+import asyncio, io, logging
+from karly_app.main import hung_up
+said = io.StringIO(); h = logging.StreamHandler(said); logging.getLogger().addHandler(h); loop = asyncio.new_event_loop(); loop.set_exception_handler(hung_up)
+class Pipe:
+    def __init__(s, e): s.e = e
+    def _call_connection_lost(s): raise s.e
+    def other(s): raise s.e
+for fn in (Pipe(ConnectionResetError(10054, "끊김"))._call_connection_lost, Pipe(ValueError("진짜"))._call_connection_lost, Pipe(ConnectionResetError("딴 데"))._call_connection_lost.__self__.other):
+    loop.call_soon(fn)
+loop.call_soon(loop.stop); loop.run_forever(); loop.close(); logging.getLogger().removeHandler(h); said = said.getvalue()
+assert said.count("Exception in callback") == 2 and "진짜" in said and "딴 데" in said and "10054" not in said, said
 for mode in ("cmdq", "close"):
     home = tempfile.mkdtemp()
     env = {**os.environ, "HOME": home, "USERPROFILE": home, "APPDATA": home, "LOCALAPPDATA": home, "XDG_DATA_HOME": home, "XDG_CONFIG_HOME": home, "XDG_CACHE_HOME": home, "PYTHONIOENCODING": "utf-8"}
