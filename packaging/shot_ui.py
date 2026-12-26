@@ -58,7 +58,7 @@ def go():
     try:
         w, core = wins[0], cores[0]
         run = lambda c: asyncio.run_coroutine_threadsafe(c, core.loop).result(60)
-        js = lambda code: w.evaluate_js(code)
+        js = lambda code: w.run_js(code)             # evaluate_js는 화면의 보안 규칙(eval 금지)에 막힘
 
         def shot(name):
             time.sleep(1.5)
