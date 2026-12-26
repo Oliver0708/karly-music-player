@@ -13,7 +13,7 @@ async def main():
     st=lambda u:urllib.parse.parse_qs(urllib.parse.urlparse(u).query)["state"][0]
     async def hit(state,**q):
         async with aiohttp.ClientSession() as h, h.get(f"http://127.0.0.1:{P}/callback",params={"state":state,**q}) as r:
-            t=await r.text(); seen.append(t); assert r.content_type=="text/html" and "http" not in t and not any(v in t for v in q.values()) and state not in t; return r.status
+            t=await r.text(); seen.append(t); assert r.content_type=="text/html" and t.count("http")==(0 if "승인이 끝났어요" in t else 1) and not any(v in t for v in q.values()) and state not in t; return r.status
     a=asyncio.create_task(g.login("d",browser=urls.append)); await asyncio.sleep(.3)
     b=asyncio.create_task(g.login("d",browser=urls.append)); await asyncio.sleep(.4)
     assert (await a)["reason"]=="replaced" and len(urls)==2

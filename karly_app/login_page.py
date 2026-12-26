@@ -1,6 +1,6 @@
 """디스코드 승인 뒤 브라우저에 나오는 마무리 화면. 앱과 같은 색과 레코드 모양.
 
-이 화면을 준 뒤 PC 안 서버는 바로 닫히므로 그림, 글꼴, 스타일을 모두 이 안에 넣습니다(밖에서 받아 오는 것 없음).
+이 화면을 준 뒤 PC 안 서버는 바로 닫히므로 그림, 글꼴, 스타일을 모두 이 안에 넣습니다(밖에서 받아 오는 것 없음, 누르는 링크만 있음).
 주소창에 남은 일회용 로그인 코드는 화면이 뜨자마자 지웁니다.
 """
 from __future__ import annotations
@@ -8,6 +8,10 @@ from __future__ import annotations
 import secrets
 
 from aiohttp import web
+
+RICK = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"       # 장난: 취소했거나 옛 창을 누른 사람에게
+SONG = f'<a href="{RICK}" rel="noreferrer">{{}}</a>'
+EXTRA = {"cancel": SONG.format("위로곡 한 곡 듣고 가기"), "old": SONG.format("여기까지 온 김에 한 곡 듣기")}
 
 PAGES = {     # 종류: (제목, 설명, 가운데 표시, 색, 레코드가 도는지)
     "ok": ("디스코드 승인이 끝났어요", "이 창은 닫고 Karly로 돌아가세요.<br>로그인은 Karly가 마저 할게요.",
@@ -35,18 +39,20 @@ main{{display:flex;flex-direction:column;align-items:center}}
 .brand{{margin:0 0 6px;color:#A78BFA;font-size:14px;font-weight:700}}
 h1{{margin:0 0 10px;font-size:26px;line-height:1.35;font-weight:800;word-break:keep-all}}
 p{{margin:0;color:#C9C6D4;word-break:keep-all}}
+a{{display:inline-flex;align-items:center;min-height:46px;margin-top:26px;padding:0 22px;border-radius:23px;background:#A78BFA;color:#120A2A;font-weight:700;text-decoration:none}}
+a:hover{{background:#BBA5FC}}a:focus-visible{{outline:3px solid #ECEAF2;outline-offset:3px}}
 @keyframes turn{{to{{transform:rotate(1turn)}}}}
 @media (prefers-reduced-motion:reduce){{.spin .shine{{animation:none}}}}
 </style></head><body><main>
 <div class="record{spin}" aria-hidden="true"><div class="disc"></div><div class="shine"></div><div class="label"><div class="mark"><svg viewBox="0 0 24 24">{icon}</svg></div></div></div>
-<div class="brand">Karly</div><h1>{title}</h1><p>{text}</p>
+<div class="brand">Karly</div><h1>{title}</h1><p>{text}</p>{extra}
 </main><script nonce="{nonce}">try{{history.replaceState(null,"",location.pathname)}}catch(e){{}}</script></body></html>"""
 
 
 def page(kind: str, status: int = 200) -> web.Response:
     title, text, icon, color, spin = PAGES[kind]
     nonce = secrets.token_urlsafe(12)
-    html = HTML.format(title=title, text=text, icon=icon, color=color, spin=" spin" if spin else "", nonce=nonce)
+    html = HTML.format(title=title, text=text, extra=EXTRA.get(kind, ""), icon=icon, color=color, spin=" spin" if spin else "", nonce=nonce)
     return web.Response(text=html, content_type="text/html", charset="utf-8", status=status, headers={
         "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": f"default-src 'none'; img-src data:; style-src 'nonce-{nonce}'; "

@@ -54,7 +54,11 @@ jobs:
           mkdir -p ~/Applications && ditto t/*/"Karly Music Player.app" ~/Applications/"Karly Music Player.app"
           security add-generic-password -s "Karly Music Player" -a device-token -w test
           open ~/Applications/"Karly Music Player.app"; sleep 25
-          pgrep -f "Karly Music Player.app/Contents/MacOS" || { echo "app is not running"; cat ~/Library/Logs/Karly/karly.log; exit 1; }
+          pgrep -f "Karly Music Player.app/Contents/MacOS" || {
+            echo "app is not running"; cat ~/Library/Logs/Karly/karly.log; ps ax | grep -i karly
+            for f in $(ls -t ~/Library/Logs/DiagnosticReports/Karly* 2>/dev/null | head -1 | tr ' ' '?'); do head -c 6000 "$f"; done
+            log show --last 2m --predicate 'process CONTAINS "Karly"' --style compact | tail -40
+            (~/Applications/"Karly Music Player.app/Contents/MacOS/Karly Music Player" & P=$!; sleep 15; kill -0 $P && echo "runs when started directly"; kill $P) 2>&1 | tail -60; exit 1; }
           screencapture -x screen.png || true
           osascript -e 'tell application "System Events" to get name of windows of process "Karly Music Player"' || true
           cat ~/Library/Logs/Karly/karly.log

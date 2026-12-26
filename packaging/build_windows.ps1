@@ -6,8 +6,7 @@ param([string]$FfmpegDir = "", [switch]$Clean)
 $ErrorActionPreference = "Stop"
 $Here = $PSScriptRoot; $Root = Split-Path $Here
 if ($Clean) { Remove-Item -Recurse -Force "$Here\.buildenv", "$Here\build", "$Here\dist" -ErrorAction SilentlyContinue; Write-Host "빌드 파일을 지웠어요."; exit 0 }
-$py = if (Get-Command python -ErrorAction SilentlyContinue) { @("python") } else { @("py", "-3") }
-& $py[0] @($py | Select-Object -Skip 1) -m venv "$Here\.buildenv"
+if (Get-Command python -ErrorAction SilentlyContinue) { python -m venv "$Here\.buildenv" } else { py -3 -m venv "$Here\.buildenv" }
 if ($LASTEXITCODE -ne 0) { throw "파이썬을 찾지 못했어요" }
 & "$Here\.buildenv\Scripts\python" -m pip install -q --no-cache-dir --upgrade pip
 & "$Here\.buildenv\Scripts\pip" install -q --no-cache-dir -r "$Root\requirements.txt" pyinstaller

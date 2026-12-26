@@ -25,6 +25,11 @@ def _logging() -> None:
     handlers: list[logging.Handler] = [h] + ([logging.StreamHandler()] if sys.stderr is not None else [])
     logging.basicConfig(level=logging.INFO, handlers=handlers,
                         format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    # 묶은 앱에는 글자 창이 없어서, 앱을 끝내는 오류가 아무 데도 안 남음. 기록에 남겨 둠
+    log = logging.getLogger("karly")
+    sys.excepthook = lambda t, e, tb: log.critical("앱이 멈춘 오류", exc_info=(t, e, tb))
+    threading.excepthook = lambda a: log.error("스레드 오류", exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
+    log.info("%s %s 시작 (%s)", APP_NAME, APP_VERSION, sys.platform)
 
 
 def main() -> None:
