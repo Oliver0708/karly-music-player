@@ -189,7 +189,7 @@ def all_of_it(tag=""):
     step(tag + "끌어서 옮기기", near(r, (r0[0] + 70, r0[1] + 45, r0[2] + 70, r0[3] + 45), 12) and (r[2] - r[0], r[3] - r[1]) == (r0[2] - r0[0], r0[3] - r0[1]), f"{r0} -> {r}")
     # 가장자리로 크기 바꾸기
     for name, at, by, side in (("오른쪽", lambda r: (r[2] - 3, r[1] + 250), (60, 0), 2), ("아래", lambda r: (r[0] + 300, r[3] - 3), (0, 40), 3), ("위", lambda r: (r[0] + 300, r[1] + 1), (0, 30), 1), ("왼쪽", lambda r: (r[0] + 3, r[1] + 250), (-30, 0), 0)):
-        b = a.place(); drag(*at(b), *by); r = a.rect(); moved = sum(by)
+        b = a.place(h=round(520 * s)); drag(*at(b), *by); r = a.rect(); moved = sum(by)
         step(tag + f"{name} 가장자리", abs(r[side] - b[side] - moved) <= 12 and all(r[i] == b[i] for i in range(4) if i != side), f"{b} -> {r}")
     # 최대화와 돌아오기: 화면을 딱 채우고, 돌아오면 한 칸도 안 달라짐
     b = a.place()
@@ -248,10 +248,11 @@ def all_of_it(tag=""):
 try:
     all_of_it()
     # 안 되는 컴퓨터, 설정에서 끈 경우: 원래 제목 줄. 버튼과 옮기기도 원래대로
-    for name, a in (("못 그리는 척", Win("--bar-fail")), ("설정에서 끔", Win(own_bar=False))):
-        if step(f"{name}: 창이 뜸", a.find(), a.log()[-1500:] if not a.h else ""):
+    for name, a in (("못 그리는 척", lambda: Win("--bar-fail")), ("설정에서 끔", lambda: Win(own_bar=False))):
+        a = a()                    # 하나씩: 앱은 한 번에 하나만 뜸
+        if step(f"{name}: 창이 뜸", a.find(), "" if "화면이 떴어요" in a.log() else a.log()[-1500:]):
             r = a.place(); c = a.client()
-            step(f"{name}: 원래 제목 줄", c[1] - r[1] >= 20 and a.hit(c[0] + 300, r[1] + 16) == "CAPTION" and "제목 줄: 원래대로" in a.log(), f"{r} {c}")
+            step(f"{name}: 원래 제목 줄", c[1] - r[1] >= 20 and a.hit(c[0] + 300, r[1] + 16) == "CAPTION" and "제목 줄: 원래대로" in a.log(), f"{r} {c} {a.hit(c[0] + 300, r[1] + 16)} {a.log()[-500:]}")
             step(f"{name}: 화면이 그 아래를 다 채움", close_to(color(c[0] + 5, c[1] + 60), "#0a0a0d"), color(c[0] + 5, c[1] + 60))
             picture("off")
             drag(c[0] + 300, r[1] + 16, 50, 30); step(f"{name}: 옮기기", near(a.rect(), (r[0] + 50, r[1] + 30, r[2] + 50, r[3] + 30), 12), str(a.rect()))

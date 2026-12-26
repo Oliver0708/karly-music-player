@@ -228,7 +228,8 @@ class Strip:
         self.api.release()
         return old()
 
-    ON = {NCCALCSIZE: _calc, NCHITTEST: _hit, NCMOVE: _move, NCLEAVE: _leave, NCDOWN: _down, NCDBL: _down, NCUP: _up, NCRDOWN: lambda s, w, l, old: 0 if w in BUTTONS else old(),
+    ON = {NCCALCSIZE: _calc, NCHITTEST: _hit, NCMOVE: _move, NCLEAVE: _leave, NCDOWN: _down, NCDBL: _down, NCUP: _up, NCRDOWN: lambda s, w, l, old: 0 if w in BUTTONS or w == HTCAPTION else old(),      # 윈도우에 넘기면 떼는 것을 윈도우가 가져가서 메뉴를 못 띄움
+         
           NCRUP: _right, POSCHANGING: _changing, POSCHANGED: _changed, SIZE: _sized, ACTIVATE: _active, DPICHANGED: _dpi, TITLEINFO: _info, NCDESTROY: _gone}
 
 
@@ -577,6 +578,7 @@ class Frame:
             elif self.real:
                 self.real.stop()
         except Exception as e:
+            on = False
             log.warning("원래 제목 줄을 씀: %s %s", type(e).__name__, e)
             try:
                 self.real and self.real.stop()

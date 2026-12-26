@@ -75,6 +75,7 @@ a.said.clear(); s.message(f.NCDOWN, f.HTCLOSE, 0); s.message(f.NCLEAVE, 0, 0); s
 for m in (f.NCDOWN, f.NCDBL, f.NCUP):
     a.said.clear(); s.message(m, f.HTCAPTION, 0); assert ("old", m, f.HTCAPTION) in a.said, "옮기기와 두 번 누르기는 윈도우가"
     a.said.clear(); s.message(m, f.HTMAX, 0); assert not [x for x in a.said if x[0] == "old"], "버튼은 윈도우가 옛 모양 버튼을 그리지 않게 앱이"
+a.said.clear(); assert s.message(f.NCRDOWN, f.HTCAPTION, at(-5, 60)) == 0 and not a.said      # 누른 것을 윈도우에 넘기면 뗀 것이 안 옴
 a.said.clear(); s.message(f.NCRUP, f.HTCAPTION, at(-5, 60)); assert ("menu", -5, 60) in a.said
 s.message(f.NCMOVE, f.HTMAX, 0); assert s.hover == f.HTMAX; s.message(f.NCMOVE, f.HTCAPTION, 0); assert s.hover == 0
 s.message(f.NCMOVE, f.HTMIN, 0); s.message(f.SIZE, 1, 0); assert s.hover == 0, "최소화했다 오면 버튼이 눌린 색으로 안 남음"
@@ -143,4 +144,12 @@ for bad in (("", ""), ("#fff", "#000"), ("#ffffff", "red"), ("#ffffff #000000", 
     assert core.Core.window_bar(C(), *bad) == {"ok": False}
 assert core.Core.window_bar(C(), "#FFFFFF", "#000000")["ok"] and C.settings["bar_look"] == "#ffffff #000000" and C.seen == [("#ffffff", "#000000")]
 core.Core.bar_is(c := C(), True); assert c.bar is True and C.seen[-1] == ("bar", {"on": True})
+# 켠 다음에 잘못되면 되돌리고, 원래 제목 줄이라고 알림
+class Real:
+    def __init__(self, *a): self.on = False; self.stopped = 0
+    def start(self): self.on = True; return True
+    def stop(self): self.on = False; self.stopped += 1
+told = []; f.Mac = f.Windows = Real; fr = f.Frame.__new__(f.Frame)
+fr.fail, fr.w, fr.want, fr.colors, fr.which, fr.tell, fr.real = True, type("W", (), {"native": 1})(), lambda: True, lambda: "", lambda: "violet", told.append, None
+fr._apply(); assert told == [False] and fr.real is None; fr.fail = False; fr._apply(); assert told == [False, True] and fr.real.on
 print("맨 위 줄 시험 통과")
