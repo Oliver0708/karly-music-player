@@ -199,6 +199,7 @@ def main() -> int:
     try:
         put(after)
         old = subprocess.Popen([str(exe)], cwd=str(app.parent))
+        threading.Thread(target=old.wait, daemon=True).start()       # 끝난 앱을 바로 거둬야 도우미가 꺼진 줄 앎(친구들의 Mac에서는 Mac이 해 줌)
         check("옛 앱이 켜짐", bool(wait(lambda: "화면이 떴어요" in text(), 90)), text()[-1500:])
         print("  옛 앱:", next((x.split(" INFO ")[-1] for x in text().splitlines() if "시작 (" in x), "?"), flush=True)
         if MAC:

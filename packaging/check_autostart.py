@@ -188,7 +188,9 @@ time.sleep(4)
 me = (karly() or ["0"])[0]
 check("3 창이 화면에 없고 하던 창이 앞에 있음", not shown(me) and front() == was, f"보임 {shown(me)} 앞 {was} → {front()}")
 subprocess.run(["open", str(app)] if MAC else [str(exe)], timeout=30)
-check("4 또 열면 그 창이 나오고 앱은 하나", wait(lambda: shown(me), 15) and karly() == [me], f"{me} {karly()}")
+asked = time.time()                    # macOS 26 인텔 빌드 컴퓨터는 처음 한 번 창이 나오는 데 10초를 넘기기도 함(다시 해 본 여섯 번 다 나옴). 걸린 시간을 적어 둠
+check("4 또 열면 그 창이 나오고 앱은 하나", wait(lambda: shown(me), 40) and karly() == [me], f"{me} {karly()}")
+print(f"  창이 나오기까지 {time.time() - asked:.1f}초", flush=True)
 kill()
 check("5 로그아웃하면 앱은 닫히고 감시는 남음", by_hand("--logout-test") and wait(lambda: not karly(), 30) and entry() and "그대로 둠" in log(), log()[-1500:])
 # 다음에 컴퓨터를 켠 것처럼: 디스코드가 먼저 떠 있고 감시가 뒤에 켜짐
