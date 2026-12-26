@@ -1,0 +1,102 @@
+"""연관 재생: 대기열의 마지막 곡이 나오는 동안 비슷한 곡 5곡을 미리 골라 뒤에 붙임.
+
+칼리 음악봇과 같은 방식(마지막 유튜브 곡의 믹스 앞쪽)이지만, 최근에 들은 곡은 뺍니다.
+남는 곡이 없으면 그 전에 들은 다른 곡의 믹스에서 고릅니다. 최근 곡은 앱을 껐다 켜도 기억합니다(50곡, recent.json).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+
+from . import paths, search
+from .media import Track, video_id
+from .titles import clean, key
+
+log = logging.getLogger("karly.related")
+KEEP = 50                           # 이만큼의 최근 곡은 다시 고르지 않음
+PICK = 5
+MIN_S, MAX_S = 30, 15 * 60          # 짧은 영상과 한 시간짜리 모음은 뺌
+SEEDS = 4                           # 남는 곡이 없을 때 믹스를 찾아볼 곡 수
+
+
+class Recent:
+    """내가 들은 곡(최근 것이 뒤)."""
+
+    def __init__(self) -> None:
+        self.path = paths.data_dir() / "recent.json"
+        self.rows: list[dict] = []
+        try:
+            rows = json.loads(self.path.read_text(encoding="utf-8"))
+            self.rows = [r for r in rows if isinstance(r, dict) and r.get("title")][-KEEP:]
+        except (OSError, ValueError, TypeError):
+            pass
+
+    def add(self, t: Track) -> None:
+        """유튜브 같은 링크 곡만. 내 PC 파일은 경로가 남으므로 적지 않음."""
+        if t.kind != "web" or not t.page_url or (self.rows and self.rows[-1]["url"] == t.page_url):
+            return
+        self.rows = [r for r in self.rows if r["url"] != t.page_url]
+        self.rows.append({"url": t.page_url, "title": t.title, "artist": t.artist, "duration_ms": t.duration_ms, "thumb": t.thumb,
+                          "at": int(time.time())})
+        self.rows = self.rows[-KEEP:]
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.rows, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, self.path)
+        except OSError as e:
+            log.info("recent not saved: %s", e)
+
+    def ids(self) -> list[str]:
+        return [v for v in (video_id(r["url"]) for r in self.rows) if v]
+
+
+def _name(title: str) -> str:
+    return key(clean(title))
+
+
+def track_of(e: dict) -> Track:
+    """목록에서 읽은 곡. 음원 주소는 틀기 직전에 찾음(media.get_ready)."""
+    thumbs = e.get("thumbnails") or []
+    return Track(title=str(e.get("title") or "제목 없음")[:300], artist=str(e.get("channel") or e.get("uploader") or "")[:200],
+                 duration_ms=int((e.get("duration") or 0) * 1000), kind="web", page_url=f"https://www.youtube.com/watch?v={e['id']}",
+                 thumb=str((thumbs[-1] or {}).get("url") or "") if thumbs else f"https://i.ytimg.com/vi/{e['id']}/hqdefault.jpg")
+
+
+def choose(rows: list[dict], skip_ids: set[str], skip_names: set[str], n: int = PICK) -> list[Track]:
+    out: list[Track] = []
+    ids, names = set(skip_ids), set(skip_names)
+    for e in rows:
+        name, dur = _name(str(e.get("title") or "")), e.get("duration")
+        if e["id"] in ids or (name and name in names) or (dur and not MIN_S <= dur <= MAX_S) or e.get("live_status") == "is_live":
+            continue
+        if str(e.get("title")) in ("[Private video]", "[Deleted video]"):
+            continue
+        ids.add(e["id"])
+        names.add(name)
+        out.append(track_of(e))
+        if len(out) >= n:
+            break
+    return out
+
+
+def find(seeds: list[str], recent: Recent, queue: list[Track]) -> list[Track]:
+    """seeds: 믹스를 찾아볼 영상 ID, 앞의 것부터. 작업 스레드에서 부름. 유튜브가 안 되면 예외."""
+    skip = set(recent.ids()) | {v for v in (video_id(t.page_url) for t in queue) if v}
+    names = {_name(r["title"]) for r in recent.rows} | {_name(t.title) for t in queue}
+    names.discard("")
+    failed = None
+    for vid in list(dict.fromkeys(seeds))[:SEEDS]:
+        try:
+            rows = search.mix(vid)
+        except Exception as e:
+            failed = e
+            continue
+        got = choose(rows, skip | {vid}, names)
+        if got:
+            return got
+    if failed is not None:
+        raise failed
+    return []

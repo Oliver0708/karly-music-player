@@ -26,6 +26,10 @@ DEFAULTS: dict[str, Any] = {
     "repeat": "off",           # 반복: off | all(대기열 전체) | one(한 곡)
     "shuffle": False,          # 섞어서 재생
     "fade_s": 5,               # 곡이 저절로 넘어갈 때 겹치는 초(0~15, 0이면 끔). 칼리 음악봇과 같은 값
+    "related": False,          # 연관 재생: 대기열이 끝나 가면 비슷한 곡을 이어 붙임
+    "lyrics": True,            # 가사 보이기(LRCLIB에 곡 이름과 가수를 물어봄)
+    "skip_sponsors": True,     # 유튜브 영상의 광고, 음악 아닌 부분 건너뛰기(SponsorBlock)
+    "mp3": False,              # 지금 듣는 링크 곡을 MP3로 저장하는 버튼 보이기(mp3.py)
     "device_name": "",
     # 화면
     "bg_mode": "default",      # 배경: default | color | image

@@ -175,6 +175,38 @@ class PlayOrder:
         self.queue.insert(j, self.queue.pop(i))
         self.index = _at(self.queue, cur) if cur is not None else -1
 
+    def play_next(self, i: int) -> bool:
+        """i번을 지금 곡 바로 뒤로. 지금 곡이면 그대로."""
+        cur = self.current
+        if not 0 <= i < len(self.queue) or i == self.index:
+            return False
+        t = self.queue.pop(i)
+        at = _at(self.queue, cur) + 1 if cur is not None else 0
+        self.queue.insert(at, t)
+        self.index = at - 1 if cur is not None else -1
+        self._again = []
+        return True
+
+    def clear(self) -> int:
+        """지금 곡만 남기고 비움. 뺀 곡 수."""
+        cur, n = None if self._slid else self.current, len(self.queue)
+        self.queue = [cur] if cur is not None else []
+        self.index = 0 if cur is not None else -1
+        self._plain, self._again, self._slid = list(self.queue) if self.shuffle else [], [], False
+        return n - len(self.queue)
+
+    def drop(self, gone) -> bool:
+        """gone(곡)이 참인 곡을 뺌. 지금 곡은 안 뺌."""
+        cur = self.current
+        keep = [t for t in self.queue if t is cur or not gone(t)]
+        if len(keep) == len(self.queue):
+            return False
+        self.queue = keep
+        self.index = _at(keep, cur) if cur is not None else min(self.index, len(keep) - 1)
+        self._plain = _common(self._plain, keep)
+        self._again = _common(self._again, keep)
+        return True
+
     def _keep_plain(self) -> None:
         if not self._plain:
             self._plain = list(self.queue)

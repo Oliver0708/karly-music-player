@@ -12,6 +12,7 @@
   <nav class="side" aria-label="메뉴">
     <div class="brand"><span class="logo" aria-hidden="true">K</span><span class="brand-name">Karly Music Player</span><button class="fold-btn" id="side-fold" data-act="fold_side" aria-label="메뉴 접기" title="메뉴 접기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button></div>
     <button class="nav-item active" data-view="now" title="지금 듣는 곡"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg><span>지금 듣는 곡</span></button>
+    <button class="nav-item" data-view="pick" title="음악 고르기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-9-9.2C2 7.3 4.3 5 7 5c2 0 3.7 1.1 5 3 1.3-1.9 3-3 5-3 2.7 0 5 2.3 4 5.8-1.5 4.6-9 9.2-9 9.2z"/></svg><span>음악 고르기</span></button>
     <button class="nav-item" data-view="queue" title="대기열"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h12M3 18h8"/></svg><span>대기열</span></button>
     <button class="nav-item" data-view="library" title="내 음악 폴더"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6l2 3h8v13H4z"/></svg><span>내 음악 폴더</span></button>
     <button class="nav-item" data-view="settings" title="설정"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>설정</span></button>
@@ -49,6 +50,7 @@
         </div>
       </div>
       </div>
+      <div class="lyrics" id="lyrics" aria-label="가사" hidden><p id="ly-prev"></p><p id="ly-now" class="now"></p><p id="ly-next"></p></div>
       <div class="progress-wrap">
         <input type="range" id="seek" min="0" max="1000" value="0" aria-label="재생 위치">
         <div class="times"><span id="t-pos">0:00</span><span id="t-dur">0:00</span></div>
@@ -64,17 +66,28 @@
         <div class="ctl-right">
           <label class="vol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg><input type="range" id="volume" min="0" max="100" value="70" aria-label="음량"><output id="vol-num" for="volume">70%</output></label>
           <button class="btn discord" data-act="open_share" aria-label="음악 공유" title="음악 공유"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg><span>음악 공유</span></button>
+          <button class="icon-btn mode" id="more-btn" data-act="more" aria-label="곡 메뉴" aria-expanded="false" title="연관 재생, 가사, 배속"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/></svg></button>
         </div>
       </div>
       <p class="note" id="np-note"></p>
       <div class="up-next" id="up-next"><div class="up-head"><b id="up-title">다음 곡</b><button class="link-btn" id="up-more" data-view="queue" hidden></button></div><ol id="up-list"></ol></div>
     </section>
 
+    <!-- 음악 고르기: 즐겨찾기, 플레이리스트, 최근, 추천곡, 장르 -->
+    <section class="view" id="view-pick" hidden>
+      <h2>음악 고르기</h2>
+      <div class="seg pick-tabs" id="pick-tabs" role="group" aria-label="목록 고르기">
+        <button data-pick="fav">즐겨찾기</button><button data-pick="pl">플레이리스트</button><button data-pick="recent">최근</button><button data-pick="today">추천곡</button><button data-pick="genre">장르</button>
+      </div>
+      <p class="muted small" id="pick-note"></p>
+      <div id="pick-body"></div>
+    </section>
+
     <!-- 대기열 -->
     <section class="view" id="view-queue" hidden>
-      <h2>대기열</h2>
+      <div class="view-head"><h2>대기열</h2><button class="btn ghost small" id="queue-clear" data-act="clear_queue">비우기</button></div>
       <form class="add-row" id="add-form">
-        <input id="add-input" type="text" placeholder="유튜브 링크나 검색어 (칼리와 같은 방식으로 찾아요)" autocomplete="off">
+        <input id="add-input" type="text" placeholder="검색어, 유튜브 링크, 스포티파이 곡 링크 (링크는 여러 개도 돼요)" autocomplete="off">
         <button class="btn" type="submit">추가</button>
         <button class="btn ghost" type="button" data-act="pick_files">내 PC 파일 추가</button>
       </form>
@@ -126,6 +139,7 @@
         <h3>소리</h3>
         <label>곡이 저절로 넘어갈 때 겹치기<span class="field fade"><input id="s-fade_s" type="range" min="0" max="15" step="1" value="5"><output id="fade-num" for="s-fade_s">5초</output></span></label>
         <p class="muted small" id="fade-note"></p>
+        <label class="check" id="mp3-row"><input type="checkbox" id="s-mp3"> 곡 메뉴에 'MP3로 저장' 보이기 (내 음악 폴더에 저장하고, 안 골랐으면 다운로드 폴더에 둬요. 저장한 파일은 앱을 지워도 남아요)</label>
       </div>
       <div class="card">
         <h3>다 같이 듣기</h3>
@@ -187,6 +201,18 @@
   </aside>
 </div>
 
+<!-- 곡 메뉴: 재생 화면의 점 세 개 버튼 -->
+<div class="more-panel" id="more-panel" role="dialog" aria-label="곡 메뉴" hidden>
+  <div class="more-save"><button class="chip-btn" id="fav-btn" data-act="fav" aria-pressed="false"></button><button class="chip-btn" data-act="open_pl">플레이리스트에 담기</button><button class="chip-btn" id="mp3-btn" data-act="mp3" hidden>MP3로 저장</button></div>
+  <label class="switch"><span><b>연관 재생</b><small id="more-related">대기열이 끝나 가면 비슷한 곡을 이어 붙여요</small></span><input type="checkbox" id="m-related"></label>
+  <label class="switch"><span><b>가사 보기</b><small id="more-lyrics"></small></span><input type="checkbox" id="m-lyrics"></label>
+  <div class="sync" id="more-sync" hidden><span id="sync-num">싱크 0초</span>
+    <button class="chip-btn" data-act="lyric_sync" data-ms="-1000" aria-label="가사 1초 빨리">-1</button><button class="chip-btn" data-act="lyric_sync" data-ms="-500" aria-label="가사 0.5초 빨리">-0.5</button><button class="chip-btn" data-act="lyric_sync" data-ms="500" aria-label="가사 0.5초 늦게">+0.5</button><button class="chip-btn" data-act="lyric_sync" data-ms="1000" aria-label="가사 1초 늦게">+1</button><button class="chip-btn" data-act="lyric_sync" data-ms="0">처음</button></div>
+  <label class="switch"><span><b>광고 구간 건너뛰기</b><small id="more-skips">유튜브 영상의 광고와 음악 아닌 부분</small></span><input type="checkbox" id="m-skip_sponsors"></label>
+  <div class="speed"><b>배속</b><div class="speeds" id="speeds" role="group" aria-label="배속"></div></div>
+  <p class="muted small">가사는 LRCLIB에서 찾고(곡 이름, 가수를 보내요), 건너뛸 구간은 SponsorBlock에서 찾아요(영상 번호를 그대로 보내지 않아요).</p>
+</div>
+
 <!-- 맨 아래 소식 줄 -->
 <div class="ticker" id="ticker" hidden>
   <div class="tk-view" id="tk-view"><div class="tk-move" id="tk-move"><span id="tk-a"></span><span id="tk-b" aria-hidden="true"></span></div></div>
@@ -218,6 +244,17 @@
     <pre class="copied" id="copied-text"></pre>
     <p class="muted small" id="copied-note">디스코드 채팅창에 붙여넣으면 돼요.</p>
     <div class="dialog-actions"><button class="btn ghost" data-act="copy_link">다시 복사</button><button class="btn" data-act="close_modal">닫기</button></div>
+  </div>
+</div>
+
+<!-- 플레이리스트에 담기 -->
+<div class="modal" id="pl-modal" hidden role="dialog" aria-label="플레이리스트에 담기">
+  <div class="dialog small">
+    <h2>플레이리스트에 담기</h2>
+    <div class="share-track" id="pl-song"></div>
+    <div class="pl-choices" id="pl-choices"></div>
+    <form class="add-row" id="pl-new-form"><input id="pl-new" type="text" maxlength="100" placeholder="새 플레이리스트 이름" autocomplete="off"><select id="pl-new-where" aria-label="어디에 둘지"><option value="karly">칼리와 같이</option><option value="pc">이 PC에만</option></select><button class="btn" type="submit">만들고 담기</button></form>
+    <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">닫기</button></div>
   </div>
 </div>
 

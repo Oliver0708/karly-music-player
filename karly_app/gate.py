@@ -26,6 +26,7 @@ from . import APP_VERSION, PROTO, login_page
 from .encoder import opus_frames
 from .media import Track
 from .net import http_base, ssl_for
+from .timeline import Timeline
 
 log = logging.getLogger("karly.gate")
 VER = {"proto": PROTO, "app_version": APP_VERSION}
@@ -314,7 +315,8 @@ class ShareRun:
 
     def __init__(self, url: str, pin: str, token: str, track: Track, guild_id: str, start_ms: int,
                  fallback: Optional[str], emit: Emit,
-                 prepare: Optional[Callable[[Track], Awaitable[Track]]] = None, fade_ms: int = 0, fade_in: bool = False):
+                 prepare: Optional[Callable[[Track], Awaitable[Track]]] = None, fade_ms: int = 0, fade_in: bool = False,
+                 speed: float = 1.0):
         self.url, self.pin, self.token = url, pin, token
         self.track, self.guild_id, self.start_ms, self.fallback = track, guild_id, int(start_ms), fallback
         self.emit = emit
@@ -323,6 +325,7 @@ class ShareRun:
         # 합쳐서 정한 길이가 되게 반씩. 보내는 조각 수와 위치는 그대로라 이어받기에는 영향이 없음
         self.half_s = fade_ms / 2000
         self.fade_in = fade_in
+        self.speed = speed
         self.ws: Optional[aiohttp.ClientWebSocketResponse] = None
         self.phase = "starting"      # starting | queued | live | paused | karly | finished | denied | error
         self.reason = ""
@@ -374,6 +377,13 @@ class ShareRun:
     async def seek(self, pos_ms: int) -> None:
         if self.phase in ("live", "paused"):
             self._seek_to = max(0, int(pos_ms))
+
+    def set_speed(self, v: float) -> None:
+        """배속: 지금 들리는 자리부터 새 빠르기로 다시 보냄. 위치는 늘 곡 안의 자리라 칼리가 이어받아도 맞음."""
+        if v != self.speed:
+            self.speed = v
+            if self.phase in ("live", "paused") and self._seek_to is None:
+                self._seek_to = self.played_ms
 
     async def stop(self) -> None:
         """서버 재생 끝내기: 칼리도 멈춤."""
@@ -492,7 +502,8 @@ class ShareRun:
             restarted = False
             fades = (fade_in_s, self.half_s) if self.half_s else ()
             fade_in_s = 0.0                              # 자리를 옮긴 뒤에는 바로 제 크기로
-            async for opus in opus_frames(self.track, pos_ms / 1000, self.bitrate_k, self.lufs, *fades):
+            line = Timeline(pos_ms, self.speed, self.track.skips)
+            async for opus in opus_frames(self.track, line, self.bitrate_k, self.lufs, *fades):
                 if self._stop:
                     break
                 if self._seek_to is not None:            # 위치 이동: 칼리 버퍼를 비우고 그 자리부터 다시 인코딩
@@ -517,9 +528,9 @@ class ShareRun:
                     t0 += late - PREBUFFER_FRAMES * FRAME_MS / 1000
                 elif late < 0:
                     await asyncio.sleep(-late)
-                frame_pos = pos_ms + seq * FRAME_MS
+                frame_pos = line.at(seq * FRAME_MS)
                 await self.ws.send_bytes(HEADER.pack(seq, frame_pos) + opus)
-                self.sent_ms = frame_pos + FRAME_MS
+                self.sent_ms = line.at((seq + 1) * FRAME_MS)
                 seq += 1
             if restarted:
                 continue

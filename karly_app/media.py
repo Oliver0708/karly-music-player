@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeou
 from dataclasses import asdict, dataclass, field
 from typing import Optional
 
-from . import paths
+from . import paths, search
 
 AUDIO_EXT = {".flac", ".wav", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif", ".alac", ".wma", ".dsf", ".ape"}
 LENGTH_TOLERANCE_MS = 5000          # 칼리 접속구와 같은 기준
@@ -51,12 +51,15 @@ class Track:
     ready_at: float = 0.0          # 유튜브가 음원 주소를 열어 주는 시각. 그 전에 열면 403
     found_at: float = 0.0          # 음원 주소를 찾은 시각
     thumb: str = ""
+    skips: list = field(default_factory=list)   # 건너뛸 구간 [(시작, 끝)] ms. 처음 틀 때 찾음(sponsor)
+    skips_known: bool = False
+    auto: bool = False             # 연관 재생이 붙인 곡
     cover: str = ""                # 저장해 둔 앨범 커버 이름(ImageCache). 없으면 색으로 그림
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
 
     def public(self) -> dict:
         d = asdict(self)
-        for k in ("headers", "ready_at", "found_at", "thumb"):
+        for k in ("headers", "ready_at", "found_at", "thumb", "skips_known"):
             d.pop(k, None)
         if self.kind == "web":
             d.pop("src", None)                   # 만료되는 음원 주소는 화면에 안 보냄
@@ -184,9 +187,24 @@ def skip_wait(info: dict, page: str, opts: dict) -> dict:
     return info
 
 
+YT_LINK = re.compile(r"(?:youtube\.com/(?:watch\?(?:[^#\s]*&)?v=|shorts/|live/|embed/)|youtu\.be/)([\w-]{11})(?![\w-])")
+
+
+def video_id(url: str) -> str:
+    """유튜브 링크의 영상 ID. 유튜브가 아니면 빈 글."""
+    m = YT_LINK.search(url or "")
+    return m[1] if m else ""
+
+
 def from_web(query: str) -> Track:
-    """유튜브 등 링크나 검색어 → 곡. 칼리처럼 yt-dlp로 음원 주소를 찾음."""
+    """유튜브 등 링크나 검색어 → 곡. 칼리처럼 yt-dlp로 음원 주소를 찾음. 검색어와 스포티파이 링크는 원곡을 골라서."""
     import yt_dlp
+    if not search.is_link(query) or search.SPOTIFY.match(query):
+        query = (search.spotify_query(query) if search.is_link(query) else None) or query
+        try:
+            query = search.find_song(query) or query
+        except Exception:
+            pass                            # 고르지 못하면 유튜브의 첫 결과(default_search)
     with yt_dlp.YoutubeDL(_ydl_opts()) as ydl:
         info = ydl.extract_info(query, download=False)
     if info.get("entries"):
@@ -249,6 +267,11 @@ def refresh(track: Track) -> Track:
         return track
     fresh = from_web(track.page_url)
     track.src, track.headers = fresh.src, fresh.headers
+    if not track.fmt:                       # 목록에서 온 곡: 이제야 자세한 정보를 앎
+        track.page_url = fresh.page_url or track.page_url      # 스포티파이 링크로 담은 곡은 여기서 유튜브 주소를 앎
+        track.title, track.artist, track.album, track.fmt = fresh.title, fresh.artist, fresh.album, fresh.fmt
+        track.duration_ms = fresh.duration_ms or track.duration_ms
+        track.thumb = track.thumb or fresh.thumb
     track.ready_at, track.found_at = fresh.ready_at, fresh.found_at
     return track
 
@@ -284,12 +307,12 @@ def find_fallback(track: Track) -> Optional[str]:
     return None
 
 
-def fade_ms(seconds: int, track: Track, nxt: Optional[Track] = None) -> int:
-    """곡이 저절로 넘어갈 때 겹칠 길이. 길이를 모르는 곡은 0, 짧은 곡은 그 곡의 4분의 1까지(음악봇과 같은 규칙)."""
+def fade_ms(seconds: int, track: Track, nxt: Optional[Track] = None, speed: float = 1.0) -> int:
+    """곡이 저절로 넘어갈 때 겹칠 길이(실제 시간). 길이를 모르는 곡은 0, 짧은 곡은 그 곡의 4분의 1까지(음악봇과 같은 규칙)."""
     if track.duration_ms <= 0:
         return 0
     short = min(t.duration_ms for t in (track, nxt) if t and t.duration_ms > 0)
-    return min(max(0, int(seconds)) * 1000, short // 4)
+    return min(max(0, int(seconds)) * 1000, int(short / speed) // 4)
 
 
 def ffmpeg_input_args(track: Track, start_s: float) -> list[str]:

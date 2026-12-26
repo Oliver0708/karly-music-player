@@ -17,6 +17,8 @@ from .core import Core
 
 METHODS = {
     "snapshot", "add_files", "add_web", "play_index", "toggle", "next", "prev", "seek", "set_volume", "set_mode", "remove", "move",
+    "play_next", "clear_queue", "set_speed", "set_lyric_sync",
+    "lib_refresh", "lib_act", "lib_play", "lib_genre", "save_mp3", "stop_mp3",
     "library", "share_link", "check_share", "start_together", "resend", "handoff", "stop_together",
     "send_chat", "report", "login", "pair", "logout", "save_settings", "set_look", "clear_background", "open_download", "close_app",
 }

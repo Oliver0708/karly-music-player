@@ -14,6 +14,7 @@ import time
 from typing import Callable, Optional
 
 from .media import Track, ffmpeg_input_args, tool
+from .timeline import Timeline
 
 log = logging.getLogger("karly.player")
 CHANNELS = 2
@@ -40,8 +41,9 @@ def _pick_rate(want: int) -> int:
 class Voice:
     """스피커로 나가는 곡 하나. 곡이 겹치는 동안에는 둘이 같이 나감(저마다 자기 샘플레이트로)."""
 
-    def __init__(self, track: Track, start_ms: int, gen: int):
-        self.track, self.base_ms, self.gen = track, max(0, int(start_ms)), gen
+    def __init__(self, track: Track, start_ms: int, gen: int, speed: float = 1.0):
+        self.line = Timeline(start_ms, speed, track.skips)       # 배속과 건너뛸 구간: 내보낸 만큼이 곡의 어디인지
+        self.track, self.base_ms, self.gen = track, self.line.start_ms, gen
         self.rate = _pick_rate(track.sample_rate or 48000)
         self.frames = 0                          # 내보낸 샘플 수
         self.go = threading.Event()              # 다음 곡은 미리 풀어 놓고 이 신호를 기다림
@@ -54,7 +56,12 @@ class Voice:
 
     @property
     def pos_ms(self) -> int:
-        return self.base_ms + int(self.frames * 1000 / self.rate)
+        return self.line.at(self.frames * 1000 / self.rate)
+
+    @property
+    def left_ms(self) -> float:
+        """끝까지 남은 실제 시간(배속과 건너뛸 구간을 셈)."""
+        return self.line.length(self.track.duration_ms) - self.frames * 1000 / self.rate
 
     @property
     def done(self) -> bool:
@@ -83,17 +90,18 @@ class LocalPlayer:
         self.on_cross = on_cross        # 다음 곡과 겹치기 시작함(이때부터 다음 곡이 지금 곡)
         self.on_change = on_change
         self.volume = volume
+        self.speed = 1.0
         self.track: Optional[Track] = None
         self.playing = False
         self.paused = False
         self.out_rate = 0
         self._base_ms = 0
         self._threads: list[threading.Thread] = []
-        self._frames = 0                # 지금 곡에서 내보낸 샘플 수 (위치 계산)
         self._gen = 0                   # 사람이 곡이나 위치를 바꿀 때마다 늘어남(옛 스레드 정리). 겹쳐서 넘어갈 때는 그대로
         self._lock = threading.Lock()
         self._procs: set[subprocess.Popen] = set()
         self._voice: Optional[Voice] = None                     # 지금 곡
+        self._ended: Optional[Voice] = None                     # 끝까지 튼 곡(위치를 그 끝으로 보여 줌)
         self._tail: Optional[Voice] = None                      # 겹치며 작아지는 앞 곡
         self._plan: Optional[tuple[Track, int]] = None          # (다음 곡, 겹치는 ms)
         self._held: Optional[Voice] = None                      # 미리 풀어 둔 다음 곡
@@ -103,9 +111,21 @@ class LocalPlayer:
     # ---- 위치
     @property
     def position_ms(self) -> int:
-        if not self.track or not self.out_rate:
+        v = self._voice or self._ended
+        if not self.track or v is None:
             return self._base_ms
-        return self._base_ms + int(self._frames * 1000 / self.out_rate)
+        return v.pos_ms
+
+    @property
+    def at_end(self) -> bool:
+        """끝까지 튼 채로 멈춰 있음(다시 누르면 처음부터여야 함)."""
+        v = self._ended
+        return v is not None and v.track.duration_ms > 0 and v.left_ms < 1500
+
+    @property
+    def left_ms(self) -> float:
+        v = self._voice
+        return v.left_ms if v else 0.0
 
     @property
     def gen(self) -> int:
@@ -113,30 +133,34 @@ class LocalPlayer:
 
     def state(self) -> dict:
         return {"playing": self.playing and not self.paused, "paused": self.paused,
-                "position_ms": self.position_ms, "out_rate": self.out_rate, "volume": self.volume,
+                "position_ms": self.position_ms, "speed": self.speed, "out_rate": self.out_rate, "volume": self.volume,
                 "null_output": self.null_output, "error": self.error, "fading": self._tail is not None}
 
     # ---- 조작
-    def play(self, track: Track, start_ms: int = 0) -> None:
+    def play(self, track: Track, start_ms: int = 0, paused: bool = False) -> None:
         self.stop()
         self.track = track
         with self._lock:
             self._gen += 1
-            v = Voice(track, start_ms, self._gen)
+            v = Voice(track, start_ms, self._gen, self.speed)
             v.go.set()
             self._take(v)
-        self.playing, self.paused, self.error = True, False, ""
+        self.playing, self.paused, self.error = True, paused, ""
         self._spawn(v)
 
     def _take(self, v: Voice) -> None:
         """v를 지금 곡으로."""
-        self._voice, self.track = v, v.track
-        self._base_ms, self._frames, self.out_rate, self.null_output = v.base_ms, v.frames, v.rate, v.null
+        self._voice, self._ended, self.track = v, None, v.track
+        self._base_ms, self.out_rate, self.null_output = v.base_ms, v.rate, v.null
 
     def _spawn(self, v: Voice) -> None:
         th = threading.Thread(target=self._run, args=(v,), daemon=True)
         self._threads = [t for t in self._threads if t.is_alive()] + [th]
         th.start()
+
+    def park(self, track: Track, pos_ms: int) -> None:
+        """틀지는 않고 자리만 잡아 둠: 재생을 누르면 그 자리부터."""
+        self.track, self._ended, self._base_ms = track, None, pos_ms
 
     def pause(self) -> None:
         if self.playing:
@@ -148,9 +172,15 @@ class LocalPlayer:
 
     def seek(self, pos_ms: int) -> None:
         if self.track:
-            was_paused = self.paused
-            self.play(self.track, pos_ms)
-            self.paused = was_paused
+            self.play(self.track, pos_ms, **({"paused": True} if self.paused else {}))
+
+    def set_speed(self, v: float) -> None:
+        """배속. 듣는 중이면 지금 자리에서 바로 바뀜(자리 옮기기와 같은 방식)."""
+        if v == self.speed:
+            return
+        self.speed = v
+        if self.playing:
+            self.seek(self.position_ms)
 
     def set_volume(self, v: float) -> None:
         self.volume = max(0.0, min(1.0, float(v)))
@@ -178,11 +208,11 @@ class LocalPlayer:
         with self._lock:
             keep = self.position_ms
             self._gen += 1
-            self._voice = self._tail = self._plan = None
+            self._voice = self._ended = self._tail = self._plan = None
             self._drop_held()
             self.playing = False
             self.paused = False
-            self._base_ms, self._frames, self.error = keep, 0, ""
+            self._base_ms, self.error = keep, ""
         self._close()
 
     def quit(self, timeout: float = 2.0) -> bool:
@@ -208,7 +238,7 @@ class LocalPlayer:
         if plan is None or v is not self._voice:
             return
         nxt, fade_ms = plan
-        left = v.track.duration_ms - v.pos_ms - fade_ms
+        left = v.left_ms - fade_ms
         if left > HOLD_MS:
             return
         with self._lock:
@@ -216,7 +246,7 @@ class LocalPlayer:
                 return
             if left > 0:
                 if self._held is None:                          # 조금 앞서 다음 곡을 풀어 놓기 시작
-                    self._held = Voice(nxt, 0, v.gen)
+                    self._held = Voice(nxt, 0, v.gen, self.speed)
                     self._spawn(self._held)
                 return
             held, self._plan = self._held, None
@@ -244,6 +274,7 @@ class LocalPlayer:
             return fail("ffmpeg가 없어요")
         cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
                *ffmpeg_input_args(v.track, v.base_ms / 1000), "-map", "0:a:0", "-vn",
+               *(["-af", ",".join(v.line.filters())] if not v.line.plain else []),
                "-ac", str(CHANNELS), "-ar", str(v.rate), "-f", "f32le", "pipe:1"]
         kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
         try:
@@ -298,8 +329,6 @@ class LocalPlayer:
                 raw = b""
                 with self._lock:
                     v.frames += n
-                    if v is self._voice:
-                        self._frames = v.frames
         except Exception as e:
             failed = True
             if live():                               # 이미 넘긴 옛 곡의 오류는 지금 곡에 표시하지 않음
@@ -320,7 +349,7 @@ class LocalPlayer:
             with self._lock:
                 mine = v.gen == self._gen and v is self._voice
                 if mine:
-                    self.playing, self._voice, self._plan = False, None, None
+                    self.playing, self._voice, self._ended, self._plan = False, None, v, None
                     self._drop_held()
                 faded = self._tail is v
                 if faded:

@@ -98,6 +98,15 @@ def _ffmpeg(tmp: str) -> str:
     kw = {"check": True, "timeout": 60, "capture_output": True, **media._no_window()}
     subprocess.run([ff, "-y", "-f", "lavfi", "-i", "sine=d=1:r=96000", "-sample_fmt", "s32", "-metadata", "title=한글 제목 ♪", tone], **kw)
     subprocess.run([ff, "-y", "-i", tone, "-af", "loudnorm", "-c:a", "libopus", cover], **kw)
+    # 배속과 광고 건너뛰기에 쓰는 거르개, MP3로 저장
+    from .timeline import Timeline
+    subprocess.run([ff, "-y", "-i", tone, "-af", ",".join(Timeline(0, 1.5, [(200, 700)]).filters()), "-f", "null", "-"], **kw)
+    try:
+        from . import mp3
+    except ImportError:
+        mp3 = None
+    if mp3 is not None:
+        subprocess.run([ff, "-y", "-i", tone, *mp3.QUALITY, os.path.join(tmp, "a.mp3")], **kw)
     if b"https" not in subprocess.run([ff, "-protocols"], **kw).stdout:
         raise RuntimeError("https를 못 여는 ffmpeg")
     # 유튜브 음원을 여는 것과 같은 방식으로 https를 실제로 열어 봄(작은 그림 하나)

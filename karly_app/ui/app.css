@@ -58,6 +58,10 @@ body{display:flex;flex-direction:column}
 .up-next.line li{height:32px;gap:8px;padding:0 8px;border-radius:8px}
 .up-next.line .sw{width:22px;height:22px;border-radius:4px}
 .up-next.line .tl-main{flex-direction:row;gap:8px;align-items:center}.up-next.line .tl-sub{flex:0 100 auto}.up-next.line .tl-title{flex:none;max-width:100%;font-size:13px}
+/* 가사: 앞, 지금, 다음 한 줄씩 */
+.lyrics{flex:none;text-align:center;display:flex;flex-direction:column;gap:calc(4px*var(--kc));min-width:0}
+.lyrics p{margin:0;height:calc(22px*var(--kc));line-height:calc(22px*var(--kc));font-size:calc(14px*var(--kc));color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lyrics p.now{height:calc(28px*var(--kc));line-height:calc(28px*var(--kc));font-size:calc(18px*var(--kc));font-weight:700;color:var(--strong)}
 .now-top{display:flex;flex-direction:column;gap:calc(22px*var(--k));flex:0 1 auto;min-height:0;overflow:hidden auto;margin:-18px -36px -20px;padding:18px 36px 20px}   /* 바깥 여백은 레코드 그림자가 잘리지 않게 */
 .now-top>*{flex:none}
 .np{display:flex;gap:calc(32px*var(--k));align-items:flex-end}
@@ -81,8 +85,8 @@ body{display:flex;flex-direction:column}
 .progress-wrap input{width:100%}
 .times{display:flex;justify-content:space-between;font-size:calc(12px*var(--kc));color:var(--muted)}
 input[type=range]{accent-color:var(--accent);height:6px}input[type=checkbox]{accent-color:var(--accent)}
-.controls{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
-.ctl-left,.ctl-right{display:flex;align-items:center;gap:10px}
+.controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ctl-left,.ctl-right{display:flex;align-items:center;gap:8px}
 .icon-btn{width:44px;height:44px;border:0;border-radius:50%;background:transparent;display:grid;place-items:center}
 .icon-btn:hover{background:var(--hover)}.icon-btn.small{width:32px;height:32px}
 /* 반복, 섞기: 켜지면 색과 아래 점으로 알림(색만으로 알리지 않게) */
@@ -93,7 +97,7 @@ input[type=range]{accent-color:var(--accent);height:6px}input[type=checkbox]{acc
 .field.fade{align-items:center;max-width:420px}.field.fade input{flex:1;padding:0}.field.fade output{width:44px;text-align:right;font-variant-numeric:tabular-nums}
 .play-btn{width:calc(60px*var(--kc));height:calc(60px*var(--kc));border:0;border-radius:50%;background:var(--accent);display:grid;place-items:center;color:var(--accent-ink)}
 .play-btn svg{width:24px;height:24px;stroke-width:2.6;fill:var(--accent-ink)}
-.vol{display:flex;align-items:center;gap:8px;color:var(--muted);min-width:0}.vol svg{flex:none}.vol input{width:calc(100px*var(--k));min-width:0}
+.vol{display:flex;align-items:center;gap:8px;color:var(--muted);min-width:0}.vol svg{flex:none}.vol input{width:calc(72px*var(--k));min-width:0}
 .vol output{width:38px;flex:none;text-align:right;font-size:13px;color:var(--sub);font-variant-numeric:tabular-nums}
 .btn{height:38px;padding:0 16px;border:0;border-radius:19px;background:var(--accent);color:var(--accent-ink);font-weight:700;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
 .btn.small{height:30px;padding:0 12px;font-size:12px}
@@ -182,6 +186,31 @@ input:focus,select:focus{outline:2px solid #5b4b99;outline-offset:0}
 @keyframes karly-wait{from{opacity:1}to{opacity:.45}}
 @media (prefers-reduced-motion:reduce){.play-btn.preparing{animation:none;opacity:.6}}
 
+/* ---- 곡 메뉴 */
+.more-panel{position:fixed;z-index:15;width:330px;max-width:calc(100vw - 16px);overflow:auto;background:#15151B;color:#ECEAF2;border:1px solid #2b2b35;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:12px;box-shadow:0 12px 40px #000b;
+--muted:#A6A3B3;--dim:#8B8898;--btn:#262531;--accent:#A78BFA;--accent-ink:#120A2A}
+.more-panel p{margin:0}
+.switch{display:flex;align-items:center;gap:12px;cursor:pointer}.switch span{flex:1;min-width:0;display:flex;flex-direction:column}.switch small{color:var(--muted);font-size:12px}
+.switch input{flex:none;-webkit-appearance:none;appearance:none;position:relative;width:38px;height:22px;margin:0;border-radius:11px;background:#3a3945;cursor:pointer}
+.switch input::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .12s}
+.switch input:checked{background:var(--accent)}.switch input:checked::after{transform:translateX(16px)}
+.switch input:focus-visible,.chip-btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.sync{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--muted)}.sync span{min-width:66px}.sync .chip-btn{min-width:34px;padding:0 7px}
+.speed{display:flex;flex-direction:column;gap:6px}.speeds{display:flex;gap:6px;flex-wrap:wrap}
+.chip-btn{height:30px;min-width:38px;padding:0 9px;border:0;border-radius:8px;background:var(--btn);font-size:12px;font-variant-numeric:tabular-nums}
+.chip-btn.on{background:var(--accent);color:var(--accent-ink);font-weight:700}
+.more-save{display:flex;gap:6px;flex-wrap:wrap}.more-save .chip-btn{flex:1 1 auto;height:34px;font-size:13px}.chip-btn:disabled{opacity:.45;cursor:default}
+/* ---- 음악 고르기 */
+.pick-tabs{max-width:100%;overflow-x:auto;margin-bottom:10px}.pick-tabs button{white-space:nowrap;padding:0 14px;flex:none}
+#pick-note:empty{display:none}.pick-acts{margin:0 0 10px}.pick-acts input{flex:1 1 140px}.main.narrow .pick-tabs button{padding:0 9px}.pick-h{font-size:14px;margin:14px 0 6px;color:var(--sub)}
+.genres{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.genre{height:72px;border:1px solid var(--line2);border-radius:12px;background:var(--card);color:var(--text);font-size:16px;font-weight:700}.genre:hover:not(:disabled){background:var(--card2)}.genre:disabled{opacity:.45;cursor:default}
+.pl-choices{display:flex;flex-direction:column;gap:6px;max-height:240px;overflow:auto}
+.pl-choice{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:42px;flex:none;padding:6px 12px;border:1px solid #2a2a35;border-radius:10px;background:#1B1B23;color:var(--text);text-align:left}
+.pl-choice:hover{background:#262531}.pl-choice span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pl-choice small{flex:none;color:var(--muted)}
+.view-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}.view-head h2{margin:0}
+.row-acts{display:flex;align-items:center;gap:6px;flex:none}
+
 /* ---- 접고 펼치기. 접으면 아이콘 줄이 남고, 좁은 창에서 펼치면(peek) 화면 위에 잠깐 겹쳐 뜸 */
 .rail{display:none;flex-direction:column;align-items:center;gap:4px;padding:6px 0}
 .rail-btn{position:relative;width:36px;height:36px;border:0;border-radius:8px;background:none;color:var(--muted);display:grid;place-items:center}
@@ -211,6 +240,7 @@ input:focus,select:focus{outline:2px solid #5b4b99;outline-offset:0}
 .main.narrow .record,.main.short .record{box-shadow:0 2px 10px #0009}
 .main.narrow .np,.main.short .np{gap:16px;align-items:center}
 .main.narrow .np-info,.main.short .np-info{gap:4px;padding:0}
+.main.low .np-info h1{font-size:26px;-webkit-line-clamp:2}
 .main.narrow .np-info h1{font-size:20px;-webkit-line-clamp:2}.main.short .np-info h1{font-size:20px;-webkit-line-clamp:2}
 .main.narrow .np-artist,.main.short .np-artist{font-size:13px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .main.stack .np{flex-direction:column}
@@ -223,11 +253,15 @@ input:focus,select:focus{outline:2px solid #5b4b99;outline-offset:0}
 .main.narrow .btn.discord[data-act=open_share]{width:38px;padding:0;flex:none;justify-content:center}
 .main.narrow .play-btn,.main.short .play-btn{width:48px;height:48px}.main.narrow .icon-btn:not(.small){width:38px;height:38px}.main.narrow .icon-btn.mode:not(.small){width:32px;height:36px}
 .main.narrow .ctl-left{gap:2px}.main.narrow .vol svg{display:none}.main.slim .controls{flex-wrap:wrap}.main.slim .ctl-right{flex:1 0 100%}
+/* 좁으면 곡 메뉴 버튼은 오른쪽 위 구석으로(아래 줄에 음량 자리를 남김) */
+.main.narrow #more-btn{position:absolute;right:-6px;top:-4px;width:34px;height:34px;z-index:2}.main.narrow:not(.stack) .np-info{padding-right:30px}
 .note:empty{display:none}
 .main.narrow .tb-flow,.main.short .tb-flow{display:none}
 .main.narrow .together-bar,.main.short .together-bar{padding:10px 12px;gap:6px}
 .main.slim .vol svg{display:none}.main.slim .ctl-right,.main.slim .controls,.main.slim .vol{gap:4px}.main.narrow .vol input{min-width:32px}
 .main.tiny .badges,.main.tiny .eyebrow,.main.tiny .tb-msg.usual{display:none}
+.main.low .lyrics p:not(.now),.main.tiny .lyrics{display:none}.main.narrow .lyrics p.now,.main.short .lyrics p.now{font-size:15px;height:22px;line-height:22px}
+.main.short .badge.extra{display:none}
 .main.tiny .np-info h1{font-size:16px}
 .main.tiny .together-bar{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between}
 .main.tiny .tb-actions .btn{height:30px;padding:0 12px;font-size:12px}

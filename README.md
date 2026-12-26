@@ -12,10 +12,11 @@
 |---|---|---|
 | 로그인 토큰 | 키체인 'Karly Music Player' | 자격 증명 관리자 'Karly Music Player' |
 | 설정(고른 배경 사진 포함) | ~/Library/Application Support/Karly | %APPDATA%\Karly |
-| 캐시 | ~/Library/Caches/Karly | %LOCALAPPDATA%\Karly\Cache |
+| 최근에 들은 링크 곡 50개, 가사 싱크, 이 PC에만 둔 즐겨찾기와 플레이리스트 | 설정과 같은 폴더 | 설정과 같은 폴더 |
+| 캐시(그림, 가사 200곡까지) | ~/Library/Caches/Karly | %LOCALAPPDATA%\Karly\Cache |
 | 기록 | ~/Library/Logs/Karly | %LOCALAPPDATA%\Karly\Logs |
 
-채팅 내용은 저장하지 않습니다. 앱의 **설정 → 모두 지우고 닫기**나 같이 들어 있는 지우기 파일로 전부 지워집니다. 디스코드와 칼리는 건드리지 않습니다.
+저장한 MP3는 사용자의 파일이라 앱을 지워도 남습니다. 채팅 내용은 저장하지 않습니다. 앱의 **설정 → 모두 지우고 닫기**나 같이 들어 있는 지우기 파일로 전부 지워집니다. 디스코드와 칼리는 건드리지 않습니다.
 
 ## 소스로 켜기
 
@@ -38,7 +39,9 @@ bash uninstall_dev.sh             # .venv와 앱이 남긴 것 지우기
 ## 폴더
 
 ```
-karly_app/    앱 (core 중심, gate 칼리 연결, player 재생, media 곡 정보, encoder 인코딩, ui 화면)
+karly_app/    앱 (core 중심, gate 칼리 연결, player 재생, media 곡 정보, encoder 인코딩, timeline 배속과 건너뛰기,
+              related 연관 재생, search 곡 찾기, lyrics 가사, sponsor 광고 구간,
+              library 즐겨찾기와 플레이리스트, mp3 MP3로 저장(이 파일만 지우면 빠짐), ui 화면)
 packaging/    묶기
 uninstall/    설치와 지우기
 tests/        시험

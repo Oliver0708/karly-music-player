@@ -41,10 +41,13 @@ function handle({kind, data}) {
   if (kind === "snapshot") { S.snap = data; renderAll(); return; }
   if (!s) return;
   switch (kind) {
-    case "tick": { const was = !!s.together; Object.assign(s, {player: data.player, together: data.together, presence: data.presence});
+    case "tick": { const was = !!s.together; Object.assign(s, {player: data.player, together: data.together, presence: data.presence}); markPos();
       if (was !== !!s.together) { renderTogether(); renderNow(); } else renderProgress(); renderConn(); break; }
     case "queue": Object.assign(s, data); renderQueue(); renderNow(); renderModes(); break;
-    case "player": s.player = data; renderNow(); break;
+    case "player": s.player = data; markPos(); renderNow(); renderMore(); break;
+    case "mp3": S.mp3 = data; renderMore(); break;
+    case "library": s.library = data; renderPick(); renderMore(); if (!$("pl-modal").hidden) renderPlChoices(); break;
+    case "lyrics": s.lyrics = data; renderLyrics(); renderMore(); break;
     case "together": s.together = data && data.guild_id ? data : null;   // 끝나면 빈 값이 옴: 있다고 보면 막대가 안 사라짐
       renderTogether(); renderNow(); break;
     case "conn": s.conn = data; renderConn(); maybeLogin(); break;
@@ -54,7 +57,7 @@ function handle({kind, data}) {
     case "chat_preview": { const m = s.chat.messages.find((x) => x.id === data.id); if (m) { m.preview = data.preview; renderChat(); } break; }
     case "images": S.imgGen = (S.imgGen || 0) + 1; renderChat(); renderPeople(); renderConn(); break;
     case "update": s.update = data; renderUpdate(); break;
-    case "settings": s.settings = data; applyLook(); renderSettings(); renderConn(); renderUpdate(); renderNow(); break;
+    case "settings": s.settings = data; applyLook(); renderSettings(); renderMore(); renderConn(); renderUpdate(); renderNow(); break;
     case "busy": s.busy = data.text; $("busy-line").textContent = data.text || ""; renderNow(); break;
     case "toast": toast(data.text); break;
     case "confirm_close": $("close-text").textContent = `지금 ${s.together?.guild_name || "통화방"}에 송출 중이에요. 닫으면 칼리가 이 곡을 이어서 직접 틀어요.`; show("close-modal"); break;
@@ -62,7 +65,7 @@ function handle({kind, data}) {
 }
 
 // ---------------- 그리기
-function renderAll() { applyLook(); renderModes(); renderNow(); renderQueue(); renderTogether(); renderConn(); renderChat(); renderPeople(); renderSettings(); renderUpdate(); renderGuilds(); maybeLogin(); }
+function renderAll() { markPos(); renderPick(); renderMore(); applyLook(); renderModes(); renderNow(); renderQueue(); renderTogether(); renderConn(); renderChat(); renderPeople(); renderSettings(); renderUpdate(); renderGuilds(); maybeLogin(); }
 function cur() { const s = S.snap; return s && s.index >= 0 ? s.queue[s.index] : null; }
 
 function renderNow() {
@@ -85,6 +88,8 @@ function renderNow() {
     else if (s.player.playing) b.append(el("span", {class: "badge", text: s.player.null_output ? "소리 장치가 없어 소리 없이 재생 중" :
       (t.hires && s.player.out_rate && s.player.out_rate < (t.sample_rate || 0) ? `장치가 ${s.player.out_rate / 1000}kHz까지라 바꿔서 재생 중` : "원음 그대로 재생 중")}));
   }
+  if (t && (s.player.speed || 1) !== 1) b.append(el("span", {class: "badge fmt", text: `${s.player.speed}배속`}));
+  if (t && t.skips?.length && s.settings.skip_sponsors) b.append(el("span", {class: "badge extra", text: `광고 구간 ${t.skips.length}곳 건너뜀`}));
   $("np-eyebrow").textContent = s.together ? "칼리로 다 같이 듣는 중" : "NOW PLAYING";
   const playing = s.together ? ["live", "starting", "queued"].includes(s.together.phase) : (s.player.playing && !s.player.paused);
   $("cover").classList.toggle("spin", s.together ? s.together.phase === "live" : playing);
@@ -105,6 +110,121 @@ function renderProgress() {
   $("t-pos").textContent = fmt(pos); $("t-dur").textContent = fmt(dur);
   if (!S.seeking) $("seek").value = dur ? Math.min(1000, Math.round(pos / dur * 1000)) : 0;
   $("seek").disabled = !dur;
+  renderLyrics();
+}
+// ---- 가사: 앞, 지금, 다음 줄. 위치는 1초마다 오므로 그 사이는 흐른 시간으로 셈
+function markPos() { S.posAt = Date.now(); }
+function songPos() {
+  const s = S.snap, tg = s.together, on = tg ? tg.phase === "live" : s.player.playing && !s.player.paused;
+  return (tg ? tg.played_ms || 0 : s.player.position_ms || 0) + (on ? Math.min(1500, Date.now() - (S.posAt || Date.now())) * (s.player.speed || 1) : 0);
+}
+function lyricAt(lines, pos) { let lo = 0, hi = lines.length; while (lo < hi) { const m = (lo + hi) >> 1; if (lines[m][0] <= pos) lo = m + 1; else hi = m; } return lo - 1; }
+function renderLyrics() {
+  const s = S.snap, ly = s?.lyrics, t = cur(), box = $("lyrics"); clearTimeout(S.lyricT);
+  const mine = ly && t && ly.track_id === t.id && s.settings.lyrics, show = mine && (ly.state === "ok" || (ly.state === "loading" && !box.hidden));
+  if (box.hidden === !!show) { box.hidden = !show; fitNow(); }
+  if (!show) return;
+  const pos = songPos() - (ly.offset_ms || 0), i = lyricAt(ly.lines, pos), put = (id, line) => { const x = line ? line[1] || "♪" : ""; if ($(id).textContent !== x) $(id).textContent = x; };
+  put("ly-prev", ly.lines[i - 1]); put("ly-now", ly.lines[i] || (ly.lines.length ? [0, "♪"] : null)); put("ly-next", ly.lines[i + 1]);
+  const playing = s.together ? s.together.phase === "live" : s.player.playing && !s.player.paused, nxt = ly.lines[i + 1];
+  const wait = nxt ? (nxt[0] - pos) / (s.player.speed || 1) : 1e9;                 // 다음 줄이 곧 나올 때만 그 시각에 한 번 다시 그림
+  if (playing && wait < 1100) S.lyricT = setTimeout(renderLyrics, Math.max(20, wait + 10));
+}
+// ---- 곡 메뉴
+const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2], MORE_CHECKS = ["related", "lyrics", "skip_sponsors"];
+const LYRIC_NOTE = {ok: "앞, 지금, 다음 줄이 보여요", none: "이 곡은 시간이 맞는 가사를 찾지 못했어요", loading: "가사를 찾는 중…", error: "지금은 가사 서비스에 닿지 않아요", off: "앞, 지금, 다음 줄이 보여요"};
+function secs(ms) { return `${ms > 0 ? "+" : ""}${Math.round(ms / 100) / 10}초`; }
+function renderMore() {
+  const s = S.snap; if (!s?.settings) return;
+  const v = s.player.speed || 1, ly = s.lyrics || {state: "off"}, t = cur();
+  const song = t && songOf(t), fav = !!song && favWhere(song).length > 0; $("fav-btn").disabled = !t; $("fav-btn").textContent = fav ? "★ 즐겨찾기에 있어요" : "☆ 즐겨찾기에 담기"; $("fav-btn").classList.toggle("on", fav); $("fav-btn").setAttribute("aria-pressed", String(fav));
+  $("mp3-btn").hidden = !(s.app?.mp3 && s.settings.mp3 && t && t.kind === "web") && !S.mp3?.busy; $("mp3-btn").textContent = S.mp3?.busy ? `${S.mp3.text} 누르면 그만둬요` : "MP3로 저장"; $("mp3-row").hidden = !s.app?.mp3;
+  $("more-btn").classList.toggle("on", v !== 1 || !!s.settings.related);
+  for (const k of MORE_CHECKS) $(`m-${k}`).checked = !!s.settings[k];
+  $("more-lyrics").textContent = t && s.settings.lyrics ? LYRIC_NOTE[ly.state] || "" : LYRIC_NOTE.off;
+  $("more-sync").hidden = !(s.settings.lyrics && ly.state === "ok"); $("sync-num").textContent = `싱크 ${secs(ly.offset_ms || 0)}`;
+  if (S.speedShown !== v) { S.speedShown = v; $("speeds").replaceChildren(...SPEEDS.map((x) => el("button", {class: "chip-btn" + (x === v ? " on" : ""), "aria-pressed": String(x === v), text: x === 1 ? "보통" : `${x}`, onclick: () => setSpeed(x)}))); }
+}
+async function setSpeed(v) { const r = await call("set_speed", {v}); if (!r.ok) toast(r.message); }
+function openMore(on) {
+  const p = $("more-panel"), b = $("more-btn"); if (on === !p.hidden) return;
+  p.hidden = !on; b.setAttribute("aria-expanded", String(on)); if (!on) return;
+  const r = b.getBoundingClientRect(), st = p.style,
+    up = r.top > window.innerHeight / 2;     // 버튼이 위쪽 구석에 있으면 아래로 펼침
+  st.right = `${Math.max(8, window.innerWidth - r.right)}px`; st.bottom = up ? `${window.innerHeight - r.top + 8}px` : "auto"; st.top = up ? "auto" : `${r.bottom + 6}px`;
+  st.maxHeight = `${Math.max(120, up ? r.top - 16 : window.innerHeight - r.bottom - 14)}px`;
+}
+// ---- 음악 고르기. 칼리와 같이 쓰는 목록(디스코드와 같음)과 이 PC에만 있는 목록을 같이 보여 줌
+const ytId = (u) => (/(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})(?![\w-])/.exec(u || "") || [])[1] || "";
+function sameSong(a, b) { if (a.path || b.path) return a.path === b.path; const x = ytId(a.url), y = ytId(b.url); return x && y ? x === y : a.url === b.url; }
+function songOf(t) { const s = {title: t.title, artist: t.artist, duration_ms: t.duration_ms}; return t.kind === "web" ? {...s, url: t.page_url} : {...s, path: t.src}; }
+const lib = () => S.snap?.library || {state: "login", karly: {favorites: [], playlists: [], history: [], picks: {items: []}, genres: []}, pc: {favorites: [], playlists: []}, recent: []};
+function favWhere(song) { const l = lib(); return ["karly", "pc"].filter((w) => (l[w].favorites || []).some((x) => sameSong(x, song))); }
+function allLists() { const l = lib(); return [...(l.karly.playlists || []).map((p) => ({...p, where: "karly"})), ...l.pc.playlists.map((p) => ({...p, where: "pc"}))]; }
+const LIB_NOTE = {login: "로그인하면 디스코드에서 담아 둔 목록이 여기에도 보여요. 지금 담는 곡은 이 PC에만 남아요.", old: "칼리 쪽을 새로 넣으면 디스코드의 목록이 여기에도 보여요. 지금 담는 곡은 이 PC에만 남아요.",
+  offline: "칼리에 연결되지 않아서 마지막으로 본 목록이에요. 틀 수는 있고, 고치는 건 연결된 뒤에 할 수 있어요.", loading: "칼리에게서 목록을 받는 중…", ok: ""};
+async function act(op, args, done) { const r = await call("lib_act", {op, ...args}); toast(r.ok ? done : r.message); return r; }
+async function playSongs(songs, mode) { const r = await call("lib_play", {songs, mode}); toast(r.ok ? (mode === "queue" ? `${r.added}곡을 대기열에 넣었어요.` : "") + (r.missing ? ` ${r.missing}곡은 파일이 없어졌어요.` : "") : r.message); }
+function songRow(s, where, onRemove) {
+  const acts = el("span", {class: "row-acts"}, where === "pc" ? el("span", {class: "badge", text: "이 PC"}) : null,
+    el("button", {class: "btn ghost small", text: "대기열에", onclick: () => playSongs([s], "queue")}), onRemove ? el("button", {class: "icon-btn small", "aria-label": "빼기", title: "빼기", text: "✕", onclick: onRemove}) : null);
+  return trackRow({title: s.title, artist: s.artist || "", duration_ms: s.duration_ms || 0}, 0, false, () => playSongs([s], "play"), acts);
+}
+function songList(songs, empty) { return el("ol", {class: "track-list"}, ...(songs.length ? songs : [el("li", {class: "muted", text: empty})])); }
+function playAll(songs) { return songs.length ? el("div", {class: "row pick-acts"}, el("button", {class: "btn small", text: "모두 재생", onclick: () => playSongs(songs, "play")}), el("button", {class: "btn ghost small", text: "모두 대기열에", onclick: () => playSongs(songs, "queue")})) : null; }
+const PICKS = {
+  fav(box, l) {
+    const rows = [...(l.karly.favorites || []).map((s) => ["karly", s]), ...l.pc.favorites.map((s) => ["pc", s])];
+    box.append(playAll(rows.map((r) => r[1])) || "", songList(rows.map(([w, s]) => songRow(s, w, () => act("fav_remove", {where: w, song: s}, "즐겨찾기에서 뺐어요."))), "아직 없어요. 재생 화면의 점 세 개 버튼에서 지금 듣는 곡을 담을 수 있어요."));
+  },
+  pl(box, l) {
+    const p = S.openPl && allLists().find((x) => x.where === S.openPl.where && x.id === S.openPl.id);
+    if (!p) {
+      S.openPl = null; const lists = allLists();
+      box.append(el("ol", {class: "track-list"}, ...(lists.length ? lists.map((x) => trackRow({title: x.title, artist: [`${x.songs.length}곡`, x.desc].filter(Boolean).join(" · "), duration_ms: 0}, 0, false, () => { S.openPl = {where: x.where, id: x.id}; renderPick(); },
+        x.where === "pc" ? el("span", {class: "badge", text: "이 PC"}) : null)) : [el("li", {class: "muted", text: "아직 없어요."})])), newListForm(l)); return;
+    }
+    const ref = {where: p.where, pl: p.id}, name = el("input", {type: "text", value: p.title, maxlength: "100", "aria-label": "플레이리스트 이름"});
+    box.append(el("div", {class: "row pick-acts"}, el("button", {class: "btn ghost small", text: "← 목록", onclick: () => { S.openPl = null; renderPick(); }}), name,
+      el("button", {class: "btn ghost small", text: "이름 저장", onclick: () => act("pl_edit", {...ref, title: name.value}, "이름을 바꿨어요.")}),
+      el("button", {class: "btn danger-ghost small", text: "지우기", onclick: () => { if (confirm(`'${p.title}' 플레이리스트를 지울까요?${p.where === "karly" ? " 디스코드에서도 없어져요." : ""} 되돌릴 수 없어요.`)) act("pl_delete", ref, "플레이리스트를 지웠어요."); }})),
+      p.desc ? el("p", {class: "muted small", text: p.desc}) : "", playAll(p.songs) || "", songList(p.songs.map((s) => songRow(s, "", () => act("pl_remove", {...ref, song: s}, "뺐어요."))), "아직 곡이 없어요."));
+  },
+  recent(box, l) {
+    const h = l.karly.history || [], g = (S.snap.guilds || []).find((x) => x.id === l.karly.history_guild);
+    if (h.length) box.append(el("h3", {class: "pick-h", text: `${g ? g.name : "서버"}에서 칼리가 튼 곡`}), songList(h.map((s) => songRow(s, "")), ""));
+    box.append(el("h3", {class: "pick-h", text: "이 PC에서 들은 곡"}), songList(l.recent.map((s) => songRow(s, "")), "아직 없어요."));
+  },
+  today(box, l) {
+    const p = l.karly.picks || {items: []}, edit = l.karly.can_edit_picks && l.state === "ok";
+    box.append(p.note ? el("p", {class: "muted", text: p.note}) : "", playAll(p.items) || "", songList(p.items.map((s) => songRow(s, "", edit ? () => act("pick_remove", {where: "karly", song: s}, "추천곡에서 뺐어요.") : null)), "오늘의 추천곡이 아직 없어요."));
+  },
+  genre(box, l) {
+    const names = l.karly.genres || [];
+    box.append(el("div", {class: "genres"}, ...names.map((n) => el("button", {class: "genre", text: n, disabled: l.state === "ok" ? null : "", onclick: async () => { toast("칼리가 곡을 고르는 중이에요."); const r = await call("lib_genre", {name: n}); toast(r.ok ? `${n} ${r.added}곡을 넣었어요.` : r.message); }}))),
+      names.length ? "" : el("p", {class: "muted", text: "칼리에 연결되면 고를 수 있어요."}));
+  },
+};
+function newListForm(l) {
+  const name = el("input", {type: "text", maxlength: "100", placeholder: "새 플레이리스트 이름", "aria-label": "새 플레이리스트 이름"}), where = el("select", {"aria-label": "어디에 둘지"}, ...(l.state === "ok" ? [el("option", {value: "karly", text: "칼리와 같이"})] : []), el("option", {value: "pc", text: "이 PC에만"}));
+  return el("form", {class: "add-row pick-acts", onsubmit: (e) => { e.preventDefault(); act("pl_create", {title: name.value, where: where.value}, "만들었어요."); }}, name, where, el("button", {class: "btn", type: "submit", text: "만들기"}));
+}
+function renderPick() {
+  if (S.view !== "pick" || !S.snap) return;
+  const l = lib(), tab = S.pickTab ||= "fav", box = $("pick-body"), typing = box.contains(document.activeElement) && document.activeElement.tagName === "INPUT" ? document.activeElement.value : null;
+  for (const b of document.querySelectorAll("[data-pick]")) b.classList.toggle("on", b.dataset.pick === tab);
+  $("pick-note").textContent = LIB_NOTE[l.state] || ""; box.replaceChildren(); PICKS[tab](box, l);
+  if (typing !== null) { const i = box.querySelector("input"); if (i) { i.value = typing; i.focus(); } }      // 쓰는 중에 목록이 새로 와도 글이 안 사라지게
+}
+// 지금 듣는 곡을 플레이리스트에 담는 창
+function renderPlChoices() {
+  const song = S.plSong; if (!song) return; const l = lib(), file = !!song.path;
+  $("pl-song").textContent = [song.title, song.artist].filter(Boolean).join(" · ");
+  const rows = allLists().filter((p) => !file || p.where === "pc"), put = (op, args, name) => act(op, {...args, song}, `${name}에 담았어요.`).then((r) => { if (r.ok) hide("pl-modal"); });
+  $("pl-choices").replaceChildren(...rows.map((p) => el("button", {class: "pl-choice", onclick: () => put("pl_add", {where: p.where, pl: p.id}, `'${p.title}'`)}, el("span", {text: p.title}), el("small", {text: `${p.songs.length}곡${p.where === "pc" ? " · 이 PC" : ""}`}))),
+    ...(l.karly.can_edit_picks && l.state === "ok" && !file ? [el("button", {class: "pl-choice", onclick: () => put("pick_add", {where: "karly"}, "오늘의 추천곡")}, el("span", {text: "오늘의 추천곡"}), el("small", {text: "모두에게 보여요"}))] : []),
+    ...(rows.length ? [] : [el("p", {class: "muted small", text: file ? "내 PC 파일은 이 PC에만 두는 플레이리스트에 담을 수 있어요." : "아직 플레이리스트가 없어요. 아래에서 만들어 주세요."})]));
+  const w = $("pl-new-where"), only = file || l.state !== "ok"; if (only) w.value = "pc"; else if (w.disabled) w.value = "karly"; w.disabled = only;
 }
 function trackRow(t, i, active, onPlay, extra) {
   const li = el("li", {class: active ? "current" : ""});
@@ -120,7 +240,10 @@ function renderQueue() {
   const s = S.snap, list = $("queue-list"); list.replaceChildren();
   if (!s.queue.length) list.append(el("li", {class: "muted", text: "대기열이 비어 있어요."}));
   s.queue.forEach((t, i) => list.append(trackRow(t, i, i === s.index, () => call("play_index", {i}),
-    el("button", {class: "icon-btn small", "aria-label": "빼기", text: "✕", onclick: () => call("remove", {i})}))));
+    el("span", {class: "row-acts"}, t.auto && i > s.index ? el("span", {class: "badge", text: "연관"}) : null,
+      i === s.index || i === s.index + 1 ? null : el("button", {class: "btn ghost small", text: "다음에", title: "지금 곡 바로 다음에 재생", onclick: () => call("play_next", {i}).then(() => toast("다음 곡으로 옮겼어요."))}),
+      el("button", {class: "icon-btn small", "aria-label": "빼기", title: "빼기", text: "✕", onclick: () => call("remove", {i})})))));
+  $("queue-clear").hidden = s.queue.length < (s.index >= 0 ? 2 : 1);
   renderNext();
 }
 // 반복과 섞기 버튼. 누르는 순서는 칼리 음악봇과 같게 끔, 한 곡, 전체
@@ -140,7 +263,7 @@ function drawNext(line, count, cols) {
   const rest = nextUp(s), key = `${line}|${count}|${cols}`; if (S.upKey === key) return; S.upKey = key;
   $("up-next").classList.toggle("line", line); $("up-list").style.setProperty("--up-cols", cols);
   $("up-list").replaceChildren(...rest.slice(0, count).map((i) => trackRow(s.queue[i], 0, false, () => call("play_index", {i}))));
-  $("up-title").textContent = s.repeat === "one" && s.index >= 0 ? (line ? "한 곡 반복 중" : "한 곡 반복 중 · 다음을 누르면 나올 곡") : "다음 곡";
+  $("up-title").textContent = s.repeat === "one" && s.index >= 0 ? (line ? "한 곡 반복 중" : "한 곡 반복 중 · 다음을 누르면 나올 곡") : s.queue[rest[0]]?.auto ? "다음 곡 · 연관 재생" : "다음 곡";
   if (!rest.length) $("up-list").append(el("li", {class: "none", text: "다음 곡이 없어요."}));
   const left = rest.length - Math.min(count, rest.length); $("up-more").hidden = !left; $("up-more").textContent = line ? `${left}곡 더` : `${left}곡 더 보기`;
 }
@@ -246,7 +369,7 @@ function renderPeople() {
 const FIELD_KEYS = ["device_name", "share_link_template"];                       // 칸마다 저장 버튼
 const ADV_KEYS = ["discord_client_id", "update_url", "download_url"];             // 고급 설정: '고치기'를 눌러야 바뀜
 const SECRET_KEYS = ["gate_url", "pin"];                                          // 고급 설정: 값은 화면에 안 보여 줌
-const CHECK_KEYS = ["resume_after_share", "upload_local", "fallback_search", "hear_while_sharing", "presence", "link_previews"];   // 누르면 바로 저장
+const CHECK_KEYS = ["resume_after_share", "upload_local", "fallback_search", "hear_while_sharing", "presence", "link_previews", "mp3"];   // 누르면 바로 저장
 const LOOK_CHECKS = ["bg_blur", "ticker"];
 const DIRTY = new Set();                                                          // 쓰는 중인 칸은 새 값으로 덮지 않음
 function renderSettings() {
@@ -375,7 +498,7 @@ function togglePanel(name) {
   applyPanels();
 }
 // 가운데 칸 크기 → 어떤 모양으로, 레코드는 얼마나 크게
-function nowShape(w, h, sharing) { if (sharing) h -= 110; return {narrow: w < 560, slim: w < 300, short: h < 470, tiny: h < 300, stack: w < 560 && h >= 470}; }
+function nowShape(w, h, sharing) { if (sharing) h -= 110; return {narrow: w < 560, slim: w < 300, short: h < 470, tiny: h < 300, low: h < 620, stack: w < 560 && h >= 470}; }
 function recordSize(stack, w, h, infoH, k = 1) { return Math.round(Math.max(72, stack ? Math.min(280, w * 0.8, h - infoH - 16) : Math.min(280 * k, w * 0.42, h))); }
 // 레코드를 그리고 남은 높이에 다음 곡을 몇 곡 보일지. 카드 한 줄도 안 들어가면 한 줄짜리로
 const UP_LINE = 32;
@@ -385,7 +508,7 @@ function nextShape(w, free, n) {
 }
 function grow(w, h) { return Math.round(Math.max(1, Math.min(2, w / 900, h / 680)) * 100) / 100; }            // 큰 창에서 얼마나 키울지
 function fitNow() {
-  const m = $("main"); if (S.view !== "now" || !m.clientWidth) { m.classList.remove("short", "tiny", "stack", "slim"); m.classList.toggle("narrow", m.clientWidth < 560); return; }
+  const m = $("main"); if (S.view !== "now" || !m.clientWidth) { m.classList.remove("short", "tiny", "low", "stack", "slim"); m.classList.toggle("narrow", m.clientWidth < 560); return; }
   const shape = nowShape(m.clientWidth, m.clientHeight, !$("together-bar").hidden); for (const k in shape) m.classList.toggle(k, shape[k]);
   const root = document.documentElement.style, k = grow(m.clientWidth, m.clientHeight);
   root.setProperty("--k", k); root.setProperty("--kc", Math.round((1 + (k - 1) * 0.6) * 100) / 100); root.setProperty("--now-w", k > 1 ? `${Math.round(900 * k)}px` : "none"); m.classList.toggle("big", k > 1);
@@ -443,6 +566,7 @@ function setView(v) {
   for (const b of document.querySelectorAll(".nav-item")) b.classList.toggle("active", b.dataset.view === v);
   for (const sec of document.querySelectorAll(".view")) sec.hidden = sec.id !== `view-${v}`;
   if (v === "library") loadLib();
+  if (v === "pick") { renderPick(); call("lib_refresh"); }          // 디스코드에서 바꾼 것도 보이게 열 때 한 번 새로 받음
   if (S.peek === "side") S.peek = null;
   showGlow(); applyPanels();
 }
@@ -484,6 +608,14 @@ async function refreshShareState() {
 const ACTIONS = {
   shuffle: async () => { const r = await call("set_mode", {shuffle: !S.snap.shuffle}); toast(r.ok ? (S.snap.shuffle ? "섞어서 재생해요. 지금 곡 다음부터 섞여요." : "원래 순서로 재생해요.") : r.message); },
   repeat: async () => { const m = (REPEAT[S.snap.repeat] || REPEAT.off)[1], r = await call("set_mode", {repeat: m}); toast(r.ok ? {off: "반복을 껐어요.", one: "이 곡만 반복해요.", all: "대기열 전체를 반복해요."}[m] : r.message); },
+  more: () => openMore($("more-panel").hidden),
+  fav: async () => { const t = cur(); if (!t) return; const song = songOf(t), on = favWhere(song);
+    if (!on.length) { const r = await call("lib_act", {op: "fav_add", song}); return toast(r.ok ? (r.where === "pc" ? "이 PC의 즐겨찾기에 담았어요." : "즐겨찾기에 담았어요. 디스코드에서도 보여요.") : r.message); }
+    for (const where of on) { const r = await call("lib_act", {op: "fav_remove", where, song}); if (!r.ok) return toast(r.message); } toast("즐겨찾기에서 뺐어요."); },
+  mp3: async () => { if (S.mp3?.busy) return call("stop_mp3"); const r = await call("save_mp3"); toast(r.message); },
+  open_pl: () => { const t = cur(); if (!t) return toast("먼저 곡을 골라 주세요."); openMore(false); S.plSong = songOf(t); $("pl-new").value = ""; renderPlChoices(); show("pl-modal"); },
+  lyric_sync: async (a) => { const d = Number(a.dataset.ms), r = await call("set_lyric_sync", {ms: d ? (S.snap.lyrics?.offset_ms || 0) + d : 0}); if (!r.ok) toast(r.message); },
+  clear_queue: async () => { const r = await call("clear_queue"); toast(r.removed ? `${r.removed}곡을 뺐어요.${cur() ? " 지금 곡은 그대로 있어요." : ""}` : "뺄 곡이 없어요."); },
   toggle: () => call("toggle"), next: () => call("next"), prev: () => call("prev"),
   open_share: () => { const t = cur(); if (!t) return toast("먼저 곡을 골라 주세요.");
     $("share-track").textContent = `${t.title}${t.artist ? " · " + t.artist : ""}`; renderGuilds(); show("share-modal"); refreshShareState(); },
@@ -522,17 +654,22 @@ const ACTIONS = {
   wipe_yes: async () => { const r = await call("wipe"); hide("wipe-modal"); toast(r.ok ? "모두 지웠어요. 앱을 닫아요." : "지우지 못했어요."); },
 };
 document.addEventListener("click", (e) => {
+  if (!e.target.closest("#more-panel, #more-btn")) openMore(false);
   const a = e.target.closest("[data-act]"); if (a) { e.preventDefault(); ACTIONS[a.dataset.act]?.(a); return; }
   const rail = e.target.closest("[data-rail]"); if (rail) { setTab(rail.dataset.rail); togglePanel("aside"); return; }
   if (S.peek && e.target === $("shell")) { S.peek = null; applyPanels(); return; }
   const v = e.target.closest("[data-view]"); if (v) { document.querySelectorAll(".modal").forEach((m) => (m.hidden = true)); setView(v.dataset.view); return; }
+  const pk = e.target.closest("[data-pick]"); if (pk) { S.pickTab = pk.dataset.pick; S.openPl = null; renderPick(); return; }
   const t = e.target.closest("[data-tab]"); if (t) setTab(t.dataset.tab);
 });
 $("seek").addEventListener("input", () => { S.seeking = true; const t = cur(); if (t) $("t-pos").textContent = fmt($("seek").value / 1000 * t.duration_ms); });
 $("seek").addEventListener("change", () => { const t = cur(); S.seeking = false; if (t) call("seek", {pos_ms: Math.round($("seek").value / 1000 * t.duration_ms)}); });
 $("volume").addEventListener("input", () => { S.volTouched = true; $("vol-num").textContent = `${$("volume").value}%`; call("set_volume", {v: $("volume").value / 100}); });
 $("add-form").addEventListener("submit", async (e) => { e.preventDefault(); const q = $("add-input").value.trim(); if (!q) return;
-  const r = await call("add_web", {query: q}); if (r.ok) { $("add-input").value = ""; toast(`넣었어요: ${r.track.title}`); } else toast(r.message); });
+  const r = await call("add_web", {query: q}); if (r.ok) { $("add-input").value = ""; toast(r.added ? `${r.added}곡을 넣었어요.${r.failed ? ` ${r.failed}개는 열지 못했어요.` : ""}` : `넣었어요: ${r.track.title}`); } else toast(r.message); });
+$("pl-new-form").addEventListener("submit", async (e) => { e.preventDefault(); const where = $("pl-new-where").value, song = S.plSong, title = $("pl-new").value;
+  const r = await call("lib_act", {op: "pl_create", where, title}); if (!r.ok) return toast(r.message);
+  if ((await act("pl_add", {where, pl: r.created, song}, `'${title.trim()}'에 담았어요.`)).ok) hide("pl-modal"); });
 $("chat-form").addEventListener("submit", async (e) => { e.preventDefault(); const text = $("chat-input").value; if (!text.trim()) return;
   const r = await call("send_chat", {text}); if (r.ok) $("chat-input").value = ""; else if (r.message) toast(r.message); });
 $("pair-form").addEventListener("submit", async (e) => { e.preventDefault(); const r = await call("pair", {code: $("pair-code").value});
@@ -541,8 +678,9 @@ $("share-guild").addEventListener("change", refreshShareState);
 $("share-guild-id").addEventListener("change", refreshShareState);
 $("lib-filter").addEventListener("input", renderLib);
 document.addEventListener("keydown", (e) => { if (e.key === " " && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) { e.preventDefault(); call("toggle"); }
-  if (e.key === "Escape") { ACTIONS.close_modal(); if (S.peek) { S.peek = null; applyPanels(); } } });
+  if (e.key === "Escape") { openMore(false); ACTIONS.close_modal(); if (S.peek) { S.peek = null; applyPanels(); } } });
 for (const k of CHECK_KEYS) $(`s-${k}`).addEventListener("change", (e) => call("save_settings", {changes: {[k]: e.target.checked}}));
+for (const k of MORE_CHECKS) $(`m-${k}`).addEventListener("change", (e) => call("save_settings", {changes: {[k]: e.target.checked}}));
 for (const k of LOOK_CHECKS) $(`s-${k}`).addEventListener("change", (e) => look({[k]: e.target.checked}));
 $("s-fade_s").addEventListener("input", () => { DIRTY.add("fade_s"); showFade(); });
 $("s-fade_s").addEventListener("change", async (e) => { await call("save_settings", {changes: {fade_s: Number(e.target.value)}}); DIRTY.delete("fade_s"); });
@@ -550,6 +688,6 @@ for (const k of FIELD_KEYS) $(`s-${k}`).addEventListener("input", () => DIRTY.ad
 $("first-gate").addEventListener("submit", async (e) => { e.preventDefault(); const v = $("first-gate-input").value; if (!v.trim()) return;
   const r = await call("save_settings", {changes: gateChange(v, "", S.snap.settings)}); if (r.ok) $("first-gate-input").value = ""; toast(r.ok ? "저장했어요. 칼리에 연결하는 중이에요." : r.message); });
 $("bg-file").addEventListener("change", () => { const f = $("bg-file").files[0]; $("bg-file").value = ""; useImage(f); });
-window.addEventListener("resize", () => { applyPanels(); if (S.tickerItems) setTicker(S.tickerItems); });
+window.addEventListener("resize", () => { openMore(false); applyPanels(); if (S.tickerItems) setTicker(S.tickerItems); });
 if (window.ResizeObserver) { const ro = new ResizeObserver(() => fitNow()); ro.observe($("main")); ro.observe($("together-bar")); ro.observe($("np-info")); }
 connect();

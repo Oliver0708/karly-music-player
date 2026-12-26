@@ -10,7 +10,7 @@ function mk() {
 const document = {getElementById: (id) => els[id] ??= mk(), createElement: mk, createTextNode: (t) => t, addEventListener() {}, querySelectorAll: () => [], querySelector: () => mk(), body: mk(), documentElement: mk()};
 const ctx = {document, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.js"), "utf8") + "\n;globalThis.T={S,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,gateChange,glowPixels,nextUp,drawNext};", ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.js"), "utf8") + "\n;globalThis.T={S,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,gateChange,glowPixels,nextUp,drawNext,lyricAt,songPos,renderMore};", ctx);
 const {S, handle} = ctx.T, spin = () => els.cover.classList.contains("spin");
 const track = {id: "1", title: "곡", artist: "가수", duration_ms: 100000, badges: []};
 const live = {guild_id: "1", guild_name: "서버", phase: "live", played_ms: 5000, bitrate_k: 96};
@@ -61,4 +61,13 @@ assert(btn("repeat-btn") && btn("shuffle-btn") && els["repeat-one"].hidden && el
 handle({kind: "queue", data: {queue: three, index: 1, next: [2], repeat: "one", shuffle: false}}); T.drawNext(false, 3, 1); assert(btn("repeat-btn") && !btn("shuffle-btn") && !els["repeat-one"].hidden && els["up-title"].textContent.startsWith("한 곡 반복 중"));
 handle({kind: "queue", data: {queue: three, index: 0, next: [1, 2], repeat: "off", shuffle: false}}); T.drawNext(false, 3, 1); assert(!btn("repeat-btn") && els["repeat-one"].hidden && els["up-title"].textContent === "다음 곡");
 assert.deepStrictEqual([...T.nextUp({queue: three, index: 0})], [1, 2]);
+// ---- 연관 재생이 붙인 곡이 다음이면 그렇다고 알림
+handle({kind: "queue", data: {queue: [three[0], {...three[1], auto: true}], index: 0, next: [1], repeat: "off", shuffle: false}}); T.drawNext(false, 1, 1); assert(els["up-title"].textContent === "다음 곡 · 연관 재생");
+// ---- 가사: 앞, 지금, 다음 줄. 다른 곡의 가사거나 없으면 숨김. 싱크 +는 늦게
+const L = [[1000, "가"], [5000, "나"], [9000, ""], [12000, "다"]]; assert.deepStrictEqual([0, 1000, 4999, 5000, 99999].map((p) => T.lyricAt(L, p)), [-1, 0, 0, 1, 3]);
+const at = (pos, ly = {}) => { handle({kind: "lyrics", data: {track_id: "1", state: "ok", lines: L, offset_ms: 0, ...ly}}); handle({kind: "player", data: {playing: true, paused: true, position_ms: pos, speed: 1}}); return ["ly-prev", "ly-now", "ly-next"].map((x) => els[x].textContent); };
+S.snap.settings.lyrics = true;
+assert.deepStrictEqual(at(6000), ["가", "나", "♪"]); assert(!els.lyrics.hidden); assert.deepStrictEqual(at(0), ["", "♪", "가"]); assert.deepStrictEqual(at(6000, {offset_ms: 1500}), ["", "가", "나"]); assert.deepStrictEqual(at(99999), ["♪", "다", ""]);
+at(1, {track_id: "다른 곡"}); assert(els.lyrics.hidden, "다른 곡의 가사"); at(1); assert(!els.lyrics.hidden); at(1, {state: "none", lines: []}); assert(els.lyrics.hidden, "없으면 숨김"); at(1); S.snap.settings.lyrics = false; at(1); assert(els.lyrics.hidden, "끄면 숨김");
+handle({kind: "player", data: {playing: true, paused: false, position_ms: 1000, speed: 2}}); S.posAt -= 500; assert(Math.abs(T.songPos() - 2000) < 60, "1초 사이는 배속만큼 흐른 것으로"); assert(els["more-btn"].classList.contains("on"));
 console.log("화면 시험 통과");

@@ -7,31 +7,38 @@ from __future__ import annotations
 
 import asyncio
 import sys
-from typing import AsyncIterator, Optional
+from typing import AsyncIterator, Optional, Union
 
 from .media import Track, ffmpeg_input_args, tool
 from .ogg import OggPacketReader, opus_audio_packets
+from .timeline import Timeline
 
 
-def sound_filters(track: Track, start_s: float, lufs: Optional[float], fade_in_s: float = 0.0, fade_out_s: float = 0.0) -> str:
-    """크기 맞추기, 시작에서 커지기, 끝에서 작아지기. 크기 맞추기가 먼저(작아지는 소리를 다시 키우지 않게)."""
-    f = [f"loudnorm=I={lufs:g}:TP=-1.5:LRA=11"] if lufs is not None else []
+def _line(start: Union[float, Timeline]) -> Timeline:
+    return start if isinstance(start, Timeline) else Timeline(round(start * 1000))
+
+
+def sound_filters(track: Track, start: Union[float, Timeline], lufs: Optional[float], fade_in_s: float = 0.0, fade_out_s: float = 0.0) -> str:
+    """건너뛰기, 크기 맞추기, 배속, 시작에서 커지기, 끝에서 작아지기. 크기 맞추기가 먼저(작아지는 소리를 다시 키우지 않게).
+    start: 시작할 자리(초)나, 배속과 건너뛸 구간까지 정한 Timeline."""
+    line = _line(start)
+    f = line.filters([f"loudnorm=I={lufs:g}:TP=-1.5:LRA=11"] if lufs is not None else [])
     if fade_in_s > 0:
         f.append(f"afade=t=in:st=0:d={fade_in_s:.3f}:curve=tri")
-    left = track.duration_ms / 1000 - start_s
+    left = line.length(track.duration_ms) / 1000
     if 0 < fade_out_s < left:
         f.append(f"afade=t=out:st={left - fade_out_s:.3f}:d={fade_out_s:.3f}:curve=tri")
     return ",".join(f)
 
 
-async def opus_frames(track: Track, start_s: float, bitrate_k: int, lufs: Optional[float],
+async def opus_frames(track: Track, start: Union[float, Timeline], bitrate_k: int, lufs: Optional[float],
                       fade_in_s: float = 0.0, fade_out_s: float = 0.0) -> AsyncIterator[bytes]:
     ffmpeg = tool("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg가 없어요")
-    filters = sound_filters(track, start_s, lufs, fade_in_s, fade_out_s)
+    filters = sound_filters(track, start, lufs, fade_in_s, fade_out_s)
     af = ["-af", filters] if filters else []
-    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *ffmpeg_input_args(track, start_s),
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *ffmpeg_input_args(track, _line(start).start_ms / 1000),
            "-map", "0:a:0", "-vn", *af, "-ac", "2", "-ar", "48000", "-c:a", "libopus",
            "-b:a", f"{max(8, min(int(bitrate_k), 384))}k", "-frame_duration", "20", "-application", "audio",
            "-page_duration", "20000", "-f", "ogg", "pipe:1"]
