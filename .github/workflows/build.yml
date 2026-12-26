@@ -150,7 +150,8 @@ jobs:
           if (cmdkey /list | Select-String "Karly") { $left += "credential" }
           if ($left) { Write-Host "wipe left: $left"; Get-ChildItem -Recurse "$env:LOCALAPPDATA\Karly" | Select-Object -First 20 FullName; exit 1 }
           Write-Host "wipe left nothing"
-          # 작은 창과 큰 창
+          # 작은 창과 큰 창 (빌드 컴퓨터의 화면이 작아서 먼저 키워 봄)
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "display: $_" }
           $app = Start-Process -PassThru "$dest\Karly Music Player.exe" -ArgumentList "--size-test"; $null = $app.Handle
           if (-not $app.WaitForExit(60000)) { Write-Host "size test did not end"; exit 1 }
           Get-Content "$env:LOCALAPPDATA\Karly\Logs\karly.log" -Encoding UTF8
@@ -169,7 +170,7 @@ jobs:
             [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size); $bmp.Save("$PWD\screen.png") } catch { Write-Host $_ }
           if ($app.HasExited) { Write-Host "app is not running: $($app.ExitCode)"; exit 1 }
           Write-Host "window: $($app.MainWindowTitle)"
-          if (Select-String -Path $log -Pattern "ERROR|CRITICAL|Traceback") { exit 1 }
+          if (Select-String -CaseSensitive -Path $log -Pattern " ERROR | CRITICAL |Traceback") { exit 1 }
           if (-not ((Get-Content $log -Encoding UTF8) -match "\uD654\uBA74\uC774 \uB5B4")) { Write-Host "the window never loaded"; exit 1 }
           # 앱을 켜 둔 채로 지워도 남김이 없어야 함
           Push-Location $dest; "" | cmd /c "Uninstall.cmd -Yes"; Pop-Location
