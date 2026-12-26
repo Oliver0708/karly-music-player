@@ -20,19 +20,26 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13"}
+      - uses: actions/cache/restore@v6
+        id: ff
+        with: {path: ff, key: "ffmpeg-${{ matrix.os }}-${{ hashFiles('packaging/build_ffmpeg_mac.sh') }}"}
       - name: ffmpeg from source
+        if: steps.ff.outputs.cache-hit != 'true'
         run: |
           command -v pkg-config || brew install pkgconf
           [ "$(uname -m)" = arm64 ] || command -v nasm || brew install nasm
-          bash packaging/build_ffmpeg_mac.sh "$RUNNER_TEMP/ff"
+          bash packaging/build_ffmpeg_mac.sh "$PWD/ff"
+      - uses: actions/cache/save@v6
+        if: steps.ff.outputs.cache-hit != 'true'
+        with: {path: ff, key: "ffmpeg-${{ matrix.os }}-${{ hashFiles('packaging/build_ffmpeg_mac.sh') }}"}
       - name: tests
         run: |
-          export PATH="$RUNNER_TEMP/ff:$PATH"
+          export PATH="$PWD/ff:$PATH"
           python -m pip install -q -r requirements.txt
           for t in covers login speaker; do python tests/test_$t.py; done
       - name: release address
         run: python packaging/set_release.py "$GITHUB_REPOSITORY"
-      - run: bash packaging/build_mac.sh --ffmpeg "$RUNNER_TEMP/ff"
+      - run: bash packaging/build_mac.sh --ffmpeg "$PWD/ff"
       - name: oldest macOS that can open it
         run: |
           find "packaging/dist/Karly Music Player.app" -type f -print0 | while IFS= read -r -d '' f; do
@@ -44,7 +51,7 @@ jobs:
         timeout-minutes: 5
         run: |
           sudo mv "$(brew --prefix)/Cellar" "$(brew --prefix)/Cellar.off"
-          sudo mv "$RUNNER_TEMP/ff" "$RUNNER_TEMP/ff.off"
+          rm -rf ff
           sudo mv "$pythonLocation" "$pythonLocation.off"
           [ ! -d /Library/Frameworks/Python.framework ] || sudo mv /Library/Frameworks/Python.framework /Library/Frameworks/Python.off
           mkdir t && ditto -x -k packaging/dist/Karly-Music-Player-mac-*.zip t
@@ -72,6 +79,14 @@ jobs:
           left="$(find ~/Library ~/Applications -iname '*karly*' -prune 2>/dev/null || true)"
           if security find-generic-password -s "Karly Music Player" >/dev/null 2>&1; then left="$left keychain"; fi
           [ -z "$left" ] || { echo "uninstall left: $left"; exit 1; }
+          # 앱 안의 "모두 지우고 닫기"도 앱 말고는 남기지 않아야 함
+          ditto t/*/"Karly Music Player.app" ~/Applications/"Karly Music Player.app"
+          ~/Applications/"Karly Music Player.app/Contents/MacOS/Karly Music Player" --wipe-test & P=$!
+          for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done; sleep 3
+          if kill -0 $P 2>/dev/null; then echo "app did not close after wipe"; kill $P; exit 1; fi
+          left="$(find ~/Library -iname '*karly*' -prune 2>/dev/null || true)"
+          [ -z "$left" ] || { echo "wipe left: $left"; exit 1; }
+          rm -rf ~/Applications/"Karly Music Player.app"; echo "wipe left nothing"
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: "screen-${{ matrix.os }}", path: "screen.png", if-no-files-found: ignore}
@@ -116,6 +131,13 @@ jobs:
           $p = Start-Process -Wait -PassThru "$dest\Karly Music Player.exe" -ArgumentList "--selftest","$PWD\r.txt"
           Get-Content r.txt -Encoding UTF8
           if ($p.ExitCode -ne 0) { exit 1 }
+          # 앱 안의 "모두 지우고 닫기"는 설치 폴더 말고는 남기지 않아야 함
+          $app = Start-Process -PassThru "$dest\Karly Music Player.exe" -ArgumentList "--wipe-test"
+          if (-not $app.WaitForExit(60000)) { Write-Host "app did not close after wipe"; exit 1 }
+          $left = @("$env:APPDATA\Karly", "$env:LOCALAPPDATA\Karly" | Where-Object { Test-Path $_ })
+          if (cmdkey /list | Select-String "Karly") { $left += "credential" }
+          if ($left) { Write-Host "wipe left: $left"; Get-ChildItem -Recurse "$env:LOCALAPPDATA\Karly" | Select-Object -First 20 FullName; exit 1 }
+          Write-Host "wipe left nothing"
           $app = Start-Process -PassThru "$dest\Karly Music Player.exe"; Start-Sleep 25
           $app.Refresh(); $log = "$env:LOCALAPPDATA\Karly\Logs\karly.log"
           Get-Content $log -Encoding UTF8

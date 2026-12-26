@@ -40,6 +40,7 @@ def main() -> None:
     ap.add_argument("--yes", action="store_true")
     ap.add_argument("--version", action="store_true")
     ap.add_argument("--selftest", metavar="결과파일", help="묶은 앱이 제대로 도는지 스스로 확인(배포 전 검사용)")
+    ap.add_argument("--wipe-test", action="store_true", help=argparse.SUPPRESS)   # 배포 전 검사: 창이 뜨면 "모두 지우고 닫기"를 함
     a = ap.parse_args()
     if a.selftest:
         from .selftest import run
@@ -77,12 +78,16 @@ def main() -> None:
         if w is not None:
             w.destroy()
 
+    def on_wipe() -> None:
+        holder["wiped"] = True
+        loop.call_later(1.5, quit_all)
+
     def run_loop() -> None:
         try:
             asyncio.set_event_loop(loop)
             core = Core(loop)
             core.vault.get()             # Mac이 키체인 사용을 물으면 답할 때까지 여기서 기다림(창은 그다음에 뜸)
-            server = UIServer(core, pick=pick, on_wipe=lambda: loop.call_later(1.5, quit_all))
+            server = UIServer(core, pick=pick, on_wipe=on_wipe)
             loop.run_until_complete(server.start())
             loop.run_until_complete(core.start())
             holder.update(core=core, server=server)
@@ -125,6 +130,8 @@ def main() -> None:
                               background_color="#0E0E12")
     window_box["w"] = w
     w.events.loaded += lambda: logging.getLogger("karly").info("앱 창에 화면이 떴어요")
+    if a.wipe_test:
+        w.events.loaded += lambda: asyncio.run_coroutine_threadsafe(server.wipe(), loop) and None
 
     def on_closing():
         # 다 같이 듣는 중이면 닫기 전에 물어봄(화면이 '넘기고 닫기 / 숨겨 두기'를 보여 줌)
@@ -141,3 +148,5 @@ def main() -> None:
     core.window_ops = {"close": confirm_close, "hide": w.hide}
     webview.start(private_mode=True, storage_path=str(paths.cache_dir() / "webview"))
     shutdown()
+    if holder.get("wiped"):
+        cleanup.finish()

@@ -52,6 +52,14 @@ class UIServer:
         await site.start()
         self.port = site._server.sockets[0].getsockname()[1]
 
+    async def wipe(self) -> list[str]:
+        """설정 → 모두 지우고 닫기."""
+        await self.core.shutdown()
+        removed = await asyncio.to_thread(cleanup.wipe)
+        if self.on_wipe:
+            self.on_wipe()
+        return removed
+
     async def stop(self) -> None:
         if self.runner:
             await self.runner.cleanup()
@@ -108,11 +116,7 @@ class UIServer:
                 ok, msg = await self.core.gate.check_health()
                 return web.json_response({"ok": ok, "message": msg})
             if method == "wipe":
-                await self.core.shutdown()
-                removed = await asyncio.to_thread(cleanup.wipe)
-                if self.on_wipe:
-                    self.on_wipe()
-                return web.json_response({"ok": True, "removed": removed})
+                return web.json_response({"ok": True, "removed": await self.wipe()})
             if method not in METHODS:
                 raise web.HTTPNotFound()
             fn = getattr(self.core, method)

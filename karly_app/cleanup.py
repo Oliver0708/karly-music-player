@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import shutil
 import sys
+import time
 
 from . import paths
 from .vault import Vault
@@ -32,6 +34,38 @@ async def _logout_remote() -> None:
             pass                                   # 칼리가 꺼져 있어도 이 PC의 것은 지움
 
 
+def _remove(p) -> None:
+    if p.is_dir() and not p.is_symlink():
+        shutil.rmtree(p, ignore_errors=True)
+    else:
+        p.unlink(missing_ok=True)
+
+
+def _close_logs() -> None:
+    """열려 있는 기록 파일은 Windows에서 안 지워지고, 지운 뒤에 또 써질 수 있어서 먼저 닫음."""
+    root = logging.getLogger()
+    for h in list(root.handlers):
+        if isinstance(h, logging.FileHandler):
+            root.removeHandler(h)
+            h.close()
+
+
+def finish(seconds: float = 12) -> bool:
+    """앱 창이 닫힌 뒤 마저 지움: 창이 떠 있는 동안에는 창이 쓰던 폴더가 안 지워지거나 다시 생김."""
+    end = time.time() + seconds
+    while True:
+        for d in paths.all_dirs():
+            try:
+                _remove(d)
+            except OSError:
+                pass
+        if not any(d.exists() for d in paths.all_dirs()):
+            return True
+        if time.time() > end:
+            return False
+        time.sleep(0.5)
+
+
 def wipe(remote_logout: bool = True) -> list[str]:
     removed = []
     if remote_logout:
@@ -41,9 +75,13 @@ def wipe(remote_logout: bool = True) -> list[str]:
             pass
     Vault().delete()
     removed.append("기기 토큰")
+    _close_logs()
     for d in paths.all_dirs():
         if d.exists():
-            shutil.rmtree(d, ignore_errors=True)
+            try:
+                _remove(d)
+            except OSError:
+                pass
             removed.append(str(d))
     return removed
 

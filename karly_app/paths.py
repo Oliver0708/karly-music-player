@@ -51,6 +51,10 @@ def all_dirs() -> list[Path]:
     dirs = [data_dir(), cache_dir(), log_dir()]
     if sys.platform == "win32" and not os.getenv("KARLY_HOME"):
         dirs.append(Path(os.getenv("LOCALAPPDATA") or _home() / "AppData" / "Local") / "Karly")
+    if sys.platform == "darwin" and not os.getenv("KARLY_HOME"):      # 앱 창(WebKit)이 앱 이름으로 만드는 것
+        lib, app = _home() / "Library", "com.karly.player"
+        dirs += [lib / "WebKit" / app, lib / "Caches" / app, lib / "HTTPStorages" / app,
+                 lib / "Saved Application State" / f"{app}.savedState", lib / "Preferences" / f"{app}.plist"]
     return dirs
 
 
