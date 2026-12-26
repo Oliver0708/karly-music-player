@@ -192,14 +192,14 @@ def leaving():
 def alive2(a): return a.p.poll() is None
 
 
-def tray():
+def tray(tag=""):
     """작업표시줄의 작은 플레이어와 메뉴. 앱이 스스로 열고 닫아 보고(selftest.tray), 여기서는 사진과 메모리를 봄."""
     a, done = Win("--tray-test"), set()
     def follow():
         for line in a.log().splitlines():
             name = line.partition("시험 사진: ")[2].strip()
             if name and name not in done:
-                done.add(name); picture(name)
+                done.add(name); picture(tag + name)
                 ps = "$p=Get-Process msedgewebview2,'Karly Music Player' -ErrorAction SilentlyContinue; '{0:N0} MB, {1}' -f (($p|Measure-Object PrivateMemorySize64 -Sum).Sum/1MB),@($p).Count"
                 print("     메모리", name, subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True).stdout.strip(), flush=True)
         return a.p.poll() is not None
@@ -207,9 +207,9 @@ def tray():
     for line in a.log().splitlines():
         if "작은 플레이어" in line or "메뉴를" in line:
             print("    ", line)
-    step("작은 플레이어", ended and a.p.returncode == 0 and "작은 플레이어 결과: GOOD" in a.log(), f"{a.p.returncode} {a.log()[-1500:]}")
+    step(f"{tag}작은 플레이어", ended and a.p.returncode == 0 and "작은 플레이어 결과: GOOD" in a.log(), f"{a.p.returncode} {a.log()[-1500:]}")
     if not ended:
-        picture("tray-stuck"); a.p.kill()
+        picture(tag + "tray-stuck"); a.p.kill()
 
 
 def all_of_it(tag=""):
@@ -339,6 +339,7 @@ try:
         time.sleep(3); a = Win(); a.find(); s = a.scale() if a.h else 0; a.close()
         if s > 1.01:
             all_of_it(f"{round(s * 100)}% ")
+            tray(f"{round(s * 100)}-")
         else:
             print("INFO 확대한 화면은 이 컴퓨터에서 못 봄:", s)
         u.SystemParametersInfoW(0x9F, 0, None, 1)

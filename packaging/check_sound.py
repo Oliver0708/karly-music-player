@@ -108,7 +108,9 @@ def run():
     if MAC:
         v = None
         try:
-            v = MacDevice(); new = next(d for d in speaker.system.devices() if d.num == v.num)
+            v = MacDevice(); one = lambda: next((d for d in speaker.system.devices() if d.num == v.num), None); wait(one, 5); new = one()      # 만든 장치는 조금 뒤에 나타남
+            if new is None:
+                raise OSError("만든 장치가 목록에 안 나타남")
             print("     PortAudio가 아는 새 장치:", pa(v.num))
             step("새 장치가 목록에 보임", any(d["id"] == new.id for d in speaker.listing()["devices"]))
             step("기본 장치를 바꿈", v.default(v.num) == 0 and wait(lambda: speaker.system.default() == v.num, 5)); moved("새로 꽂은 장치로 옮겨 감", new.id)

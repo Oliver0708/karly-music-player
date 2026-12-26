@@ -14,6 +14,7 @@ CHILD = textwrap.dedent('''
         def abort(s): time.sleep(.2)
         def close(s): open_.remove(s)
     sys.modules["sounddevice"] = types.SimpleNamespace(OutputStream=Out, check_output_settings=lambda **k: None)
+    from karly_app import speaker; speaker.system = None                 # 이 컴퓨터의 진짜 장치 목록은 안 봄(가짜 스피커에는 없는 것이라 소리 없이 지나감)
     import os
     from karly_app import main as m, core
     from karly_app.media import Track

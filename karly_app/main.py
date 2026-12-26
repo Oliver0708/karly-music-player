@@ -278,10 +278,11 @@ def main() -> None:
         once = threading.Event()
         w.events.loaded += lambda: None if once.is_set() else (once.set(), threading.Thread(target=bar_test, daemon=True).start()) and None
 
-    if a.tray_test and "mini" in window_box:
+    if a.tray_test:
         def tray_test() -> None:
             from .selftest import tray as look
-            holder["code"] = 0 if look(w, window_box["mini"], native._icon, core) else 1
+            mini = window_box.get("mini")                  # 창이 만들어질 때 생겨서 여기서 봄(위에서는 아직 없음)
+            holder["code"] = 0 if mini and look(w, mini, native._icon, core) else 1
             quit_app()
         begun = threading.Event()
         w.events.loaded += lambda: None if begun.is_set() else (begun.set(), threading.Thread(target=tray_test, daemon=True).start()) and None
