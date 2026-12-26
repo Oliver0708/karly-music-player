@@ -100,6 +100,9 @@ async def app():
     # 찾는 동안 '다음'을 여러 번 눌러도 한 번만 찾고, 듣기가 안 멈춤
     core.clear_queue(); core._rel_tried = core.current; cur = core.current; n = len(asked); search.mix = lambda v, n=25: (time.sleep(.3), mix(v))[1]
     await asyncio.gather(core.next(), core.next(), core.next()); check("찾는 동안 다음을 세 번 눌러도 한 번만 넘어감", len(asked) == n + 1 and core.index == 1 and core.player.playing and core.current is not cur, (len(asked) - n, core.index)); search.mix = mix
+    # 끝난 뒤 비슷한 곡을 찾는 사이(끝내 못 찾아도) 사람이 튼 곡은 안 멈춤
+    core.clear_queue(); core._rel_tried = core.current; search.mix = lambda v, n=25: (time.sleep(.4), dead(v))[1]; await end(); await core.play_index(0, 3000); await asyncio.sleep(.6)
+    check("찾는 사이 다시 튼 곡은 안 멈춤", core.player.playing and core.index == 0); search.mix = mix
     # 다음 곡 고르기와 비우기
     core.play_next(core.index + 4); t = core.queue[core.index + 1]; check("다음에 재생: 바로 다음 자리로", core.order.peek() is t and not t.auto and not core.play_next(core.index)["ok"] and not core.play_next(99)["ok"])
     await core.save_settings({"related": False}); core.queue = []; core.index = -1; await core._add([W(i) for i in range(20, 25)], True); await core.play_index(3); cur = core.current; core.play_next(0); check("앞에 있던 곡도 다음으로 옮김", core.current is cur and [t.title for t in core.queue] == ["내 곡 21", "내 곡 22", "내 곡 23", "내 곡 20", "내 곡 24"])

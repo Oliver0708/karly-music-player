@@ -557,10 +557,11 @@ class Core:
         if self.current is not track or self.together or self.player.playing or self._started != started:
             return                                          # 그 사이 다른 걸 눌렀음
         i = self.order.after(auto=True)
-        if i is None and await self._more_related():
+        if i is None:
+            more = await self._more_related()
             if self.current is not track or self.together or self.player.playing or self._started != started:
-                return
-            i = self.order.after(auto=True)
+                return                                      # 비슷한 곡을 찾는 사이 다른 걸 눌렀음: 찾았든 못 찾았든 건드리지 않음
+            i = self.order.after(auto=True) if more else None
         if i is not None:
             await self._go(i)
         else:
@@ -1165,10 +1166,11 @@ class Core:
             if run.replaced or not self.together or self.together.get("run") is not run:
                 return                                      # 쉬는 사이 다른 걸 눌렀음
             i = self.order.after(auto=run.end_reason == "finished", was=run.track)
-            if i is None and await self._more_related():
+            if i is None:
+                more = await self._more_related()
                 if run.replaced or not self.together or self.together.get("run") is not run:
-                    return
-                i = self.order.after(auto=run.end_reason == "finished", was=run.track)
+                    return                                  # 찾는 사이 다른 걸 눌렀음: 못 찾았어도 새 송출을 끝내지 않음
+                i = self.order.after(auto=run.end_reason == "finished", was=run.track) if more else None
             if i is not None:
                 await self._go(i, follows=run.end_reason == "finished")
             else:

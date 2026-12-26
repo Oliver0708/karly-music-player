@@ -23,7 +23,7 @@ BLOCK = 2048
 HOLD_MS = 3000                  # 겹치기 이만큼 전에 다음 곡을 미리 풀어 놓음
 LATE_MS = 500
 CUT_MS = 5000                   # 링크 곡이 끝까지 이만큼 넘게 남았는데 오류를 남기고 끝났으면 도중에 끊긴 것
-SPEAKER = threading.Lock()      # 스피커를 열고 닫는 건 한 번에 하나씩
+SPEAKER = threading.Lock()      # 스피커를 열고, 켜고, 끊고, 닫는 건 한 번에 하나씩. 두 곡을 동시에 끊으면 Mac에서 서로 기다리다 멈출 수 있음
 
 
 def _pick_rate(want: int) -> int:
@@ -328,7 +328,8 @@ class LocalPlayer:
                     pass
             if out is not None and live():
                 try:
-                    out.start()
+                    with SPEAKER:
+                        out.start()
                 except Exception as e:
                     out = self._no_speaker(v, e, out)
             while live() and not v.done:
@@ -373,9 +374,9 @@ class LocalPlayer:
             self._procs.discard(proc)
             if out is not None:
                 try:
-                    if v.go.is_set():
-                        out.stop() if live() and not failed else out.abort()   # 끝까지 튼 곡은 남은 소리까지, 넘긴 곡은 바로 끊음
                     with SPEAKER:
+                        if v.go.is_set():
+                            out.stop() if live() and not failed else out.abort()   # 끝까지 튼 곡은 남은 소리까지, 넘긴 곡은 바로 끊음
                         out.close()
                 except Exception as e:
                     log.info("speaker close: %s", e)
