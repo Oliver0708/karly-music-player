@@ -41,6 +41,7 @@ def main() -> None:
     ap.add_argument("--version", action="store_true")
     ap.add_argument("--selftest", metavar="결과파일", help="묶은 앱이 제대로 도는지 스스로 확인(배포 전 검사용)")
     ap.add_argument("--wipe-test", action="store_true", help=argparse.SUPPRESS)   # 배포 전 검사: 창이 뜨면 "모두 지우고 닫기"를 함
+    ap.add_argument("--play-test", metavar="파일", help=argparse.SUPPRESS)       # 배포 전 검사: 창이 뜨면 이 소리를 틂
     a = ap.parse_args()
     if a.selftest:
         from .selftest import run
@@ -132,6 +133,14 @@ def main() -> None:
     w.events.loaded += lambda: logging.getLogger("karly").info("앱 창에 화면이 떴어요")
     if a.wipe_test:
         w.events.loaded += lambda: asyncio.run_coroutine_threadsafe(server.wipe(), loop) and None
+
+    if a.play_test:
+        def play_test() -> None:
+            from . import media
+            core.player.play(media.probe_file(a.play_test))
+            threading.Timer(1.5, lambda: logging.getLogger("karly").info(
+                "시험 소리 재생=%s 스피커=%s %s", core.player.playing, not core.player.null_output, core.player.error)).start()
+        w.events.loaded += play_test
 
     def on_closing():
         # 다 같이 듣는 중이면 닫기 전에 물어봄(화면이 '넘기고 닫기 / 숨겨 두기'를 보여 줌)

@@ -58,6 +58,11 @@ jobs:
           mkdir t && ditto -x -k packaging/dist/Karly-Music-Player-mac-*.zip t
           env -u SSL_CERT_FILE PATH=/usr/bin:/bin "$(ls -d t/*/"Karly Music Player.app")/Contents/MacOS/Karly Music Player" --selftest "$PWD/r.txt" || (cat r.txt; exit 1)
           cat r.txt; du -sh packaging/dist/*.zip
+      - name: quit without a crash
+        timeout-minutes: 8
+        run: |
+          system_profiler SPAudioDataType | grep -v '^$' || true
+          /usr/bin/python3 packaging/check_quit_mac.py t/*/"Karly Music Player.app"
       - name: open the app, then uninstall
         timeout-minutes: 5
         run: |
