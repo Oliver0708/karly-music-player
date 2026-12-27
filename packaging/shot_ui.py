@@ -1,6 +1,7 @@
 """지어낸 곡으로 앱 화면을 찍음(대기열, 음악 고르기의 최근, 설정, 서버별 창, 같이 듣기). 새 화면을 눈으로 볼 때만 씀. Mac과 윈도우에서 소스로 돌림(윈도우는 pillow가 있어야 함).
   python packaging/shot_ui.py 결과폴더      진짜 설정과 로그인은 안 건드림(KARLY_HOME을 따로 둠)"""
 import asyncio
+import faulthandler
 import os
 import subprocess
 import sys
@@ -74,7 +75,11 @@ def go():
         access = lambda *a: core.loop.call_soon_threadsafe(core.access._set, *a)      # 칼리 없이 찍으므로 그 답을 흉내 냄
         js = lambda code: w.run_js(code)             # evaluate_js는 화면의 보안 규칙(eval 금지)에 막힘
 
+        alive = lambda s=60: faulthandler.dump_traceback_later(s, exit=True)      # 어디서 멈췄는지 적고 끝냄
+        alive()
+
         def shot(name):
+            alive()
             time.sleep(1.5)
             png = out / f"{name}.png"
             if sys.platform == "win32":
@@ -89,6 +94,7 @@ def go():
             print("찍음", name, flush=True)
 
         def ask(name, code, wait=8):                 # 화면에서 셈한 값을 받아 적음
+            alive()
             said.pop(name, None)
             js(f"(async()=>{{let v; try {{ v = await ({code}); }} catch (e) {{ v = '오류 ' + e; }} call('shot_say', {{name: '{name}', value: v}}); }})()")
             for _ in range(wait * 10):
@@ -99,6 +105,7 @@ def go():
             return said.get(name)
         js("window.shotBad = []; addEventListener('error', (e) => shotBad.push(String(e.message))); addEventListener('unhandledrejection', (e) => shotBad.push(String(e.reason)))")
         beat = "new Promise((ok) => {let n = 0, late = 0, last = 0, t0 = performance.now(); const f = (t) => {if (last && t - last > 50) late++; last = t; n++; t - t0 < 3000 ? requestAnimationFrame(f) : ok({그림: n, '50ms 넘게 늦음': late});}; requestAnimationFrame(f);})"
+        core.loop.call_soon_threadsafe(core.settings.update, {"close_to": "quit"})      # 끝날 때 묻지 않게
         w.move(0, 30)
         time.sleep(3)
         shot("0-setup")
@@ -122,6 +129,9 @@ def go():
         w.move(0, 30)
         time.sleep(3)
         shot("1-now")
+        core.presence.show("봄비가 내리는 오후", "하늘정원", 0, 185000, False)        # 내 PC 파일은 안 묻고 안 보이므로, 링크 곡을 튼 것처럼
+        time.sleep(3)
+        shot("1-ask")
         ask("묻는 창", "({보임: !document.getElementById('presence-ask').hidden, 상태: S.snap.presence, 앞에: document.hasFocus()})")
         js("document.querySelector('#presence-ask button')?.click()")
         ask("레코드가 도는 동안", beat)
@@ -200,9 +210,18 @@ def go():
             shot(f"15-video-{i}")
         ask("화면 오류", "shotBad")
         ask("움직임 오류", "[...MO.bad]")
+        run(core.video.close())
+        t = time.monotonic()
+        for i in range(200):                          # 화면에 말을 거는 일이 멈추지 않는지
+            alive(30)
+            js(f"window.n = {i}")
+        print("값 화면에 200번 말하기", round(time.monotonic() - t, 1), "초", flush=True)
+        ask("화면 오류 끝", "shotBad")
     except Exception as e:
         fail.append(f"{type(e).__name__}: {e}")
         print("실패", fail[-1], flush=True)
+    print("닫음", flush=True)
+    faulthandler.dump_traceback_later(40, exit=True)
     wins[0].destroy()
 
 
