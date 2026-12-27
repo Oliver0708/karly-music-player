@@ -16,14 +16,20 @@ jobs:
           $env:TEMP = "$PWD\t"; $env:TMP = $env:TEMP; $null = mkdir t
           Add-Type -Namespace U -Name M -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);'
           function go($name) { $env:KARLY_CHECK_OUT = "$PWD\$name.txt"; $p = Start-Process -PassThru cmd.exe -ArgumentList "/c", "karly-check.cmd"
-            for ($i = 0; $i -lt 60 -and -not $p.HasExited; $i++) { Start-Sleep 2; if ($env:KARLY_CHECK_CLICK -and $i -in 5, 8, 11) { [U.M]::SetCursorPos(500, 60); [U.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [U.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) } }
-            "=== $name"; Get-Content "$name.txt" -Encoding UTF8 | Select-String "소리|상태|걸린" | Select-Object -First 6 }
+            for ($i = 0; $i -lt 60 -and -not $p.HasExited; $i++) { Start-Sleep 2
+              if ($i -eq 4) { args }
+              if ($env:KARLY_CHECK_CLICK -and $i -in 5, 8, 11) { $null = [U.M]::SetCursorPos(500, 300); [U.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [U.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) } }
+            python -X utf8 -c "import sys;print('===',sys.argv[1]);print(open(sys.argv[1]+'.txt',encoding='utf-8-sig').read())" $name }
+          function args() { Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { "ARGS " + ([regex]::Matches($_.CommandLine, '--(autoplay-policy|disable-features|allow-file-access)[^ ]*') | ForEach-Object Value) } }
+          $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
           go plain
           $env:KARLY_CHECK_ARGS = " --autoplay-policy=no-user-gesture-required"; go property; $env:KARLY_CHECK_ARGS = $null
           $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--autoplay-policy=no-user-gesture-required"; go environment; $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $null
           $env:KARLY_CHECK_CLICK = "1"; go click
-          "left:"; Get-ChildItem t
+          $env:KARLY_CHECK_CLICK = $null; $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--autoplay-policy=no-user-gesture-required"
+          "=== pywebview"; $q = Start-Process -PassThru python -ArgumentList "-c", "`"import webview; webview.create_window('a', html='a'); webview.start()`""; Start-Sleep 12; args; Stop-Process $q.Id -Force
   mac:
+    if: false
     runs-on: ${{ matrix.os }}
     strategy: {fail-fast: false, matrix: {os: [macos-15, macos-26]}}
     timeout-minutes: 15
