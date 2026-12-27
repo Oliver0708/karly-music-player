@@ -11,7 +11,8 @@ import threading
 import time
 from typing import Callable, Optional
 
-from . import APP_NAME, autostart, paths
+from . import autostart, paths
+from .names import NAME, fit
 
 MAC, WIN = sys.platform == "darwin", sys.platform == "win32"
 log = logging.getLogger("karly.native")
@@ -127,8 +128,12 @@ def attach(w, quiet: bool, quit_: Callable[[], None], which: Callable[[], str] =
     return show
 
 
+seen: Callable[[bool], None] = lambda on: None       # 창을 숨기거나 다시 보일 때 부름(영상은 안 보이는 채로 틀지 않음)
+
+
 @soft
 def _show(w) -> None:
+    seen(True)
     if WIN:
         form = w.native
         import System.Windows.Forms as Forms
@@ -157,6 +162,7 @@ def can_stay() -> bool:
 
 def stay(w) -> None:
     """창만 닫고 앱은 켜 둠."""
+    seen(False)
     w.hide()
 
 
@@ -179,6 +185,7 @@ def on_red(kept: Callable[[], bool]) -> None:
 
 def hide(w) -> None:
     """'숨겨 두기': 윈도우는 작업표시줄 오른쪽 아이콘으로, Mac은 독으로."""
+    seen(False)
     w.minimize() if MAC else w.hide()
 
 
@@ -283,7 +290,7 @@ def _tray(w, show: Callable[[], None], quit_: Callable[[], None], which: Callabl
             e.Cancel = False                      # 묻느라 컴퓨터 끄기를 막지 않게(이 함수는 앱이 묻는 것보다 나중에 불림)
     form.FormClosing += closing
     menu = Forms.ContextMenuStrip()
-    for text, fn in (("Karly 열기", show), ("끝내기", quit_)):
+    for text, fn in ((fit("{앱} 열기"), show), ("끝내기", quit_)):
         item = Forms.ToolStripMenuItem(text)
         item.Click += lambda _s, _e, fn=fn: fn()
         menu.Items.Add(item)
@@ -296,7 +303,7 @@ def _tray(w, show: Callable[[], None], quit_: Callable[[], None], which: Callabl
         log.warning("작업표시줄 메뉴 꾸미기: %s %s", type(e).__name__, e)
         small_one = None
     icon = Forms.NotifyIcon()
-    icon.Icon, icon.Text, icon.ContextMenuStrip = small or form.Icon, APP_NAME, menu
+    icon.Icon, icon.Text, icon.ContextMenuStrip = small or form.Icon, NAME, menu
     icon.MouseClick += lambda _s, e: (small_one.click if small_one else show)() if e.Button == Forms.MouseButtons.Left else None
     if small_one:
         icon.MouseDoubleClick += lambda _s, e: small_one.big() if e.Button == Forms.MouseButtons.Left else None

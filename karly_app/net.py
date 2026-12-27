@@ -4,12 +4,13 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import urllib.parse
 import urllib.request
 
 import aiohttp
 
-from . import APP_NAME, APP_VERSION
+from . import APP_VERSION, FILE_NAME
 
 
 def ssl_for(url: str, pin: str = ""):
@@ -21,16 +22,42 @@ def ssl_for(url: str, pin: str = ""):
     return True
 
 
+# 여기 있는 사이트는 적힌 서버만 그 사이트로 봄. 나머지(다른 주소를 담는 재생기 등)는 아님
+FRONTS = {"youtube.com": ("", "www", "m", "music"), "youtu.be": ("", "www"), "soundcloud.com": ("", "www", "m", "on", "api")}
+_HOST = re.compile(r"(?=.{1,253}\Z)[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})*")
+_LINK = re.compile(r"(https?)://([^/?#]+)([^#]*)(?:#.*)?", re.I | re.S)
+
+
+def _in_site(host: str, site: str) -> bool:
+    if site in FRONTS:
+        return any(host == (f"{front}.{site}" if front else site) for front in FRONTS[site])
+    return host == site or host.endswith("." + site)
+
+
+def read_link(url, sites: tuple = ()) -> tuple[str, str]:
+    """링크를 읽는 단 한 곳: (다시 만든 https 주소, 서버 이름). 조금이라도 이상하거나 sites 밖이면 빈 글 둘.
+    서버 이름은 소문자와 숫자와 줄표와 점만. 프로그램마다 다르게 읽을 수 있는 모양은 받지 않음.
+    """
+    url = url.strip(" ") if isinstance(url, str) else ""
+    if not url or len(url) > 2000 or any(c in "\\<>\"" or c.isspace() or not c.isprintable() for c in url):
+        return "", ""
+    m = _LINK.fullmatch(url)
+    if not m or m[1].lower() != "https":
+        return "", ""
+    host, _, port = m[2].lower().partition(":")
+    host = host[:-1] if host.endswith(".") else host
+    if not _HOST.fullmatch(host) or port not in ("", "443") or (sites and not any(_in_site(host, s) for s in sites)):
+        return "", ""
+    rest = m[3] if m[3].startswith("/") else "/" + m[3] if m[3] else ""
+    return f"https://{host}{rest}", host
+
+
 def host_of(url: str, sites: tuple = ()) -> str:
-    """https 주소의 서버 이름. 프로그램마다 다른 서버로 읽는 모양(\\, @)이거나 sites 밖이면 빈 글."""
-    try:
-        u = urllib.parse.urlparse(url or "")
-        host = (u.hostname or "").lower().rstrip(".")
-    except ValueError:
-        return ""
-    if u.scheme != "https" or "\\" in url or "@" in u.netloc or (sites and not any(host == s or host.endswith("." + s) for s in sites)):
-        return ""
-    return host
+    return read_link(url, sites)[1]
+
+
+def link_in(url: str, sites: tuple) -> str:
+    return read_link(url, sites)[0]
 
 
 def same_gate(old_url: str, old_pin: str, new_url: str, new_pin: str) -> bool:
@@ -73,7 +100,7 @@ def get_text(url: str, timeout: float = 6.0, limit: int = 1024 * 1024) -> str:
     """https 주소 하나를 읽음(가사, 광고 구간). 작업 스레드에서 부름. 안 되면 예외."""
     if not url.startswith("https://"):
         raise ValueError("https만")
-    req = urllib.request.Request(url, headers={"User-Agent": f"{APP_NAME}/{APP_VERSION}", "Accept-Language": "ko,en;q=0.8"})
+    req = urllib.request.Request(url, headers={"User-Agent": f"{FILE_NAME}/{APP_VERSION}", "Accept-Language": "ko,en;q=0.8"})
     with urllib.request.build_opener(_HttpsOnly()).open(req, timeout=timeout) as r:
         return r.read(limit).decode("utf-8", "replace")
 

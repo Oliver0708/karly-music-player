@@ -2,8 +2,9 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>Karly Music Player</title>
+<title>{온전한 이름}</title>
 <link rel="stylesheet" href="/ui/app.css">
+<link rel="stylesheet" href="/ui/scroll.css">
 </head>
 <body class="locked">
 <!-- 앱 아이콘(레코드)의 조각. 왼쪽 위, 잠금 화면, 설정이 같이 씀 -->
@@ -14,7 +15,9 @@
 
 <div class="shell" id="shell">
   <nav class="side" id="side" aria-label="메뉴">
-    <div class="brand"><span class="logo" aria-hidden="true"></span><span class="brand-name">Karly Music Player</span><span class="brand-head" aria-hidden="true">듣기</span><button class="fold-btn" id="side-fold" data-act="fold_side" aria-label="메뉴 접기" title="메뉴 접기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button></div>
+    <!-- 굴러가는 것은 이 안만. 연결 칸과 공유 단추는 아래에 제 자리가 있어 아이콘을 안 가림 -->
+    <div class="side-list" id="side-list">
+    <div class="brand"><span class="logo" aria-hidden="true"></span><span class="brand-name">{온전한 이름}</span><span class="brand-head" aria-hidden="true">듣기</span><button class="fold-btn" id="side-fold" data-act="fold_side" aria-label="메뉴 접기" title="메뉴 접기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button></div>
     <button class="nav-item lock-nav" data-view="lock" title="로그인"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>로그인</span></button>
     <button class="nav-item active" data-view="now" title="지금 듣는 곡"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg><span>지금 듣는 곡</span><i id="nav-eq" class="nav-bars" aria-hidden="true" hidden><b></b><b></b><b></b></i></button>
     <button class="nav-item" data-view="find" title="검색"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span>검색</span></button>
@@ -30,6 +33,7 @@
       <p class="upd-why" id="upd-why" role="status" hidden></p>
       <button class="link-btn upd-page" id="upd-page" data-act="open_download" hidden>받는 곳 열기</button>
     </div>
+    </div>
     <div class="conn-card" id="conn-card">
       <div class="conn-title" id="conn-title">칼리 연결 확인 중</div>
       <div class="conn-me" id="conn-me"></div>
@@ -44,8 +48,18 @@
         <div class="sb-msg" id="tb-msg" role="status"></div>
         <button class="btn ghost" id="tb-resend" data-act="resend" hidden>다시 송출하기</button>
         <button class="btn ghost" id="tb-handoff" data-act="handoff">칼리에게 넘기기</button>
+        <button class="link-btn sb-this" id="tb-this" data-act="handoff_this" hidden>이 곡까지만 넘기기</button>
         <button class="btn danger-ghost" id="tb-stop" data-act="stop_together">서버 재생 끝내기</button>
         <details class="sb-more" id="tb-more"><summary>자세히</summary><p id="tb-how"></p></details>
+      </div>
+      <!-- 넘기거나 앱을 끈 뒤 칼리가 남은 대기열을 이어서 트는 중(carry.py) -->
+      <div class="share-box" id="rest-box" role="group" aria-label="칼리가 이어서 트는 중" hidden>
+        <div class="sb-head"><span class="dot warn"></span><b id="rb-title">칼리가 이어서 트는 중</b></div>
+        <div class="sb-where" id="rb-where"></div>
+        <div class="sb-msg" id="rb-msg" role="status"></div>
+        <button class="btn ghost" data-act="rest_take">이어받기</button>
+        <button class="btn danger-ghost" data-act="rest_end">서버 재생 끝내기</button>
+        <button class="link-btn sb-this" data-act="rest_keep">그대로 두기</button>
       </div>
       <div class="share-box" id="party-box" role="group" aria-label="고른 사람과 같이 듣기" hidden>
         <div class="sb-head"><span class="dot live" id="pb-dot"></span><b id="pb-title">고른 사람과 같이 듣는 중</b></div>
@@ -66,6 +80,7 @@
         <span class="logo lock-logo" aria-hidden="true"></span>
         <h2 id="lock-title" role="status">칼리에게 확인하는 중이에요</h2>
         <p class="muted" id="lock-text"></p>
+        <button class="btn discord wide" id="lock-connect" data-act="connect" hidden>디스코드에서 연결하기</button>
         <form id="lock-gate" class="lock-form" hidden>
           <label>칼리 접속 주소<input id="lock-gate-input" type="text" placeholder="서버에서 받은 한 줄을 그대로 붙여넣어요" autocomplete="off"></label>
           <button class="btn wide" type="submit">연결</button>
@@ -78,7 +93,7 @@
           <summary>관리자에게 받은 연결 코드가 있어요</summary>
           <form id="pair-form" class="add-row"><input id="pair-code" inputmode="numeric" maxlength="6" placeholder="6자리 코드"><button class="btn" type="submit">연결</button></form>
         </details>
-        <div class="lock-more"><button class="link-btn" id="lock-out" data-act="lock_out" hidden>다른 계정으로 로그인</button><button class="link-btn" id="lock-addr" data-act="lock_addr" hidden>접속 주소 바꾸기</button><button class="link-btn" data-view="settings">설정</button></div>
+        <div class="lock-more"><button class="link-btn" id="lock-out" data-act="lock_out" hidden>다른 계정으로 로그인</button><button class="link-btn" id="lock-addr" data-act="lock_addr" hidden>접속 주소 바꾸기</button><button class="link-btn" id="lock-undo" data-act="connect_undo" hidden>전에 쓰던 주소로 되돌리기</button><button class="link-btn" data-view="settings">설정</button></div>
       </div>
     </section>
 
@@ -87,17 +102,54 @@
     <section class="view" id="view-now" hidden>
       <div class="now-top" id="now-top">
       <div class="np">
-        <div class="record" id="cover" role="img" aria-label="앨범 커버"><div class="disc"><div class="label" id="cover-label"><img id="cover-img" alt="" hidden></div></div><div class="shine"></div></div>
+        <div class="rec-box"><div class="record" id="cover" role="img" aria-label="앨범 커버"><div class="disc"><div class="label" id="cover-label"><img id="cover-img" alt="" hidden></div></div><canvas class="rings" id="rings" aria-hidden="true" hidden></canvas><div class="shine"></div></div><div class="arm" aria-hidden="true"><svg viewBox="-45 -50 90 240"><circle r="19" fill="#26262E"/><circle r="19" fill="none" stroke="#4A4954" stroke-width="1.5"/><circle r="13" fill="#17171C"/></svg><div class="turn" id="arm-s"><div class="lift" id="arm-shade"><svg class="shade" viewBox="-45 -50 90 240"><path d="M-4-36h8V118l-3 6 6 22-10 4-9-24 4-8z" fill="#000"/></svg></div></div><div class="turn" id="arm-t"><div class="lift" id="arm-lift"><svg viewBox="-45 -50 90 240"><defs><linearGradient id="arm-g1" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#F4F3F8"/><stop offset=".45" stop-color="#C2C0CC"/><stop offset="1" stop-color="#6E6C7A"/></linearGradient><linearGradient id="arm-g2" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#5A5866"/><stop offset=".4" stop-color="#3A3944"/><stop offset="1" stop-color="#1D1C23"/></linearGradient></defs><rect x="-10" y="-38" width="20" height="21" rx="4" fill="url(#arm-g2)"/><rect x="-10" y="-25" width="20" height="2" fill="#85838F"/><rect x="-3" y="-24" width="6" height="142" rx="3" fill="url(#arm-g1)"/><circle r="8.5" fill="url(#arm-g1)"/><circle r="3.4" fill="#2A2932"/><g transform="translate(0 116) rotate(16)"><path d="M-7 0h14l1.5 25a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3z" fill="url(#arm-g2)"/><path d="M-3.5 6h7M-3.5 10h7" stroke="#85838F" stroke-width="1.4"/><rect x="-5" y="22" width="10" height="6" rx="1.5" fill="var(--accent)"/><path d="M8 5l8 5" stroke="#C2C0CC" stroke-width="2.4"/></g></svg></div></div></div></div>
         <div class="np-info" id="np-info">
           <span class="eyebrow" id="np-eyebrow">NOW PLAYING</span>
           <h1 id="np-title">곡을 골라 주세요</h1>
           <p id="np-artist" class="np-artist">대기열이나 내 음악 폴더에서 곡을 추가하면 여기서 들을 수 있어요.</p>
-          <div class="badges" id="np-badges"></div>
+          <div class="np-meta"><button class="heart" id="np-heart" data-act="fav" aria-pressed="false" aria-label="즐겨찾기" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M12 20s-7.5-4.6-9-9.2C2 7.3 4.3 5 7 5c2 0 3.7 1.1 5 3 1.3-1.9 3-3 5-3 2.7 0 5 2.3 4 5.8-1.5 4.6-9 9.2-9 9.2z"/><path d="M12 20s-7.5-4.6-9-9.2C2 7.3 4.3 5 7 5c2 0 3.7 1.1 5 3 1.3-1.9 3-3 5-3 2.7 0 5 2.3 4 5.8-1.5 4.6-9 9.2-9 9.2z"/></svg></button><div class="badges" id="np-badges"></div></div>
         </div>
       </div>
       </div>
-      <div class="lyrics" id="lyrics" aria-label="가사" hidden><p id="ly-prev"></p><p id="ly-now" class="now"></p><p id="ly-next"></p></div>
-      <div class="up-next" id="up-next"><div class="up-grip" id="up-grip" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="플레이어와 다음 곡 목록의 크기" aria-valuemin="0" aria-valuemax="100" title="끌어서 크기 바꾸기 · 두 번 누르면 처음 모양"></div><div class="up-head"><b id="up-title">다음 곡</b><button class="link-btn" id="up-more" data-view="queue" hidden></button></div><ol id="up-list"></ol></div>
+      <div class="lyrics" id="lyrics" data-act="open_lyrics" role="button" tabindex="0" aria-label="가사 크게 보기" title="가사 크게 보기" hidden><p id="ly-prev"></p><p id="ly-now" class="now"></p><p id="ly-next"></p></div>
+      <div class="up-next" id="up-next"><div class="up-grip" id="up-grip" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="플레이어와 다음 곡 목록의 크기" aria-valuemin="0" aria-valuemax="100" title="끌어서 크기 바꾸기 · 두 번 누르면 처음 모양"></div><div class="up-head"><b id="up-title">다음 곡</b><button class="link-btn" id="up-more" data-view="queue" hidden></button><span class="up-look" id="up-look" role="group" aria-label="다음 곡을 보는 모양"><button type="button" data-act="up_look" data-to="cards" aria-label="카드로 보기" title="카드로 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="7" height="6" rx="1.5"/><rect x="13" y="5" width="7" height="6" rx="1.5"/><rect x="4" y="13" width="7" height="6" rx="1.5"/><rect x="13" y="13" width="7" height="6" rx="1.5"/></svg></button><button type="button" data-act="up_look" data-to="list" aria-label="목록으로 보기" title="목록으로 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></button></span></div><ol id="up-list"></ol><button class="up-all" id="up-all" type="button" data-view="queue" title="대기열에서 모두 보고 정리하기" hidden></button></div>
+    </section>
+
+    <!-- 지금 보는 영상: 지금 듣는 곡 자리에 나옴(video.js). 플레이어는 아래의 vd-box가 vd-slot 위에 놓임 -->
+    <section class="view" id="view-watch" aria-label="지금 보는 영상" hidden>
+      <div class="vd-slot" id="vd-slot">
+        <div class="vd-ask" id="vd-ask" hidden><b>유튜브 플레이어로 영상을 볼까요?</b><p>영상을 켜면 유튜브가 이 PC의 인터넷 주소와 본 영상을 알게 돼요. 광고가 나올 수 있고, 넣어 둔 다음 영상도 저절로 이어져요.</p>
+          <div class="row"><button class="btn" data-act="video_yes">영상 보기</button><button class="btn ghost" data-act="video_no">안 볼래요</button></div>
+          <div class="row"><button class="link-btn" data-act="video_terms">유튜브 약관</button><button class="link-btn" data-act="video_privacy">구글 개인정보 안내</button></div></div>
+        <p class="muted" id="vd-none" hidden></p>
+      </div>
+      <div class="vd-under">
+        <div class="vd-head"><div class="vd-name"><h1 id="vd-title"></h1><p class="muted small" id="vd-sub"></p></div>
+          <div class="row"><button class="btn small" id="vd-sound" data-act="video_sound" hidden>소리 켜고 보기</button><button class="btn small" id="vd-open" data-act="video_open_yt" hidden>유튜브에서 열기</button><button class="btn ghost small" id="vd-retry" data-act="video_retry" hidden>다시 해 보기</button><button class="btn ghost small" id="vd-call" data-act="open_share"></button><button class="btn ghost small" id="vd-big" data-act="video_big">크게 보기</button><button class="btn ghost small" id="vd-close" data-act="video_close">음악으로 돌아가기</button></div></div>
+        <p class="vd-note" id="vd-note" role="status" hidden></p>
+        <div class="vd-react" id="vd-react" hidden><div class="vd-faces" id="vd-faces" role="group" aria-label="반응 보내기"></div><div class="vd-lane" id="vd-lane" aria-live="off"></div><button class="link-btn" id="vd-mute" data-act="video_mute">반응 끄기</button></div>
+        <div class="vd-count" id="vd-count" hidden><b id="vd-count-text"></b><button class="btn ghost small" id="vd-hold" data-act="video_hold">멈추기</button><button class="btn small" id="vd-go" data-act="video_go">지금 보기</button></div>
+        <div class="vd-next">
+          <div class="vd-list-head"><b>다음에 볼 영상</b> <span class="muted small" id="vd-num"></span><label class="switch vd-free" id="vd-free-row" hidden><span>나만 조작</span><input type="checkbox" id="vd-free"></label></div>
+          <form class="add-row" id="vd-form"><input id="vd-q" type="text" maxlength="500" placeholder="유튜브 링크나 찾을 말" aria-label="넣을 영상의 유튜브 링크나 찾을 말" autocomplete="off"><button class="btn" type="submit">찾기</button></form>
+          <p class="muted small" id="vd-find-note" role="status"></p>
+          <ol class="track-list" id="vd-found"></ol>
+          <ol class="track-list" id="vd-list"></ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- 가사 화면: 지금 듣는 곡에서 가사를 누르거나 곡 메뉴에서 엶. 줄을 누르면 거기로 -->
+    <section class="view" id="view-lyrics" aria-label="가사" hidden>
+      <div class="view-head"><h2>가사</h2><div class="ly-tools"><button class="btn ghost small" id="ly-sync-btn" data-act="ly_sync" aria-expanded="false" aria-controls="ly-sync" hidden>싱크 맞추기</button><button class="btn ghost small" id="ly-close" data-view="now">닫기</button></div></div>
+      <div class="sync ly-sync" id="ly-sync" hidden><span id="ly-sync-num">싱크 0초</span>
+        <button class="chip-btn" data-act="lyric_sync" data-ms="-1000" aria-label="가사 1초 빨리">-1</button><button class="chip-btn" data-act="lyric_sync" data-ms="-500" aria-label="가사 0.5초 빨리">-0.5</button><button class="chip-btn" data-act="lyric_sync" data-ms="500" aria-label="가사 0.5초 늦게">+0.5</button><button class="chip-btn" data-act="lyric_sync" data-ms="1000" aria-label="가사 1초 늦게">+1</button><button class="chip-btn" data-act="lyric_sync" data-ms="0">처음</button></div>
+      <div class="ly-body">
+        <div class="ly-side"><span class="ly-cover" id="ly-cover"><img id="ly-img" alt="" hidden></span><b id="ly-title"></b><span id="ly-artist"></span></div>
+        <div class="ly-main"><p class="ly-note" id="ly-note" role="status" hidden></p><button class="btn ghost small" id="ly-again" hidden></button>
+          <div class="ly-box" id="ly-box"><ol id="ly-lines"></ol></div>
+          <button class="btn small" id="ly-here" hidden>지금 줄로</button></div>
+      </div>
     </section>
 
     <!-- 검색: 찾은 곡을 보여 주고, 곡을 누르면 할 일을 고름 -->
@@ -117,7 +169,7 @@
         <div class="view-pick" id="recent-look" hidden><button class="btn ghost small" id="sel-btn" aria-pressed="false" title="여러 곡 고르기 (Ctrl+A로 모두)">선택</button><button class="icon-btn" id="recent-btn" aria-haspopup="menu" aria-expanded="false" aria-label="보는 모양 고르기" title="보는 모양"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.4V19l-3.6-2v-4.6z"/></svg></button>
           <div class="view-menu" id="recent-menu" role="menu" aria-label="보는 모양" hidden><button role="menuitemradio" data-look="list">날짜별 목록</button><button role="menuitemradio" data-look="covers">앨범커버</button></div></div></div>
       <div class="seg pick-tabs" id="pick-tabs" role="group" aria-label="목록 고르기">
-        <button data-pick="fav">즐겨찾기</button><button data-pick="pl">플레이리스트</button><button data-pick="recent">최근</button><button data-pick="today">추천곡</button><button data-pick="genre">장르</button>
+        <button data-pick="fav">즐겨찾기</button><button data-pick="pl">플레이리스트</button><button data-pick="recent">최근</button><button data-pick="today">추천곡</button><button data-pick="genre">장르</button><button data-pick="chart">인기차트</button>
       </div>
       <p class="muted small" id="pick-note"></p>
       <div id="pick-body"></div>
@@ -165,6 +217,7 @@
       <div class="card">
         <h3>내 연결</h3>
         <p class="set-conn"><span class="dot" id="set-dot"></span><b id="set-conn"></b></p>
+        <button class="btn discord" id="first-connect" data-act="connect" hidden>디스코드에서 연결하기</button>
         <form id="first-gate" class="first-gate" hidden>
           <label>칼리 접속 주소<input id="first-gate-input" type="text" placeholder="서버에서 받은 한 줄을 그대로 붙여넣어요" autocomplete="off"></label>
           <button class="btn" type="submit">연결</button>
@@ -208,7 +261,7 @@
           <div class="seg" role="group" aria-label="창을 닫으면"><button data-act="close_to" data-to="">물어보기</button><button data-act="close_to" data-to="tray">창만 닫기</button><button data-act="close_to" data-to="quit">완전히 종료</button></div></div>
         <div class="set-group" id="mini-row" hidden><div class="set-label">작은 플레이어 크기</div>
           <div class="seg" role="group" aria-label="작은 플레이어 크기"><button data-act="mini_size" data-to="small">작게</button><button data-act="mini_size" data-to="big">크게</button></div>
-          <p class="muted small">시계 옆의 Karly 아이콘을 누르면 나오는 플레이어예요.</p></div>
+          <p class="muted small">시계 옆의 {앱} 아이콘을 누르면 나오는 플레이어예요.</p></div>
         <label class="check"><input type="checkbox" id="s-ticker"> 맨 아래에 소식 지나가게 하기</label>
         <label class="check"><input type="checkbox" id="s-chat_tip"> 채팅 위에 안내 한 줄 보이기</label>
         <div class="row"><button class="btn ghost" data-act="look_start">화면을 처음 모양으로</button></div>
@@ -229,10 +282,11 @@
       </div>
       <div class="card">
         <h3>다 같이 듣기</h3>
-        <label class="check"><input type="checkbox" id="s-show_me"> 같은 서버 사람에게 내가 Karly를 켠 걸 보이고 같이 듣자는 초대 받기 (끄면 목록에 안 보이고 초대도 안 와요)</label>
+        <label class="check"><input type="checkbox" id="s-show_me"> 같은 서버 사람에게 내가 {앱}를 켠 걸 보이고 같이 듣자는 초대 받기 (끄면 목록에 안 보이고 초대도 안 와요)</label>
         <label class="check"><input type="checkbox" id="s-now_shown"> 지금 듣는 곡을 같은 서버 사람에게 보여 주기 (제목과 가수만 보여요. 멈추면 사라지고, 내 PC에 있는 곡은 이름이 안 나가요. 고른 사람과 같이 듣는 동안에는 곡이 안 보여요)</label>
         <p class="muted small" id="now-shown-why" hidden></p>
         <label class="check"><input type="checkbox" id="s-party_asks"> 입장 요청 받기 (내 곡이 보이거나 고른 사람과 같이 듣는 동안 와요. 같이 듣는 동안에는 '같이 듣는 중'만 보이고, 곡과 누가 있는지는 안 보여요. 끄면 요청 버튼이 없어요)</label>
+        <label class="check"><input type="checkbox" id="s-video_ok"> 유튜브 플레이어로 영상 보기 (켜면 유튜브가 이 PC의 인터넷 주소와 본 영상을 알게 돼요. 끄면 영상을 켤 때 다시 물어봐요)</label>
         <label class="check"><input type="checkbox" id="s-resume_after_share"> 서버 재생이나 같이 듣기를 끝내면 듣던 자리부터 내 PC에서 이어 듣기 (끄면 그 자리에 멈춰 있어요)</label>
         <label class="check"><input type="checkbox" id="s-upload_local"> 내 PC에만 있는 곡은 칼리에 미리 올려 두기 (100MB까지, 다 틀면 칼리가 지움. 끊겨도 칼리가 이어서 틀 수 있게)</label>
         <label class="check"><input type="checkbox" id="s-fallback_search"> 올리지 못한 곡은 유튜브에서 같은 곡을 찾아 대체 링크로 쓰기</label>
@@ -240,9 +294,14 @@
       </div>
       <div class="card">
         <h3>디스코드 상태와 채팅</h3>
-        <label class="check" id="discord-start-row" hidden><input type="checkbox" id="s-discord_start"> 디스코드를 켜면 Karly도 최소화해서 열기 (Karly를 직접 끄면 쉬고, 다시 열면 살아나요)</label>
+        <div class="set-group" id="chat-sound-row"><div class="set-label">채팅 알림 소리</div>
+          <div class="seg" role="group" aria-label="채팅 알림 소리"><button data-act="chat_sound" data-to="off">끄기</button><button data-act="chat_sound" data-to="mine">나에게 온 것만</button><button data-act="chat_sound" data-to="all">모두</button></div>
+          <div class="row chime-vol"><span class="muted small">크기</span><input id="s-chat_sound_vol" type="range" min="0" max="100" step="5" value="40" aria-label="채팅 알림 소리 크기"><output id="chime-num" for="s-chat_sound_vol">40%</output><button class="btn ghost small" data-act="chime_test">들어 보기</button></div>
+          <p class="muted small">나에게 온 것은 내 글에 단 답장과 고른 사람끼리의 채팅이에요. 보고 있는 채팅에서는 안 울려요. 이 PC에서만 들리고 통화방에는 안 나가요.</p>
+          <p class="muted small" id="chime-old" hidden>칼리가 옛 버전이라 답장은 알 수 없어요. 고른 사람끼리의 채팅만 울려요.</p></div>
+        <label class="check" id="discord-start-row" hidden><input type="checkbox" id="s-discord_start"> 디스코드를 켜면 {앱}도 최소화해서 열기 ({앱}를 직접 끄면 쉬고, 다시 열면 살아나요)</label>
         <p class="muted small" id="discord-start-why" hidden></p>
-        <label class="check"><input type="checkbox" id="s-presence"> 디스코드 프로필에 'Karly에서 듣는 중' 띄우기 (이 PC의 디스코드 앱이 켜져 있어야 해요)</label>
+        <label class="check" id="presence-row"><input type="checkbox" id="s-presence"> 디스코드 프로필에 지금 듣는 곡 띄우기 (내 프로필을 볼 수 있는 사람에게 곡 이름과 가수가 보이고, 내 PC에 있는 파일과 고른 사람끼리 듣는 곡은 안 보여요. 이 PC의 디스코드 앱이 켜져 있어야 해요)</label>
         <label class="check"><input type="checkbox" id="s-link_previews"> 채팅 링크 미리보기 (유튜브처럼 잘 알려진 사이트만, 내 앱이 직접 열어 제목만 읽어요)</label>
         <label>링크 복사 모양 (비우면 곡의 원래 링크)<span class="field"><input id="s-share_link_template" type="text" placeholder="{title} · {artist} {url}"><button class="btn ghost" data-act="save_field" data-key="share_link_template">저장</button></span></label>
       </div>
@@ -251,10 +310,10 @@
         <p class="muted small">칼리 관리자가 알려 준 값이에요. 바꾸면 칼리와 연결이 끊길 수 있어요. 접속 주소와 지문은 화면을 찍어 올려도 새지 않게 가려 둬요.</p>
         <label>칼리 접속 주소<input id="s-gate_url" type="text" readonly autocomplete="off"></label>
         <label>인증서 지문<input id="s-pin" type="text" readonly autocomplete="off"></label>
-        <label>디스코드 앱 ID (상태 표시용)<input id="s-discord_client_id" type="text" readonly placeholder="비어 있어요"></label>
+        <label>디스코드 앱 ID (상태 표시용)<input id="s-discord_client_id" type="text" readonly placeholder="비어 있으면 디스코드 프로필에 곡을 안 띄워요"></label>
         <label>새 버전 확인 주소<input id="s-update_url" type="text" readonly placeholder="비어 있어요. 칼리가 알려 줘요"></label>
         <label>받는 곳<input id="s-download_url" type="text" readonly placeholder="비어 있어요. 칼리가 알려 줘요"></label>
-        <div class="row"><button class="btn ghost" id="adv-edit" data-act="adv_edit">고치기</button><button class="btn" id="adv-save" data-act="adv_save" hidden>저장</button><button class="btn ghost" id="adv-cancel" data-act="adv_cancel" hidden>취소</button><button class="btn ghost" data-act="check_gate">연결 확인</button><span class="muted small" id="gate-check"></span></div>
+        <div class="row"><button class="btn ghost" id="adv-edit" data-act="adv_edit">고치기</button><button class="btn" id="adv-save" data-act="adv_save" hidden>저장</button><button class="btn ghost" id="adv-cancel" data-act="adv_cancel" hidden>취소</button><button class="btn ghost" data-act="check_gate">연결 확인</button><button class="btn ghost" data-act="connect">디스코드에서 다시 받기</button><button class="btn ghost" id="adv-undo" data-act="connect_undo" hidden>전에 쓰던 주소로 되돌리기</button><span class="muted small" id="gate-check"></span></div>
       </details>
       <div class="card">
         <h3>저장 공간</h3>
@@ -308,12 +367,18 @@
 <!-- 채팅 글에 남길 이모지 고르기 -->
 <div class="react-pop" id="react-pop" role="dialog" aria-label="이모지 남기기" hidden></div>
 
+<!-- 채팅 위의 종 -->
+<div class="more-panel bell-panel" id="bell-panel" role="dialog" aria-label="채팅 알림 소리" hidden><b>채팅 알림 소리</b>
+  <div class="seg" role="group" aria-label="채팅 알림 소리"><button data-act="chat_sound" data-to="off">끄기</button><button data-act="chat_sound" data-to="mine">나에게 온 것만</button><button data-act="chat_sound" data-to="all">모두</button></div>
+  <label class="switch"><span><b id="bell-name">이 서버의 소리</b></span><input type="checkbox" id="bell-here"></label>
+  <p class="muted small">나에게 온 것: 내 글에 단 답장, 고른 사람끼리의 채팅</p></div>
 <!-- 곡 메뉴: 재생 화면의 점 세 개 버튼 -->
 <div class="more-panel" id="more-panel" role="dialog" aria-label="곡 메뉴" hidden>
-  <div class="more-save"><button class="chip-btn" id="fav-btn" data-act="fav" aria-pressed="false"></button><button class="chip-btn" data-act="open_pl">플레이리스트에 담기</button><button class="chip-btn" id="mp3-btn" data-act="mp3" hidden>MP3로 저장</button></div>
+  <div class="more-save"><button class="chip-btn" id="fav-btn" data-act="fav" aria-pressed="false"></button><button class="chip-btn" data-act="open_pl">플레이리스트에 담기</button><button class="chip-btn" id="mp3-btn" data-act="mp3" hidden>MP3로 저장</button><button class="chip-btn" id="watch-btn" data-act="watch_now" hidden>영상으로 보기</button></div>
   <button class="out-row" id="more-out" data-act="outputs"><b>출력 장치</b><small id="more-out-name"></small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
   <label class="switch"><span><b>연관 재생</b><small id="more-related">대기열이 끝나 가면 비슷한 곡을 이어 붙여요</small></span><input type="checkbox" id="m-related"></label>
   <label class="switch"><span><b>가사 보기</b><small id="more-lyrics"></small></span><input type="checkbox" id="m-lyrics"></label>
+  <button class="out-row big-ly" id="more-ly" data-act="open_lyrics"><b>가사 크게 보기</b><small></small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
   <div class="sync" id="more-sync" hidden><span id="sync-num">싱크 0초</span>
     <button class="chip-btn" data-act="lyric_sync" data-ms="-1000" aria-label="가사 1초 빨리">-1</button><button class="chip-btn" data-act="lyric_sync" data-ms="-500" aria-label="가사 0.5초 빨리">-0.5</button><button class="chip-btn" data-act="lyric_sync" data-ms="500" aria-label="가사 0.5초 늦게">+0.5</button><button class="chip-btn" data-act="lyric_sync" data-ms="1000" aria-label="가사 1초 늦게">+1</button><button class="chip-btn" data-act="lyric_sync" data-ms="0">처음</button></div>
   <label class="switch"><span><b>광고 구간 건너뛰기</b><small id="more-skips">켜면 유튜브 영상의 광고와 음악 아닌 부분을 넘어가요</small></span><input type="checkbox" id="m-skip_sponsors"></label>
@@ -344,7 +409,7 @@
       <button class="icon-btn mode" id="repeat-btn" data-act="repeat" aria-pressed="false" aria-label="반복 재생" title="반복 꺼짐"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 2 3.5 3.5L16 9M19.5 5.5H7A4 4 0 0 0 3 9.5V12M8 22l-3.5-3.5L8 15M4.5 18.5H17a4 4 0 0 0 4-4V12"/></svg><span class="one" id="repeat-one" aria-hidden="true" hidden>1</span><span class="tag" id="repeat-tag" aria-hidden="true"></span></button>
     </div>
     <div class="ctl-right">
-      <div class="vol"><button class="out-btn" id="out-btn" data-act="outputs" aria-label="출력 장치 고르기" aria-expanded="false" title="출력 장치 고르기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button><input type="range" id="volume" min="0" max="100" value="70" aria-label="음량"><output id="vol-num" for="volume">70%</output></div>
+      <div class="vol"><button class="mute-btn" id="mute-btn" data-act="mute" aria-pressed="false" aria-label="소리 끄기" title="소리 끄기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path class="w1" d="M15.2 9.2a4 4 0 0 1 0 5.6"/><path class="w2" d="M17.9 6.4a8 8 0 0 1 0 11.2"/><path class="xx" d="m15.5 9.5 5 5m0-5-5 5"/></svg></button><button class="out-btn" id="out-btn" data-act="outputs" aria-label="출력 장치 고르기" aria-expanded="false" title="출력 장치 고르기"><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button><input type="range" id="volume" min="0" max="100" value="70" aria-label="음량"><output id="vol-num" for="volume">70%</output></div>
       <button class="btn discord" data-act="open_share" aria-label="음악 공유" title="음악 공유"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg><span>음악 공유</span></button>
       <button class="icon-btn mode" id="more-btn" data-act="more" aria-label="곡 메뉴" aria-expanded="false" title="연관 재생, 가사, 배속"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/></svg></button>
     </div>
@@ -361,7 +426,7 @@
 <!-- 공유 창 -->
 <!-- 지우기, 신고 전에 한 번 묻기 -->
 <div class="modal" id="ask-modal" hidden role="alertdialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-text ask-quote">
-  <div class="dialog small">
+  <div class="dialog ask">
     <h2 id="ask-title"></h2>
     <p class="muted" id="ask-text"></p>
     <p class="ask-quote" id="ask-quote" hidden></p>
@@ -369,37 +434,48 @@
   </div>
 </div>
 
-<div class="modal" id="share-modal" hidden role="dialog" aria-label="음악 공유">
-  <div class="dialog">
-    <h2>음악 공유</h2>
-    <div class="share-track" id="share-track"></div>
-    <button class="share-opt" data-act="copy_link"><b>링크 복사</b><span>곡 링크를 복사해서 아무 채팅에나 붙여넣어요. 칼리가 없는 서버에서도 쓸 수 있어요.</span></button>
-    <div class="share-opt together" id="share-together">
-      <b>칼리로 지금 서버에서 재생</b>
-      <label>서버<select id="share-guild"></select></label>
-      <input id="share-guild-id" type="text" placeholder="서버 ID (칼리 쪽 접속구가 목록을 안 줄 때)" hidden>
-      <div class="share-state" id="share-state"></div>
-      <span class="muted small">소리는 <b>내 PC</b>에서 만들어 보내고, 칼리는 통화방에 전달만 해요. 통화방에서는 디스코드 음질 상한(<span id="share-kbps">방 설정</span>)으로 들려요.</span>
+<!-- 음악 공유: 맨 위에서 하나를 고르면 그것만 보이고, 맨 아래 버튼도 그것 하나 -->
+<div class="modal" id="share-modal" hidden role="dialog" aria-modal="true" aria-labelledby="share-title">
+  <div class="dialog share-dialog">
+    <h2 id="share-title">음악 공유</h2>
+    <div class="sh-song">
+      <span class="sh-cover" id="share-cover"><img id="share-img" alt="" hidden></span>
+      <div class="sh-name"><b id="share-track"></b><small id="share-artist"></small></div>
+      <button class="btn ghost small" id="share-video" data-act="watch_now" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg><span>영상으로 보기</span></button>
     </div>
-    <div class="share-opt" id="share-party">
-      <b>고른 사람하고만 같이 듣기</b>
-      <span>통화방에는 안 나가고, 초대한 사람에게만 들려요.</span>
+    <div class="sh-ways" id="share-ways" role="radiogroup" aria-label="공유하는 방법">
+      <label class="sh-way" id="way-link"><input type="radio" name="share-way" id="way-link-in" value="link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a4.5 4.5 0 0 0 6.6.4l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2"/><path d="M14 10.5a4.5 4.5 0 0 0-6.6-.4l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg><b id="way-link-name">링크 복사</b></label>
+      <label class="sh-way" id="way-room"><input type="radio" name="share-way" id="way-room-in" value="room"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4h3.2L13 18V6L8.2 10z"/><path d="M16.2 9.2a4 4 0 0 1 0 5.6"/><path d="M18.8 6.8a7.4 7.4 0 0 1 0 10.4"/></svg><b id="way-room-name">통화방에서</b></label>
+      <label class="sh-way" id="way-pick"><input type="radio" name="share-way" id="way-pick-in" value="pick"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.8 19.5c.5-3.4 3-5.3 6.2-5.3s5.7 1.9 6.2 5.3"/><path d="M15.5 5.4a3.5 3.5 0 0 1 0 6.2"/><path d="M18 14.6c1.9.8 3 2.5 3.3 4.9"/></svg><b id="way-pick-name">고른 사람하고만</b></label>
+    </div>
+    <div class="sh-pane" id="share-link" hidden>
+      <div class="sh-link" id="share-link-text"></div>
+      <p class="muted small" id="share-link-note"></p>
+    </div>
+    <div class="sh-pane" id="share-together">
+      <label class="sh-server"><span>서버</span><select id="share-guild"></select></label>
+      <input id="share-guild-id" type="text" aria-label="서버 ID" placeholder="서버 ID (칼리 쪽 접속구가 목록을 안 줄 때)" hidden>
+      <div class="share-state" id="share-state" role="status"></div>
+      <div class="sh-hear" id="share-hear" hidden><span class="faces" id="share-faces" aria-hidden="true"></span><div class="sh-name"><b id="share-hear-num"></b><small id="share-hear-who"></small></div></div>
+      <p class="muted small" id="share-how" hidden>소리는 내 PC에서 나가고, 음질은 디스코드 상한(<span id="share-kbps">방 설정</span>)까지예요.</p>
+    </div>
+    <div class="sh-pane" id="share-party" hidden>
+      <p class="muted small" id="share-party-text"></p>
       <div class="party-pick" id="party-pick" role="group" aria-label="초대할 사람"></div>
       <p class="party-away" id="party-away"></p>
-      <div class="share-state" id="party-state"></div>
-      <button class="btn" id="party-go" data-act="party_start" disabled>사람을 골라 주세요</button>
+      <div class="share-state" id="party-state" role="status"></div>
     </div>
-    <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">취소</button><button class="btn discord" id="share-go" data-act="start_together">칼리로 재생</button></div>
+    <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">닫기</button><button class="btn" id="link-go" data-act="copy_link" hidden><span id="link-go-text">링크 복사</span></button><button class="btn discord" id="share-go" data-act="start_together" disabled>칼리로 재생</button><button class="btn" id="party-go" data-act="party_start" disabled hidden>사람을 골라 주세요</button></div>
   </div>
 </div>
 
 <!-- 링크 복사 완료 -->
 <div class="modal" id="copied-modal" hidden role="dialog" aria-label="링크 복사 완료">
   <div class="dialog small">
-    <h2>링크를 복사했어요</h2>
+    <h2><svg class="copied-tick" id="copied-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" stroke-dasharray="21"/></svg>링크를 복사했어요</h2>
     <pre class="copied" id="copied-text"></pre>
     <p class="muted small" id="copied-note">디스코드 채팅창에 붙여넣으면 돼요.</p>
-    <div class="dialog-actions"><button class="btn ghost" data-act="copy_link">다시 복사</button><button class="btn" data-act="close_modal">닫기</button></div>
+    <div class="dialog-actions"><button class="btn ghost" data-act="copy_link" id="copy-again"><span>다시 복사</span></button><button class="btn" data-act="close_modal">닫기</button></div>
   </div>
 </div>
 
@@ -415,6 +491,23 @@
   </div>
 </div>
 
+<!-- 이번 달 내 음악: 이 PC에서만 그리는 그림 한 장(card.js) -->
+<div class="modal" id="card-modal" hidden role="dialog" aria-modal="true" aria-labelledby="card-title">
+  <div class="dialog card-dialog">
+    <div class="card-pic" id="card-pic"></div>
+    <div class="card-side"><h2 id="card-title">이번 달 내 음악</h2>
+      <div class="seg" id="card-months" role="group" aria-label="어느 달"></div>
+      <label class="switch"><span><b>앨범커버 넣기</b></span><input type="checkbox" id="card-covers" checked></label>
+      <label class="switch"><span><b>들은 시간 넣기</b></span><input type="checkbox" id="card-time" checked></label>
+      <label class="switch" id="card-name-row"><span><b>내 이름 넣기</b></span><input type="checkbox" id="card-name"></label>
+      <p class="muted small">빼고 싶은 곡은 누르세요</p>
+      <div class="card-songs" id="card-songs"></div>
+      <p class="muted small" id="card-files" hidden>시간에는 내 PC 파일도 들어 있어요. 이름은 안 나와요.</p>
+      <p class="muted small card-note">이 PC에서만 그려요. 저장한 그림을 직접 올리기 전에는 아무에게도 안 보여요.</p>
+      <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">닫기</button><button class="btn" id="card-save">그림으로 저장</button></div></div>
+  </div>
+</div>
+
 <!-- 플레이리스트에 담기 -->
 <div class="modal" id="pl-modal" hidden role="dialog" aria-label="플레이리스트에 담기">
   <div class="dialog small">
@@ -426,11 +519,21 @@
   </div>
 </div>
 
+<!-- 디스코드에서 칼리 주소 받기(connect_link.py) -->
+<div class="modal" id="connect-modal" hidden role="dialog" aria-modal="true" aria-labelledby="cn-title">
+  <div class="dialog small cn">
+    <h2 id="cn-title" tabindex="-1"></h2>
+    <p class="muted" id="cn-text" role="status"></p>
+    <div class="cn-nums" id="cn-nums" hidden></div>
+    <div class="dialog-actions" id="cn-row"></div>
+  </div>
+</div>
+
 <!-- 업데이트 필요 -->
 <div class="modal" id="required-modal" hidden role="dialog" aria-label="업데이트 필요">
   <div class="dialog small">
     <h2>새 버전이 필요해요</h2>
-    <p class="muted" id="required-text">칼리가 이 버전의 Karly를 더 이상 받지 않아요. 새 버전을 받아 설치해 주세요.</p>
+    <p class="muted" id="required-text">칼리가 이 버전의 {앱}를 더 이상 받지 않아요. 새 버전을 받아 설치해 주세요.</p>
     <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">닫기</button><button class="btn" id="required-go" data-act="update_now">받으러 가기</button></div>
   </div>
 </div>
@@ -449,7 +552,7 @@
   <div class="dialog small">
     <h2>지금 송출 중이에요</h2>
     <p class="muted" id="close-text">닫으면 칼리가 이 곡을 이어서 직접 틀어요.</p>
-    <div class="dialog-actions"><button class="btn ghost" data-act="close_hide">숨겨 두기</button><button class="btn" data-act="close_handoff">넘기고 닫기</button></div>
+    <div class="dialog-actions"><button class="btn ghost" data-act="close_hide">숨겨 두기</button><button class="btn ghost" id="close-this" data-act="close_this" hidden>이 곡까지만</button><button class="btn" data-act="close_handoff">넘기고 닫기</button></div>
   </div>
 </div>
 
@@ -467,8 +570,8 @@
 <!-- 지우기 확인 -->
 <div class="modal" id="wipe-modal" hidden role="dialog" aria-label="모두 지우기">
   <div class="dialog small">
-    <h2>이 PC에서 Karly를 지울까요?</h2>
-    <p class="muted">이 기기의 칼리 로그인, 저장한 토큰, 설정, 캐시, 기록을 지우고 앱을 닫아요. 되돌릴 수 없어요.</p>
+    <h2>이 PC에서 {앱}를 지울까요?</h2>
+    <p class="muted">이 기기의 칼리 로그인, 저장한 토큰, 설정, 캐시, 기록을 지우고 앱을 닫아요. 되돌릴 수 없어요. 내가 저장한 그림과 MP3는 그대로 남아요.</p>
     <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">취소</button><button class="btn danger" data-act="wipe_yes">지우고 닫기</button></div>
   </div>
 </div>
@@ -478,12 +581,27 @@
 
 <!-- 디스코드와 함께 열리기: 처음 한 번 알림 -->
 <div class="tip" id="discord-tip" role="region" aria-label="새 기능 알림" hidden>
-  <b>디스코드를 켜면 Karly도 열려요</b>
+  <b>디스코드를 켜면 {앱}도 열려요</b>
   <p id="discord-tip-text"></p>
   <div class="dialog-actions"><button class="btn ghost" data-act="discord_tip_off">끄기</button><button class="btn" data-act="discord_tip_ok">좋아요</button></div>
 </div>
 
+<!-- 디스코드 프로필에 듣는 곡 보이기: 처음 한 번만 물어봄. 고르기 전에는 아무것도 안 나가고, 닫으면 안 보이는 쪽 -->
+<div class="tip" id="presence-ask" role="region" aria-label="디스코드 프로필에 보일지 묻기" hidden>
+  <button type="button" class="tip-x" data-act="presence_no" aria-label="닫기" title="닫기">✕</button>
+  <b>듣는 곡을 디스코드 프로필에 보일까요?</b>
+  <p>디스코드에서 내 프로필을 볼 수 있는 사람들에게 곡 이름과 가수가 보여요. 내 PC에 있는 파일과 고른 사람끼리 듣는 곡은 안 보여요. 나중에 설정에서 바꿀 수 있어요.</p>
+  <div class="dialog-actions"><button class="btn ghost" data-act="presence_no">안 보이기</button><button class="btn ghost" data-act="presence_yes">보이기</button></div>
+</div>
+
+<!-- 유튜브 플레이어가 들어가는 상자. 자리는 video.js가 정함 -->
+<div class="vd-box" id="vd-box" hidden></div>
+
 <div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="/ui/scroll.js"></script>
+<script src="/ui/card.js"></script>
+<script src="/ui/motion.js"></script>
 <script src="/ui/app.js"></script>
+<script src="/ui/video.js"></script>
 </body>
 </html>

@@ -277,18 +277,23 @@ def pick_rate(want: int, channels: int) -> int:
 class Speaker:
     """열린 스피커 하나. sounddevice의 OutputStream과 같은 모양."""
 
-    def __init__(self, rate: int, block: int, channels: int, force: bool = False) -> None:
-        """force: 비켜 주기를 더 못 기다림. 지금 PortAudio가 아는 대로라도 열고 나중에 다시 해 봄."""
+    def __init__(self, rate: int, block: int, channels: int, force: bool = False, known: bool = False) -> None:
+        """known: 음악이 아닌 짧은 알림(chime.py). 음악이 스피커를 비켜 주게 만들 일이면 열지 않고 Busy.
+        force: 비켜 주기를 더 못 기다림. 지금 PortAudio가 아는 대로라도 열고 나중에 다시 해 봄."""
         global _fresh
         self.rate, self.again, self.room = rate, 0.0, 0
         self.t, self.last = 0.0, None                  # 샘플레이트를 바꿔 넘길 때: 다음 자리와 앞 조각의 끝
         with SPEAKER:
+            if known and time.monotonic() < _fresh:    # 음악이 새 장치를 열려고 모두 비키기를 기다리는 중
+                raise Busy
             sd, d = _sd(), _look()
             at = _where(sd, d)
             if d is not None and at is None:           # PortAudio가 켜진 뒤에 생긴 장치
                 if not _open:
                     _restart(sd)
                     at = _where(sd, d)
+                elif known:
+                    raise Busy
                 elif force:
                     self.again = time.monotonic() + AGAIN_S
                 else:

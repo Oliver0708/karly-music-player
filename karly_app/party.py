@@ -20,10 +20,11 @@ from typing import Optional
 from . import media
 from .encoder import opus_frames
 from .media import Track
-from .net import host_of
+from .net import link_in
 from .ogg import OggOpusWriter
 from .player import LocalPlayer, Voice
 from .timeline import Timeline, pack_speed, unpack_speed
+from .titles import joined
 
 log = logging.getLogger("karly.party")
 SITES = ("youtube.com", "youtu.be", "soundcloud.com")       # 받는 앱이 직접 여는 링크(칼리 접속구와 같은 목록)
@@ -42,7 +43,7 @@ STOP_S = 1.5                    # 내 소리가 이만큼 멈춰 있으면 상�
 OFFLINE_S = 60                  # 칼리와 이만큼 끊겨 있으면 끝난 것으로 봄
 SILENCE = b"\xf8\xff\xfe"
 NOT_INVITED = {"off": "지금 앱이 꺼져 있어요", "busy": "지금은 초대를 받을 수 없어요", "again": "조금 뒤에 다시 부를 수 있어요",
-               "rate": "너무 많이 불렀어요. 1분 뒤에 다시 해 주세요", "gone": "요청이 이미 끝났어요", "full": "8명까지 같이 들을 수 있어요", "already": "이미 불렀어요"}
+               "old": "새 버전이 있어야 같이 볼 수 있어요", "rate": "너무 많이 불렀어요. 1분 뒤에 다시 해 주세요", "gone": "요청이 이미 끝났어요", "full": "8명까지 같이 들을 수 있어요", "already": "이미 불렀어요"}
 NOT_ASKED = {"off": "지금은 입장 요청을 받지 않아요.", "again": "조금 뒤에 다시 요청할 수 있어요.", "rate": "너무 많이 요청했어요. 1분 뒤에 다시 해 주세요.",
              "full": "자리가 다 찼어요. 8명까지 같이 들을 수 있어요.", "many": "요청이 많이 쌓여 있어요. 조금 뒤에 다시 해 주세요.", "in": "이미 같이 듣는 중이에요.",
              "offline": "칼리에 연결되어 있지 않아요.", "timeout": "칼리가 대답하지 않아요."}
@@ -55,7 +56,7 @@ ENDED = {"host_left": "{host}님이 같이 듣기를 끝냈어요.", "host_lost"
 
 def link_of(t: Track) -> str:
     """받는 앱이 직접 열 수 있는 링크. 아니면 빈 글(내 앱이 소리를 보냄)."""
-    return t.page_url if t.kind == "web" and len(t.page_url) <= 1000 and host_of(t.page_url, SITES) else ""
+    return link_in(t.page_url, SITES) if t.kind == "web" and len(t.page_url) <= 1000 else ""
 
 
 class Feed:
@@ -282,7 +283,7 @@ class Party:
             return False
         if kind == "party_invite":
             self.invites[d["party_id"]] = {"id": d["party_id"], "from": d.get("from") or {}, "song": str(d.get("song") or "")[:200],
-                                           "others": int(d.get("others") or 0), "ttl_s": int(d.get("ttl_s") or 60)}
+                                           "video": d.get("video") is True, "others": int(d.get("others") or 0), "ttl_s": int(d.get("ttl_s") or 60)}
             self._spawn(self.core._cache_people([d.get("from") or {}]))
             self.changed()
         elif kind == "party_invite_gone":
@@ -343,6 +344,8 @@ class Party:
             self.core.emit("toast", {"text": f"{name}님이 초대를 받지 않았어요." if d.get("reason") == "declined" else f"{name}님이 대답하지 않아요."})
         elif kind == "party_end":
             self._finish(str(d.get("reason")))
+        elif self.core.video.on_msg(kind, d):
+            pass
         elif self.guest:
             if kind == "party_song":
                 self._on_song(d)
@@ -391,7 +394,7 @@ class Party:
     async def start(self, users: list, asked: bool = False) -> dict:
         """asked: 같이 듣고 싶다고 요청한 사람을 받아 줌. 그 사이 거둔 사람을 새로 부르지는 않음."""
         users = [str(u) for u in users or []][:16]
-        t = self.core.current
+        t, video = self.core.now_track, self.core.video.on and self.core.video.video is not None
         if not self.supported:
             return {"ok": False, "message": "칼리 쪽을 새로 넣으면 쓸 수 있어요."}
         if self.role == "guest":
@@ -402,11 +405,13 @@ class Party:
             return {"ok": False, "message": "서버에서 재생하는 중이에요. 먼저 서버 재생을 끝내 주세요."}
         if not t:
             return {"ok": False, "message": "먼저 곡을 골라 주세요."}
+        if video and "party_video" not in self.core.features:
+            return {"ok": False, "message": "칼리 쪽을 새로 넣으면 영상을 같이 볼 수 있어요."}
         if not users:
-            return {"ok": False, "message": "같이 들을 사람을 골라 주세요."}
+            return {"ok": False, "message": "같이 볼 사람을 골라 주세요." if video else "같이 들을 사람을 골라 주세요."}
         if "start" in self._waits:
             return {"ok": False, "message": "부르는 중이에요."}
-        d = await self._ask("start", "start", users=users, **({"asked": True} if asked else {"title": t.title[:200]}))
+        d = await self._ask("start", "start", users=users, **({"asked": True} if asked else {"title": t.title[:200]}), **({"video": True} if video else {}))
         if d.get("type") != "party_ok":
             why = {"offline": "칼리에 연결되어 있지 않아요.", "timeout": "칼리가 대답하지 않아요.", "already": "이미 같이 듣는 중이에요."}
             return {"ok": False, "message": why.get(d.get("reason")) or self._why(d.get("results") or {}) or "부르지 못했어요."}
@@ -418,6 +423,7 @@ class Party:
         self.role, self.id, self.key, self.gen, self.note = "host", d["party_id"], d["key"], int(time.time()), ""
         self.host, self.core.player.hold = dict(self.core.me), True
         self.core._plan_fade()                               # 겹치기는 쉬게
+        self.core.video.begin_party()
         self._loop_task = self._spawn(self._host_loop())
         self.core.rooms.changed()                            # 같이 듣는 사람끼리의 방이 생김
         self.asks = {u: p for u, p in self.asks.items() if not p.get("alone")}       # 남은 요청은 칼리가 이 듣기로 옮겨서 다시 알림
@@ -430,8 +436,8 @@ class Party:
     async def invite(self, users: list) -> dict:
         if not self.hosting:
             return {"ok": False, "message": "같이 듣는 중이 아니에요."}
-        t = self.core.current
-        d = await self._ask("invite", "invite", users=[str(u) for u in users or []][:16], title=t.title[:200] if t else "")
+        t = self.core.now_track
+        d = await self._ask("invite", "invite", users=[str(u) for u in users or []][:16], title=t.title[:200] if t else "", **({"video": True} if self.core.video.on else {}))
         ok = bool({"ok", "joined"} & set((d.get("results") or {}).values()))
         return {"ok": ok, "message": self._why(d.get("results") or {}) or ("" if ok else "부르지 못했어요.")}
 
@@ -454,6 +460,9 @@ class Party:
                 t.cancel()
         self.role = None
         text = ENDED.get(reason, "").format(host=host)
+        if self.core.video.on:
+            text = text.replace("같이 듣기", "같이 보기").replace("같이 듣는", "같이 보는")
+        self.core.video.party_over(role == "guest")
         if role == "host":
             p = self.core.player
             p.hold = False
@@ -492,6 +501,9 @@ class Party:
             await asyncio.sleep(0.05)
 
     async def _host_step(self) -> None:
+        if self.core.video.on:                               # 영상을 보는 동안에는 video.py가 알림. 음악으로 돌아오면 그 곡부터 새로
+            self._voice = self._none_at = self._sent = None
+            return
         p, now = self.core.player, time.monotonic()
         v = p.voice
         if v is None:
@@ -557,6 +569,7 @@ class Party:
 
     def _back(self) -> None:
         """끊겼다가 만든 사람으로 돌아옴. 그 사이 바뀐 것이 있으면 다시 알림."""
+        self.core.video.back()
         if self._stale:
             self._voice = None
         self._sent = None
@@ -678,7 +691,7 @@ class Party:
                                    on_broken=lambda t, pos, e, gen, held: core.loop.call_soon_threadsafe(self._bad_sound, t, gen))
         self.out.set_volume(p.volume)
         self.role, self.id, self.key, self.host, self.members, self.gen = "guest", d["party_id"], d.get("key") or "", d.get("host") or {}, [], 0
-        self.note = "곡을 기다리는 중이에요."
+        self.note = "만든 사람이 튼 것을 기다리는 중이에요."
         self._loop_task = self._spawn(self._guest_loop())
         core._player_changed()
         core.rooms.changed()
@@ -692,14 +705,13 @@ class Party:
 
     # ---------------------------------------------------------------- 받는 사람: 곡 열기와 맞춰 틀기
     def _track(self, song: dict) -> Track:
-        url = str(song.get("url") or "")
+        given = str(song.get("url") or "")
+        url = link_in(given, SITES) if len(given) <= 1000 else ""           # 칼리도 거르지만 여기서도 정해 둔 사이트만 엶
         old = self._warm.get(url) or (self.song if self.song and self.song.page_url == url else None) if url else None
         if old:
             return old
-        t = Track(title=str(song.get("title") or "제목 없음")[:200], artist=str(song.get("artist") or "")[:200],
+        t = Track(title=joined(str(song.get("title") or "제목 없음"))[:200], artist=joined(str(song.get("artist") or ""))[:200],
                   duration_ms=max(0, int(song.get("duration_ms") or 0)), kind="web" if url else "stream", page_url=url, thumb=str(song.get("thumb") or ""))
-        if url and not link_of(t):                           # 칼리도 거르지만 여기서도 정해 둔 사이트만 엶
-            t.page_url, t.kind = "", "stream"
         if t.kind == "stream":
             t.fmt = "Opus"
         elif t.thumb:
@@ -741,6 +753,7 @@ class Party:
         if self._opening:
             self._opening.cancel()
         self.gen, self._sync, self._full, self._ready = int(d["gen"]), None, bool(d.get("full")), False
+        self.core.video.leave(tell=False)                     # 영상을 보다가 음악으로
         t = self._track(d.get("song") or {})
         t.skips = [(int(a), int(b)) for a, b in d.get("skips") or []]
         if t.kind == "stream":
@@ -772,6 +785,16 @@ class Party:
         self.changed()
         if ok:
             self._cue()
+
+    def no_song(self) -> None:
+        """영상으로 바뀜: 받던 곡은 그만."""
+        if self._opening:
+            self._opening.cancel()
+        self.out.stop()
+        own, me = self._own, self._me_paused
+        self._reset_guest()
+        self._own, self._me_paused = own, False
+        self.core._busy("")
 
     def _base_local(self) -> Optional[float]:
         """만든 사람의 소리가 시작된 시각(내 시계, 초). 멈춰 있으면 없음."""
@@ -823,7 +846,7 @@ class Party:
         while self.guest:
             await asyncio.sleep(0.4)
             try:
-                self._keep_step()
+                self.core.video.on or self._keep_step()
             except Exception as e:
                 log.warning("party guest: %s: %s", type(e).__name__, e)
 

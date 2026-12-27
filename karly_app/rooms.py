@@ -102,7 +102,7 @@ class Rooms:
         if self.on:
             songs = self.core.showing.chosen                 # 아직 고르지 않았으면 말하지 않음(다른 기기에서 고른 것을 막지 않게)
             await self.core.gate.send({"type": "here", "visible": bool(self.core.settings.get("show_me")),
-                                       "asks": bool(self.core.settings.get("party_asks")), **({} if songs is None else {"songs": songs})})
+                                       "asks": bool(self.core.settings.get("party_asks")), "video": True, **({} if songs is None else {"songs": songs})})
 
     def forget(self) -> None:
         self.on, self.marks, self.data, self.muted_until = False, False, {}, None
@@ -171,6 +171,7 @@ class Rooms:
         self._put_marks(m, d)
         self.data.setdefault(key, self._new())["messages"].append(m)
         core.emit("room_msg", self._out(m))
+        core.chimer.got(m)
         asyncio.ensure_future(core._cache_people([m]))
         core._cache_msg_emojis(m)
         link = first_link(m["text"])

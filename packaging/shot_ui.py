@@ -1,4 +1,4 @@
-"""지어낸 곡으로 앱 화면을 찍음(대기열, 음악 고르기의 최근, 설정, 서버별 창, 같이 듣기). 새 화면을 눈으로 볼 때만 씀. Mac에서 소스로 돌림.
+"""지어낸 곡으로 앱 화면을 찍음(대기열, 음악 고르기의 최근, 설정, 서버별 창, 같이 듣기). 새 화면을 눈으로 볼 때만 씀. Mac과 윈도우에서 소스로 돌림(윈도우는 pillow가 있어야 함).
   python packaging/shot_ui.py 결과폴더      진짜 설정과 로그인은 안 건드림(KARLY_HOME을 따로 둠)"""
 import asyncio
 import os
@@ -17,7 +17,7 @@ H = tempfile.mkdtemp()
 os.environ["KARLY_HOME"], os.environ["KARLY_TOKEN_FILE"] = H, os.path.join(H, "tok")
 import webview                                                         # noqa: E402
 import fake_friends                                                    # noqa: E402
-from karly_app import core as kcore, main, media                       # noqa: E402
+from karly_app import core as kcore, main, media, presence, server     # noqa: E402
 from karly_app.access import WHY                                        # noqa: E402
 
 SONGS = [("봄비가 내리는 오후", "하늘정원", "0x5b8def", "0x1b2a4a"), ("새벽 세 시의 라디오", "문라이트", "0xf2a65a", "0x772f1a"), ("Long Way Home", "Paper Planes", "0x3ddc97", "0x0b3d2e"),
@@ -54,6 +54,17 @@ def create(*a, **k):
 
 
 webview.create_window = create
+presence.near = lambda: True                                           # 디스코드가 켜진 것처럼: 처음에 한 번 묻는 창을 보려고
+said = {}
+
+
+async def shot_say(self, name, value=None):
+    said[name] = value
+    return {}
+
+
+kcore.Core.shot_say = shot_say
+server.METHODS.add("shot_say")
 
 
 def go():
@@ -66,10 +77,28 @@ def go():
         def shot(name):
             time.sleep(1.5)
             png = out / f"{name}.png"
-            subprocess.run(["screencapture", "-x", str(png)], check=True)
-            subprocess.run(["sips", "-Z", "1280", "-s", "format", "jpeg", "-s", "formatOptions", "55", str(png), "--out", str(out / f"{name}.jpg")], check=True, capture_output=True)
-            png.unlink()
+            if sys.platform == "win32":
+                from PIL import ImageGrab
+                im = ImageGrab.grab().convert("RGB")
+                im.thumbnail((1280, 1280))
+                im.save(out / f"{name}.jpg", quality=60)
+            else:
+                subprocess.run(["screencapture", "-x", str(png)], check=True)
+                subprocess.run(["sips", "-Z", "1280", "-s", "format", "jpeg", "-s", "formatOptions", "55", str(png), "--out", str(out / f"{name}.jpg")], check=True, capture_output=True)
+                png.unlink()
             print("찍음", name, flush=True)
+
+        def ask(name, code, wait=8):                 # 화면에서 셈한 값을 받아 적음
+            said.pop(name, None)
+            js(f"(async()=>{{let v; try {{ v = await ({code}); }} catch (e) {{ v = '오류 ' + e; }} call('shot_say', {{name: '{name}', value: v}}); }})()")
+            for _ in range(wait * 10):
+                if name in said:
+                    break
+                time.sleep(0.1)
+            print("값", name, said.get(name, "답 없음"), flush=True)
+            return said.get(name)
+        js("window.shotBad = []; addEventListener('error', (e) => shotBad.push(String(e.message))); addEventListener('unhandledrejection', (e) => shotBad.push(String(e.reason)))")
+        beat = "new Promise((ok) => {let n = 0, late = 0, last = 0, t0 = performance.now(); const f = (t) => {if (last && t - last > 50) late++; last = t; n++; t - t0 < 3000 ? requestAnimationFrame(f) : ok({그림: n, '50ms 넘게 늦음': late});}; requestAnimationFrame(f);})"
         w.move(0, 30)
         time.sleep(3)
         shot("0-setup")
@@ -93,11 +122,20 @@ def go():
         w.move(0, 30)
         time.sleep(3)
         shot("1-now")
+        ask("묻는 창", "({보임: !document.getElementById('presence-ask').hidden, 상태: S.snap.presence, 앞에: document.hasFocus()})")
+        js("document.querySelector('#presence-ask button')?.click()")
+        ask("레코드가 도는 동안", beat)
+        w.move(60, 60), w.move(0, 30)
         js("document.querySelector('.nav-item[data-view=queue]').click()")
         shot("2-queue")
+        ask("대기열", "({옆 숫자: document.querySelector('.nav-item[data-view=queue]').textContent.trim(), 접힌 줄: document.querySelector('.past-btn')?.textContent, 펴짐: document.querySelector('.past-btn')?.getAttribute('aria-expanded')})".replace("옆 숫자", "'옆 숫자'").replace("접힌 줄", "'접힌 줄'"))
+        js("document.querySelector('.past-btn').click()")
+        shot("2-queue-past")
+        js("document.querySelector('.past-btn').click()")
         run(core.toggle())
         w.resize(520, 560)
         shot("3-queue-small-paused")
+        ask("막대가 차지하는 폭", "[...document.querySelectorAll('*')].filter((e) => e.offsetParent && e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => [e.id || e.className, e.offsetWidth - e.clientWidth - parseFloat(getComputedStyle(e).borderLeftWidth) - parseFloat(getComputedStyle(e).borderRightWidth)])")
         w.resize(1200, 780)
         js("document.querySelector('.nav-item[data-view=pick]').click();document.querySelector('[data-pick=recent]').click()")
         shot("4-recent")
@@ -124,7 +162,7 @@ def go():
         shot("7-rooms-reply-latest")
         js("document.querySelector('.btn.discord[data-act=open_share]').click()")
         time.sleep(1)
-        js("document.querySelectorAll('#party-pick .person')[1].click()")
+        js("document.querySelector('#way-pick-in').click()"); js("document.querySelectorAll('#party-pick .pick-row')[1]?.click()")
         shot("8-share")
         js("document.querySelectorAll('.modal:not([hidden]) [data-act=close_modal]').forEach((b) => b.click())")
         soon(fake_friends.host)
@@ -144,6 +182,24 @@ def go():
         shot("11-invite")
         soon(fake_friends.guest)
         shot("12-party-guest")
+        # 0.2.0: 다음 곡 목록, 가사 화면, 음악 고르기의 인기차트, 진짜 유튜브 영상
+        core.loop.call_soon_threadsafe(core.party._finish, "host_left") if core.party.role else None
+        time.sleep(1)
+        js("document.querySelectorAll('.modal:not([hidden]) [data-act=close_modal]').forEach((b) => b.click());document.querySelector('.nav-item[data-view=now]').click()")
+        core.loop.call_soon_threadsafe(core.settings.update, {"up_look": "list"}), core.loop.call_soon_threadsafe(lambda: core.emit("settings", core.public_settings()))
+        shot("13-next-list")
+        js("document.querySelector('.nav-item[data-view=pick]').click();document.querySelector('[data-pick=chart]')?.click()")
+        time.sleep(5)
+        shot("14-chart")
+        core.loop.call_soon_threadsafe(core.settings.update, {"video_ok": True}), core.loop.call_soon_threadsafe(lambda: core.emit("settings", core.public_settings()))
+        run(core.video.open({"id": "aqz-KE-bpKQ", "title": "Big Buck Bunny", "artist": "Blender", "ms": 635000}))
+        for i in range(3):
+            time.sleep(6)
+            v = core.video.public()
+            print("값 유튜브 영상", {k: v[k] for k in ("on", "playing", "begun", "pos_ms", "spot", "note")}, flush=True)
+            shot(f"15-video-{i}")
+        ask("화면 오류", "shotBad")
+        ask("움직임 오류", "[...MO.bad]")
     except Exception as e:
         fail.append(f"{type(e).__name__}: {e}")
         print("실패", fail[-1], flush=True)

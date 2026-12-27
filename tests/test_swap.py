@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 T = Path(tempfile.mkdtemp()).resolve(); os.environ["KARLY_HOME"] = str(T / "home"); os.environ["KARLY_TOKEN_FILE"] = str(T / "home/data/tok")
-from karly_app import APP_NAME, APP_VERSION, cleanup, swap, updater
+from karly_app import FILE_NAME, APP_VERSION, cleanup, swap, updater
 
 
 def check(n, ok, d=""): print("통과" if ok else "실패", n, "" if ok else d, flush=True); assert ok
@@ -38,7 +38,7 @@ if not swap.MAC:
     check("Karly 앱이 없으면 멈춤", (swap.unpack(pack({"K/b": "2"}), T / "out"), refused(swap.find_app, T / "out"))[1]); shutil.rmtree(T / "out")
 
 # ---- 바꾸기와 되돌리기: 켜는 것만 가짜(파이썬 하나를 켬)
-BASE = T / "앱 자리"; root = BASE / (f"{APP_NAME}.app" if swap.MAC else APP_NAME); new, old = swap.beside(root, swap.NEW), swap.beside(root, swap.OLD)
+BASE = T / "앱 자리"; root = BASE / (f"{FILE_NAME}.app" if swap.MAC else FILE_NAME); new, old = swap.beside(root, swap.NEW), swap.beside(root, swap.OLD)
 FAKE = textwrap.dedent('''
     import json, os, sys, time
     home, how = sys.argv[1:]
@@ -159,7 +159,7 @@ class Ev(list):
     def __iadd__(s, fn): s.append(fn); return s
 over = threading.Event()
 class Win:
-    def __init__(s): s.events = types.SimpleNamespace(loaded=Ev(), closing=Ev())
+    def __init__(s): s.events = types.SimpleNamespace(loaded=Ev(), closing=Ev(), minimized=Ev(), restored=Ev(), maximized=Ev())
     def destroy(s): over.set()
     def hide(s): pass
 win = Win()
@@ -180,7 +180,7 @@ def make(where, version, broken=""):
     swap._drop(where); inside = where / "_internal"; shutil.copytree(ROOT / "karly_app", inside / "karly_app", ignore=shutil.ignore_patterns("__pycache__"))
     f = inside / "karly_app/__init__.py"; f.write_text(f.read_text().replace(f'"{APP_VERSION}"', f'"{version}"'))
     f = inside / "karly_app/defaults.json"; d = json.loads(f.read_text()); d["update_url"] = "https://api.github.com/repos/some/karly/releases/latest"; f.write_text(json.dumps(d))
-    (inside / "test_window.py").write_text(WINDOW); e = where / APP_NAME; e.write_text(LAUNCH.format(py=sys.executable, broken=broken)); e.chmod(0o755); (where / "THIRD_PARTY.md").write_text("")
+    (inside / "test_window.py").write_text(WINDOW); e = where / FILE_NAME; e.write_text(LAUNCH.format(py=sys.executable, broken=broken)); e.chmod(0o755); (where / "THIRD_PARTY.md").write_text("")
 
 
 async def real_run():
@@ -225,7 +225,7 @@ async def real_run():
         async with h.post(base + "/api/update_now", json={"args": {}}, headers={"X-Karly-Key": key}) as r: return await r.json()
     left = lambda: [str(p) for p in (swap.beside(inst, swap.NEW), swap.beside(inst, swap.OLD), home / "cache/update") if p.exists()]
     async with aiohttp.ClientSession() as h:
-        release("9.0.0", "yes"); old_app = subprocess.Popen([str(inst / APP_NAME)], env=env, start_new_session=True); threading.Thread(target=old_app.wait, daemon=True).start(); first = await until(now, "앱이 안 켜짐")
+        release("9.0.0", "yes"); old_app = subprocess.Popen([str(inst / FILE_NAME)], env=env, start_new_session=True); threading.Thread(target=old_app.wait, daemon=True).start(); first = await until(now, "앱이 안 켜짐")
         async def is_new(): d = await snap(h); return d and d["update"]["state"] == "new"
         await until(is_new, "새 버전을 못 찾음"); assert (await press(h))["ok"]
         back = await until(lambda: now().get("pid") != first["pid"] and now(), "되돌린 앱이 안 켜짐"); await until(lambda: not left(), f"남은 것 {left()}")
@@ -241,17 +241,17 @@ async def real_run():
         async def do(h, name, **args):
             base, key = now()["url"].split("/?k=")
             async with h.post(f"{base}/api/{name}", json={"args": args}, headers={"X-Karly-Key": key}) as r: return await r.json()
-        def begin(): (home / "now.json").unlink(missing_ok=True); p = subprocess.Popen([str(inst / APP_NAME)], env=env, start_new_session=True); threading.Thread(target=p.wait, daemon=True).start(); return p
+        def begin(): (home / "now.json").unlink(missing_ok=True); p = subprocess.Popen([str(inst / FILE_NAME)], env=env, start_new_session=True); threading.Thread(target=p.wait, daemon=True).start(); return p
         def state(want):
             async def f(): d = await snap(h); return d and d["update"]["state"] == want and d
             return f
         release("9.2.0"); pid = up["pid"]; await do(h, "save_settings", changes={"auto_update": True}); await until(state("ready"), "알아서 받지 않음"); assert swap.alive(pid) and now()["pid"] == pid
         t0 = time.monotonic(); await do(h, "close_app"); await until(lambda: not swap.alive(pid), "앱이 안 꺼짐"); took = time.monotonic() - t0
         await until(lambda: (home / "cache/update/result.json").exists() and not swap.beside(inst, swap.OLD).exists(), "끈 뒤에 안 바뀜"); await asyncio.sleep(1)
-        check("진짜로: 알아서 받아 두고 끄면 바뀜. 끄는 것은 빠르고, 앱을 다시 열지 않음", took < 4 and not subprocess.run(["pgrep", "-f", str(inst / APP_NAME)], capture_output=True).stdout, took)
+        check("진짜로: 알아서 받아 두고 끄면 바뀜. 끄는 것은 빠르고, 앱을 다시 열지 않음", took < 4 and not subprocess.run(["pgrep", "-f", str(inst / FILE_NAME)], capture_output=True).stdout, took)
         begin(); up = await until(lambda: now().get("version") == "9.2.0" and now(), "새 버전이 안 켜짐"); await until(lambda: not left(), f"남은 것 {left()}"); d = await until(state("newest"), "최신이 아님"); check("진짜로: 다시 켜면 새 버전이고 남은 것이 없음", d["app"]["version"] == "9.2.0" and "숨은 채로" in log.read_text() and d["settings"]["volume"] == 0.33)
         release("9.3.0"); pid = up["pid"]; await do(h, "save_settings", changes={"auto_update": False}); await do(h, "save_settings", changes={"auto_update": True}); await until(state("ready"), "알아서 받지 않음"); await do(h, "close_app"); await until(lambda: not swap.alive(pid), "앱이 안 꺼짐")
-        begin(); up = await until(lambda: now().get("version") == "9.3.0" and now(), "끄자마자 켜면 새 버전으로 안 켜짐"); await until(lambda: not left(), f"남은 것 {left()}"); check("진짜로: 끄자마자 다시 켜도 새 버전 하나만 켜짐", len(subprocess.run(["pgrep", "-f", str(inst / APP_NAME)], capture_output=True, text=True).stdout.split()) == 1)
+        begin(); up = await until(lambda: now().get("version") == "9.3.0" and now(), "끄자마자 켜면 새 버전으로 안 켜짐"); await until(lambda: not left(), f"남은 것 {left()}"); check("진짜로: 끄자마자 다시 켜도 새 버전 하나만 켜짐", len(subprocess.run(["pgrep", "-f", str(inst / FILE_NAME)], capture_output=True, text=True).stdout.split()) == 1)
         release("9.4.0", "yes"); pid = up["pid"]; await do(h, "save_settings", changes={"auto_update": False}); await do(h, "save_settings", changes={"auto_update": True}); await until(state("ready"), "알아서 받지 않음"); await do(h, "close_app"); await until(lambda: (home / "cache/update/result.json").exists() and not swap.beside(inst, swap.NEW).exists(), "되돌리지 않음"); await asyncio.sleep(1)
         begin(); up = await until(now, "되돌린 앱이 안 켜짐"); d = await until(state("failed"), "까닭을 말하지 않음"); await until(lambda: not left(), f"남은 것 {left()}"); await asyncio.sleep(2); d = await snap(h)
         check("진짜로: 켜지지 않는 새 버전이면 쓰던 버전 그대로이고, 같은 파일을 또 받지 않음", up["version"] == "9.3.0" and d["update"]["state"] == "failed" and "되돌렸" in d["update"]["reason"] and not left(), d["update"])

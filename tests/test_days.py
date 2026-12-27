@@ -57,6 +57,20 @@ def names():
     d.add(Track("ab", "bts", kind="web", page_url=Y(2))); check("대소문자가 달라도 한 가수", d.public()["singers"][0]["n"] == 2 and len(d.public()["singers"]) == 1); FILE().unlink()
 
 
+def cards():
+    FILE().unlink(missing_ok=True); now[0] = date(2026, 11, 28); d = Days(); C = lambda: d.cards(); check("카드: 두 곡까지는 없음", C() == {"months": [], "pick": 0} and not d.public("month")["card"]); d.hear(60_000); d.add(T(1)); d.add(T(2)); check("세 곡부터", not C()["months"]); d.add(T(3)); d.add(T(3))
+    m = C()["months"][0]; check("달 중간에 세기 시작했으면 그날부터", (m["month"], m["first"], m["days"], m["ms"], m["plays"], m["count"], m["last"]) == (11, 28, [60_000], 60_000, 4, 3, False) and m["songs"][0]["title"] == "곡 3" and m["songs"][0]["who"] == "가수", m); check("이번 달 화면에 단추", d.public("month")["card"] and not d.public()["card"])
+    now[0] = date(2026, 11, 30); d.hear(5000); check("안 들은 날은 0", C()["months"][0]["days"] == [60_000, 0, 5000]); now[0] = date(2026, 12, 1); r = C(); check("달이 바뀐 첫날: 이번 달은 아직 없고 지난달", [x["month"] for x in r["months"]] == [11] and r["pick"] == 0 and r["months"][0]["last"] and r["months"][0]["days"] == [60_000, 0, 5000])
+    for i in range(3): d.add(T(i))
+    r = C(); check("첫 주에는 지난달이 먼저", [x["month"] for x in r["months"]] == [12, 11] and r["pick"] == 1); now[0] = date(2026, 12, 8); r = C(); check("그 뒤에는 이번 달이 먼저", r["pick"] == 0 and len(r["months"]) == 2); now[0] = date(2026, 12, 9); check("9일까지는 지난달도", len(C()["months"]) == 2); now[0] = date(2026, 12, 10); check("10일부터는 없음", [x["month"] for x in C()["months"]] == [12])
+    FILE().unlink(missing_ok=True); now[0] = date(2026, 12, 1); d = Days()
+    for i in range(31): now[0] = date(2026, 12, 1) + timedelta(i); d.hear(1000 * (i + 1)); d.add(T(i % 4))
+    now[0] = date(2027, 1, 9); [d.hear(1) or d.add(T(9)) for _ in range(1)]
+    for i in range(9): now[0] = date(2027, 1, 1) + timedelta(i); d.hear(7); d.add(T(i % 4))
+    m = d.cards()["months"][-1]; check("날마다 들어도 1월 9일까지 12월이 온전함", m["month"] == 12 and len(m["days"]) == 31 and m["days"] == [1000 * (i + 1) for i in range(31)] and m["plays"] == 31, m["days"]); check("짧은 파일 시간은 안 알림", not m["files"]); d.hear(9_000_000); check("파일을 많이 들었으면 알림", d.cards()["months"][0]["files"])
+    now[0] = date(2026, 6, 1); check("시계가 뒤로 가도 괜찮음", d.cards()["months"] == []); FILE().unlink(missing_ok=True); now[0] = date(2026, 12, 30)
+
+
 async def app():
     old = [{"url": Y(1), "title": "전부터 듣던 곡", "artist": "가", "duration_ms": 200_000, "thumb": "", "n": 41, "last": 5, "g": "K-Pop", "g_at": 5, "out": False}]
     plays = paths.data_dir() / "plays.json"; plays.parent.mkdir(parents=True, exist_ok=True); plays.write_text(json.dumps({"songs": old}), encoding="utf-8")
@@ -82,4 +96,4 @@ async def app():
     core.presence = NS(shutdown=lambda: None); core.days.hear(1000); core.days.close(); cleanup.wipe(remote_logout=False); check("모두 지우기에 같이 지워짐", not FILE().exists() and not paths.data_dir().exists())
     print("내 기록 시험 통과", flush=True); os._exit(0)
 
-counting(); limits(); names(); asyncio.run(app())
+counting(); limits(); cards(); names(); asyncio.run(app())

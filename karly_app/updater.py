@@ -29,6 +29,7 @@ from urllib.parse import urljoin, urlsplit
 import aiohttp
 
 from . import APP_VERSION, native, paths, swap
+from .names import fit
 from .net import host_of
 from .settings import _builtin
 
@@ -153,7 +154,7 @@ def pick(found: dict, repo: str) -> dict:
         raise Stop("새 버전에 이 컴퓨터용 파일이 아직 없어요.")
     url, size, digest = str(f.get("browser_download_url") or ""), f.get("size"), str(f.get("digest") or "")
     if url != f"https://github.com/{repo}/releases/download/{found['tag']}/{name}":
-        raise Stop("받을 주소가 Karly의 것이 아니어서 멈췄어요.")
+        raise Stop(fit("받을 주소가 {앱}의 것이 아니어서 멈췄어요."))
     if not isinstance(size, int) or not 0 < size <= MAX_SIZE:
         raise Stop("새 버전 파일의 크기가 이상해서 멈췄어요.")
     if not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):

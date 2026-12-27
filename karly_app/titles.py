@@ -14,6 +14,11 @@ _QUOTED = re.compile(r"^\s*(?:[\[【][^\]】]*[\]】]\s*)*([^'‘\"“「『]{1,
 _SPLIT = re.compile(r"\s+[-–—|]\s+|\s*[|｜]\s*| _ ")
 
 
+def joined(text):
+    """낱자로 풀린 글(NFD, 맥의 파일 이름에 흔함)을 모은 글로. 글이 아니면 그대로. 자르기 전에 부름."""
+    return unicodedata.normalize("NFC", text) if isinstance(text, str) else text
+
+
 def key(text: str) -> str:
     """견줄 때 쓰는 모양: 대소문자, 띄어쓰기, 기호를 뺌."""
     return "".join(c for c in unicodedata.normalize("NFKC", text or "").casefold() if c.isalnum())

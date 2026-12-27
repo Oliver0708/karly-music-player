@@ -21,7 +21,7 @@
 | 로그인 토큰 | 키체인 'Karly Music Player' | 자격 증명 관리자 'Karly Music Player' |
 | 설정(고른 배경 사진 포함) | ~/Library/Application Support/Karly | %APPDATA%\Karly |
 | 칼리가 마지막으로 확인한 때(`access.json`) | 설정과 같은 폴더 | 설정과 같은 폴더 |
-| 최근에 들은 링크 곡 50개, 링크 곡을 들은 횟수와 장르(1000곡까지), 날짜별로 들은 시간과 곡(40일까지), 가사 싱크, 이 PC에만 둔 즐겨찾기와 플레이리스트 | 설정과 같은 폴더 | 설정과 같은 폴더 |
+| 최근에 들은 링크 곡 50개, 링크 곡을 들은 횟수와 장르(1000곡까지), 날짜별로 들은 시간과 곡(40일까지), 가사 싱크, 이 PC에만 둔 즐겨찾기와 플레이리스트, 직접 붙여넣어 연 다른 사이트의 링크 | 설정과 같은 폴더 | 설정과 같은 폴더 |
 | 캐시(앨범커버와 그림, 가사 200곡까지). 설정의 **캐시 초기화**로 비움 | ~/Library/Caches/Karly | %LOCALAPPDATA%\Karly\Cache |
 | 새 버전으로 바꾸는 동안만: 받은 파일, 옆에 둔 새 앱과 옛 앱 | 캐시의 update, 앱 옆의 `.karly-new.app`, `.karly-old.app` | 캐시의 update, 설치 폴더 옆의 `.karly-new`, `.karly-old` |
 | 디스코드가 켜지면 여는 감시 기능(앱을 직접 끄면 바로 사라짐) | ~/Library/LaunchAgents/com.karly.player.discord.plist, 설정 폴더의 `Karly Music Player` | 레지스트리 HKCU의 Run에 `Karly Music Player` 한 줄 |
@@ -60,7 +60,7 @@ bash uninstall_dev.sh             # .venv와 앱이 남긴 것 지우기
 ```
 karly_app/    앱 (core 중심, gate 칼리 연결, player 재생, media 곡 정보, encoder 인코딩, timeline 배속과 건너뛰기,
               related 연관 재생, plays 들은 횟수, days 날짜별 기록, genres 장르, search 곡 찾기, lyrics 가사, sponsor 광고 구간,
-              library 즐겨찾기와 플레이리스트, updater 새 버전 찾기와 받기, swap 앱 바꾸기와 되돌리기, autostart 디스코드 감시, native 최소화와 작업표시줄 아이콘, mp3 MP3로 저장(이 파일만 지우면 빠짐), ui 화면)
+              library 즐겨찾기와 플레이리스트, video 유튜브 영상 같이 보기, charts 인기차트, carry 칼리가 이어서 트는 대기열, connect_link 앱 연결하기, chime 알림 소리, names 앱 이름, updater 새 버전 찾기와 받기, swap 앱 바꾸기와 되돌리기, autostart 디스코드 감시, native 최소화와 작업표시줄 아이콘, mp3 MP3로 저장(이 파일만 지우면 빠짐), ui 화면)
 packaging/    묶기
 uninstall/    설치와 지우기
 tests/        시험

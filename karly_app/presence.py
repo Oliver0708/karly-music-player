@@ -1,23 +1,45 @@
 """디스코드 상태 표시(Rich Presence): 같은 PC에서 켜져 있는 디스코드 데스크톱 앱에 직접 알림.
 
 칼리는 관여하지 않습니다. 디스코드 개발자 페이지의 앱 ID(discord_client_id)가 있어야 하고,
-디스코드 프로필에는 '그 앱 이름 듣는 중'으로 뜹니다. 그래서 앱 이름을 Karly로 만든 디스코드 앱의 ID를 넣습니다.
+디스코드 프로필에는 '그 앱 이름 듣는 중'으로 뜹니다. 그래서 이 앱의 이름으로 만든 디스코드 앱의 ID를 넣습니다(defaults.json, 비밀이 아님).
 """
 from __future__ import annotations
 
 import logging
+import os
+import sys
+import tempfile
 import threading
 import time
 from typing import Optional
 
+from .names import SHORT, fit
+
 log = logging.getLogger("karly.presence")
+
+
+def near() -> bool:
+    """디스코드 앱이 켜져 있는지: 디스코드가 만들어 두는 연결 통로의 이름만 봄. 열지도, 무엇을 보내지도 않음."""
+    if sys.platform == "win32":
+        roots = [r"\\?\pipe"]
+    else:
+        top = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
+        roots = [top, os.path.join(top, "snap.discord"), os.path.join(top, "app/com.discordapp.Discord")]
+    for root in roots:
+        try:
+            if any(n.startswith("discord-ipc-") for n in os.listdir(root)):
+                return True
+        except OSError:
+            pass
+    return False
 
 
 class Presence:
     def __init__(self) -> None:
         self.client_id = ""
-        self.enabled = True
-        self.status = "off"          # off | no_id | no_discord | on
+        self.enabled = False
+        self.asking = False          # 아직 안 물어봄: 디스코드가 켜져 있고 곡이 나오면 status가 ask(화면이 한 번 물어봄)
+        self.status = "off"          # off | ask | no_id | no_discord | on
         self._rpc = None
         self._want: Optional[dict] = None
         self._lock = threading.Lock()
@@ -25,11 +47,11 @@ class Presence:
         self._stop = False
         threading.Thread(target=self._loop, daemon=True).start()
 
-    def configure(self, client_id: str, enabled: bool) -> None:
+    def configure(self, client_id: str, enabled: bool, asking: bool = False) -> None:
         with self._lock:
             if client_id != self.client_id:
                 self._close()
-            self.client_id, self.enabled = client_id.strip(), enabled
+            self.client_id, self.enabled, self.asking = client_id.strip(), enabled, asking and not enabled
         self._wake.set()
 
     def show(self, title: str, artist: str, position_ms: int, duration_ms: int, together: bool,
@@ -65,10 +87,10 @@ class Presence:
             self._wake.wait(15)
             self._wake.clear()
             with self._lock:
-                cid, enabled, want = self.client_id, self.enabled, self._want
+                cid, enabled, want, asking = self.client_id, self.enabled, self._want, self.asking
             if not enabled:
                 self._close()
-                self.status, last = "off", None
+                self.status, last = "ask" if asking and cid and want and near() else "off", None
                 continue
             if not cid:
                 self.status = "no_id"
@@ -94,9 +116,8 @@ class Presence:
 
     @staticmethod
     def _activity(w: dict) -> dict:
-        act = {"details": (w["title"] or "Karly")[:128],
-               "state": ((w["artist"] + " · ") if w["artist"] else "") + ("칼리로 다 같이 듣는 중" if w["together"] else "Karly에서 듣는 중"),
-               "large_text": "Karly에서 듣는 중"}
+        act = {"details": (w["title"] or SHORT)[:128].ljust(2),                 # 디스코드는 한 글자를 안 받음
+               "state": ((w["artist"] + " · ") if w["artist"] else "") + ("칼리로 다 같이 듣는 중" if w["together"] else fit("{앱}에서 듣는 중"))}
         try:
             from pypresence import ActivityType
             act["activity_type"] = ActivityType.LISTENING

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import subprocess
 import sys
 import threading
@@ -120,6 +121,7 @@ class LocalPlayer:
         self.on_change = on_change
         self.on_broken = on_broken      # 링크 곡의 음원을 못 열거나 끊김: (곡, 위치, 까닭, gen, 미리 풀던 다음 곡인지)
         self.volume = volume
+        self.meter, self.loud, self._loud_at = False, None, 0.0      # 소리 크기를 셀지(core가 정함), 마지막 크기, 센 시각
         self.speed = 1.0
         self.keep_pitch = True          # 배속에도 음정 그대로. 끄면 테이프처럼 같이 바뀜
         self.track: Optional[Track] = None
@@ -174,6 +176,18 @@ class LocalPlayer:
     @property
     def gen(self) -> int:
         return self._gen
+
+    def _listen(self, a) -> None:
+        """지금 소리의 크기 하나(0~1). 레코드에 새겨지는 홈의 굵기로만 씀. 0.5초에 한 번, 드문드문 뽑아 셈해서 소리를 늦추지 않음."""
+        now = time.monotonic()
+        if now - self._loud_at < 0.5:
+            return
+        self._loud_at = now
+        try:
+            x = a[::16]
+            self.loud = round(max(0.0, min(1.0, 1.15 + math.log10(float((x * x).mean()) + 1e-9) / 3.4)), 2)      # 대략 -39dB부터 -4dB까지를 0~1로
+        except Exception:
+            self.meter, self.loud = False, None
 
     def state(self) -> dict:
         return {"playing": self.playing and not self.paused, "paused": self.paused,
@@ -446,6 +460,8 @@ class LocalPlayer:
                         a = a * g
                     if v.nudge:
                         a = v.shift(a, n)[0]
+                    if self.meter:
+                        self._listen(a)
                     try:
                         out.write((a * (self.volume ** 2)).astype(np.float32))   # 귀에 자연스럽게 제곱 곡선
                     except Exception as e:

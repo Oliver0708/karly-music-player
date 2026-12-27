@@ -1,24 +1,29 @@
 """곡 정보와 음원: 내 PC 파일(ffprobe)과 링크·검색(yt-dlp, 칼리와 같은 방식)."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout, as_completed, wait
 from dataclasses import asdict, dataclass, field
-from typing import Optional
+from typing import NamedTuple, Optional
 
-from . import paths, search
+from . import paths, search, typed as typed_links
+from .net import host_of, link_in
+from .titles import joined
 
 log = logging.getLogger("karly.media")
 
@@ -66,6 +71,10 @@ class Track:
     auto: bool = False             # 연관 재생이 붙인 곡
     cover: str = ""                # 저장해 둔 앨범 커버 이름(ImageCache). 없으면 색으로 그림
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+
+    def __setattr__(self, name: str, value) -> None:
+        """맥에서 온 이름은 한글이 낱자로 풀려 있기도 해서, 어디서 넣든 모아 둠. 파일 경로(src)는 그대로."""
+        object.__setattr__(self, name, joined(value) if name in ("title", "artist", "album") else value)
 
     def public(self) -> dict:
         d = asdict(self)
@@ -139,16 +148,113 @@ def scan_folder(folder: str, limit: int = 3000) -> list[dict]:
         for name in sorted(files):
             if os.path.splitext(name)[1].lower() in AUDIO_EXT:
                 full = os.path.join(root, name)
-                found.append({"path": full, "name": os.path.splitext(name)[0],
-                              "folder": os.path.relpath(root, folder) if root != folder else ""})
+                found.append({"path": full, "name": joined(os.path.splitext(name)[0]),
+                              "folder": joined(os.path.relpath(root, folder)) if root != folder else ""})
                 if len(found) >= limit:
                     return found
     return found
 
 
-def _ydl_opts() -> dict:
-    return {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "noplaylist": True,
+MUSIC_SITES = ("youtube.com", "youtu.be", "soundcloud.com")
+READERS = [r"youtube(:.+)?", r"soundcloud(:.+)?"]               # yt-dlp에서 그 두 곳만 읽는 것
+NOT_FOUND, NOT_MINE = "이 링크에서는 음원을 찾지 못했어요.", "다른 곳의 링크라서 직접 붙여넣어야 열 수 있어요."
+
+
+class Door(NamedTuple):
+    """yt-dlp에 넘길 것. tight: 아는 사이트를 읽는 것만 씀. home: 직접 넣은 집 안 음악 서버라 집 안 주소도 엶."""
+    page: str
+    tight: bool = True
+    home: bool = False
+
+
+def _door(query: str, typed: bool = False) -> Door:
+    """링크나 검색어를 열어도 되는지, 어떻게 열지를 정하는 단 한 곳. 안 되면 예외.
+    typed는 이 PC의 사람이 직접 넣은 것. 그 밖의 것(목록, 같이 듣기, 다른 사람의 곡)은 아는 사이트가 확실할 때만 엶."""
+    page = link_in(query, MUSIC_SITES)
+    if page:
+        return Door(page)
+    if not search.is_link(query):
+        return Door(query, False) if typed else Door("ytsearch1:" + query)
+    if typed or typed_links.has(query):
+        named = urllib.parse.unquote(re.split(r"[/?#]", query.strip().split("://", 1)[1], maxsplit=1)[0]).lower()
+        if any(site in unicodedata.normalize("NFKC", named).replace("\u3002", ".") for site in MUSIC_SITES):       # 그 사이트인 척하지만 확실하지 않음
+            raise ValueError(NOT_FOUND)
+        return Door(query, False, at_home(query))
+    raise AudioError(NOT_MINE, tried=True)
+
+
+def _ydl_opts(door: Door = Door("", False)) -> dict:
+    opts = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "noplaylist": True,
             "default_search": "ytsearch", "skip_download": True}
+    return {**opts, "allowed_extractors": READERS} if door.tight else opts
+
+
+SOUND_HOSTS = ("googlevideo.com", "youtube.com", "sndcdn.com", "soundcloud.com", "soundcloud.cloud")
+
+
+def _within(host: str, sites: tuple) -> bool:
+    return any(host == s or host.endswith("." + s) for s in sites)
+
+
+def at_home(url: str) -> bool:
+    """내 PC나 집 안 네트워크의 주소인지. 이름을 못 찾으면 아니라고 봄(어차피 안 열림)."""
+    try:
+        host = (urllib.parse.urlparse(url).hostname or "").lower().rstrip(".")
+        if _within(host, SOUND_HOSTS):
+            return False
+        return any(not ipaddress.ip_address(i[4][0].split("%")[0]).is_global for i in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM))
+    except (OSError, ValueError, UnicodeError):
+        return False
+
+
+HOME = "집 안 주소로 넘김"
+
+
+class _Home(ValueError):
+    pass
+
+
+class _Hops(urllib.request.HTTPRedirectHandler):
+    """바깥 주소가 집 안 주소로 넘기면 따라가지 않음."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if at_home(newurl) and not at_home(req.full_url):
+            raise _Home(HOME)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class _Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def _long(page: str) -> str:
+    """사운드클라우드의 짧은 링크(on.soundcloud.com) → 곡 링크. 사운드클라우드 안에서만 따라감."""
+    for _ in range(3):
+        if host_of(page) != "on.soundcloud.com":
+            break
+        try:
+            with urllib.request.build_opener(_Stay).open(urllib.request.Request(page, method="HEAD", headers={"User-Agent": "Mozilla/5.0"}), timeout=8):
+                return page
+        except urllib.error.HTTPError as e:
+            to = urllib.parse.urljoin(page, e.headers.get("Location") or "") if e.code in (301, 302, 303, 307, 308) else ""
+        page = link_in(to, ("soundcloud.com",))
+        if not page:
+            raise ValueError(NOT_FOUND)
+    return page
+
+
+def _read(door: Door, opts: dict) -> dict:
+    """yt-dlp로 읽기. 소리 주소가 집 안이면, 집 안 주소를 직접 넣은 때가 아니면 안 씀."""
+    import yt_dlp
+    page = _long(door.page) if door.tight else door.page
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(page, download=False)
+    if info.get("entries") and not opts.get("extract_flat"):
+        info = next(iter(info["entries"]))
+    if not door.home and at_home(str(info.get("url") or "")):
+        raise ValueError(NOT_FOUND)
+    return info
 
 
 NOWAIT_CLIENTS = ("visionos", "ios_producer")     # 광고 대기가 없는 유튜브 방식(칼리 음악봇과 같은 목록)
@@ -174,10 +280,12 @@ def _refusal(url: str, headers: dict) -> str:
     유튜브가 앞 1MB만 열어 주는 주소도 있어서, 앞부분만 물으면 열린 척함. ffmpeg처럼 전체를 청하고 바로 끊음."""
     try:
         req = urllib.request.Request(url, headers={**headers, "Range": "bytes=0-"})
-        with urllib.request.urlopen(req, timeout=8) as r:
+        with urllib.request.build_opener(_Hops).open(req, timeout=8) as r:
             return "" if r.read(1024) else "빈 답"
     except urllib.error.HTTPError as e:
         return f"HTTP {e.code}"
+    except _Home:
+        return HOME
     except Exception as e:
         return f"{type(e).__name__} {clean_error(e, 80)}"
 
@@ -186,11 +294,9 @@ def _opens(url: str, headers: dict) -> bool:
     return not _refusal(url, headers)
 
 
-def _quick_info(page: str, abr: float, opts: dict, client: str) -> Optional[dict]:
-    import yt_dlp
+def _quick_info(door: Door, abr: float, opts: dict, client: str) -> Optional[dict]:
     try:
-        with yt_dlp.YoutubeDL({**opts, "socket_timeout": 10, **_way(client)}) as ydl:
-            info = ydl.extract_info(page, download=False)
+        info = _read(door, {**opts, "socket_timeout": 10, **_way(client)})
         ok = (info.get("url") and float(info.get("available_at") or 0) <= time.time()
               and float(info.get("abr") or abr or 0) >= abr * 0.75          # 음질이 많이 떨어지면 안 씀
               and _opens(info["url"], info.get("http_headers") or {}))
@@ -199,15 +305,15 @@ def _quick_info(page: str, abr: float, opts: dict, client: str) -> Optional[dict
         return None
 
 
-def skip_wait(info: dict, page: str, opts: dict) -> dict:
+def skip_wait(info: dict, door: Door) -> dict:
     """유튜브가 광고 길이만큼 막아 둔 주소면, 대기 없는 방식으로도 찾아서 정말 열리는 걸 먼저 씀.
     없으면 원래 주소를 그대로 돌려줌(열릴 때까지 기다렸다 틂)."""
     left = float(info.get("available_at") or 0) - time.time()
-    if left <= 1.0 or "youtu" not in page:
+    if left <= 1.0 or not host_of(door.page, MUSIC_SITES[:2]):
         return info
     pool = ThreadPoolExecutor(len(NOWAIT_CLIENTS))
     try:
-        jobs = [pool.submit(_quick_info, page, float(info.get("abr") or 0), opts, c) for c in NOWAIT_CLIENTS]
+        jobs = [pool.submit(_quick_info, door, float(info.get("abr") or 0), _ydl_opts(door), c) for c in NOWAIT_CLIENTS]
         for job in as_completed(jobs, timeout=min(left, 60)):
             if job.result():
                 return job.result()
@@ -232,12 +338,8 @@ def _tell(route: str, said: str, url: str, seconds: float) -> None:
     log.info("유튜브 루트 %s: %s (%s), %.1f초", route, "열림" if not said else f"거절당함 {said}" if said in REFUSED else f"열어 보지 못함 {said}", _about(url), seconds)
 
 
-def _ask(query: str, way: str = "") -> dict:
-    import yt_dlp
-    with yt_dlp.YoutubeDL({**_ydl_opts(), **_way(way)}) as ydl:
-        info = ydl.extract_info(query, download=False)
-    if info.get("entries"):
-        info = next(iter(info["entries"]))
+def _ask(door: Door, way: str = "") -> dict:
+    info = _read(door, {**_ydl_opts(door), **_way(way)})
     if way and not str(info.get("url") or "").startswith(("https://", "http://")):
         raise ValueError("음원 주소를 안 줌")
     return info
@@ -256,12 +358,12 @@ def _closed(info: dict) -> str:
     return _CLOSED.get(str(info.get("availability") or ""), "")
 
 
-def _ask_both(page: str) -> tuple[dict, bool]:
+def _ask_both(door: Door) -> tuple[dict, bool]:
     """루트 3: 두 방식에 한꺼번에 묻고 먼저 열리는 것을 씀. (찾은 것, 열어 봤는지). 둘 다 안 열리면 기본 방식 것을 그대로(get_ready가 다시 찾음)."""
     stop, began, spare = threading.Event(), time.monotonic(), None
 
     def one(way: str) -> tuple[dict, str]:
-        info = _ask(page, way)
+        info = _ask(door, way)
         if way and _closed(info):                           # 여기 것은 안 쓰고, 같이 물은 기본 방식의 답을 따름
             raise ValueError(_closed(info))
         left = float(info.get("available_at") or 0) - time.time()
@@ -294,30 +396,33 @@ def _ask_both(page: str) -> tuple[dict, bool]:
         pool.shutdown(wait=False, cancel_futures=True)
 
 
-def from_web(query: str) -> Track:
-    """유튜브 등 링크나 검색어 → 곡. 칼리처럼 yt-dlp로 음원 주소를 찾음. 검색어와 스포티파이 링크는 원곡을 골라서."""
-    if not search.is_link(query) or search.SPOTIFY.match(query):
-        query = (search.spotify_query(query) if search.is_link(query) else None) or query
+def from_web(query: str, typed: bool = True) -> Track:
+    """유튜브 등 링크나 검색어 → 곡. typed: 이 PC의 사람이 직접 넣은 것(_door). 칼리처럼 yt-dlp로 음원 주소를 찾음. 검색어와 스포티파이 링크는 원곡을 골라서."""
+    typed_link = query if typed and search.is_link(query) else ""
+    if not link_in(query, MUSIC_SITES) and (not search.is_link(query) or search.SPOTIFY.match(query)):
+        if search.is_link(query):
+            query, typed = search.spotify_query(query) or "", False        # 여기부터는 그 페이지가 적어 준 글
         try:
             query = search.find_song(query) or query
         except Exception:
             pass                            # 고르지 못하면 유튜브의 첫 결과(default_search)
+    door = _door(query, typed)
     route, began = _route["now"], time.monotonic()
     if route == "3" and video_id(query):
-        info, opened = _ask_both(query)
+        info, opened = _ask_both(door)
     else:
         info = None
         if route == "2" and (video_id(query) or not search.is_link(query)):
             try:
-                info = _ask(query, "ios_producer")
+                info = _ask(door, "ios_producer")
             except Exception as e:          # 못 보는 곡인지도 기본 방식의 답으로 앎
                 log.info("유튜브 루트 2: ios_producer 방식은 안 됨: %s. 기본 방식으로", clean_error(e))
             if info and _closed(info):      # 루트 1에서처럼 틀지 않음. 다시 묻지도 않음
                 log.info("유튜브 루트 2: 막힌 곡이라고 적혀 있어서 안 틂: %s", _closed(info))
                 raise AudioError(_closed(info), tried=True)
-        info = info or _ask(query)
-        page = info.get("webpage_url") or info.get("original_url") or ""
-        quick = skip_wait(info, page, _ydl_opts())
+        info = info or _ask(door)
+        page = link_in(info.get("webpage_url") or info.get("original_url") or "", MUSIC_SITES)
+        quick = skip_wait(info, Door(page)) if page else info
         opened = quick is not info          # 대기 없는 방식으로 찾은 것은 열어 본 것
         if opened:                          # 제목·앨범은 처음 찾은 것, 음원 주소만 바꿈
             info = {**info, **{k: quick.get(k) for k in ("url", "http_headers", "available_at", "abr", "acodec")}}
@@ -325,6 +430,8 @@ def from_web(query: str) -> Track:
     t = _track_from_info(info)
     t.checked_at = t.found_at if opened else 0.0
     t.route, t.find_s = route, time.monotonic() - began
+    if typed_link and not door.tight and (door.home or not at_home(t.page_url)):
+        typed_links.add(typed_link, t.page_url)
     return t
 
 
@@ -335,7 +442,7 @@ def _fmt(info: dict) -> str:
 
 def _track_from_info(info: dict) -> Track:
     if info.get("url") and not str(info["url"]).startswith(("https://", "http://")):      # 이상한 페이지가 이 PC의 파일을 가리키는 것
-        raise ValueError("이 링크에서는 음원을 찾지 못했어요.")
+        raise ValueError(NOT_FOUND)
     return Track(title=info.get("track") or info.get("title") or "제목 없음",
                  artist=info.get("artist") or info.get("uploader") or info.get("channel") or "",
                  album=info.get("album") or "",
@@ -382,7 +489,7 @@ def refresh(track: Track) -> Track:
     """음원 주소는 몇 시간 뒤 만료되므로 오래됐으면 틀기 직전에 다시 찾음."""
     if track.kind != "web" or not track.page_url or is_fresh(track):
         return track
-    fresh = from_web(track.page_url)
+    fresh = from_web(track.page_url, False)
     track.src, track.headers = fresh.src, fresh.headers
     if not track.fmt:                       # 목록에서 온 곡: 이제야 자세한 정보를 앎
         track.page_url = fresh.page_url or track.page_url      # 스포티파이 링크로 담은 곡은 여기서 유튜브 주소를 앎
@@ -413,7 +520,7 @@ def get_ready(track: Track, on_wait=None) -> Track:
             if on_wait:
                 on_wait(left)
             time.sleep(left + 0.3)
-        if not track.src or time.time() - track.checked_at < CHECKED_S or time.time() < _trust["until"]:
+        if not track.src or time.time() - track.checked_at < CHECKED_S or (time.time() < _trust["until"] and host_of(track.page_url, MUSIC_SITES)):
             track.checked_at = max(track.checked_at, track.found_at)
             return track
         first, began = track.checked_at < track.found_at, time.monotonic()
@@ -425,6 +532,8 @@ def get_ready(track: Track, on_wait=None) -> Track:
             said = _refusal(track.src, track.headers)
         if first and track.route in ("1", "2") and video_id(track.page_url):      # 루트 3은 찾으면서 남겼음
             _tell(track.route, said, track.src, track.find_s + time.monotonic() - began)
+        if said == HOME:
+            raise AudioError(NOT_FOUND, tried=True)
         if said in REFUSED:
             if on_wait:
                 on_wait(0.0)
@@ -462,15 +571,13 @@ def _about(url: str) -> str:
     return f"{client.lower()[:20] or '?'} {itag[:5]}" + ((" IPv6" if ":" in ip else " IPv4") if ip else "")
 
 
-def _find_way(page: str, way: str, tries: int, stop: threading.Event) -> dict:
+def _find_way(door: Door, way: str, tries: int, stop: threading.Event) -> dict:
     """한 방식으로 주소를 찾아 정말 열리는 것만 돌려줌."""
-    import yt_dlp
-    opts = {**_ydl_opts(), "socket_timeout": 10, **_way(way)}
+    opts = {**_ydl_opts(door), "socket_timeout": 10, **_way(way)}
     for n in range(tries):
         if stop.is_set():
             break
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(page, download=False)
+        info = _read(door, opts)
         if not str(info.get("url") or "").startswith(("https://", "http://")):
             raise ValueError("음원 주소를 안 줌")
         left = float(info.get("available_at") or 0) - time.time()
@@ -479,6 +586,8 @@ def _find_way(page: str, way: str, tries: int, stop: threading.Event) -> dict:
         said = _refusal(info["url"], info.get("http_headers") or {})
         if not stop.is_set():
             log.info("다시 찾기: %s 방식 %d번째 (%s): %s", way or "기본", n + 1, _about(info["url"]), said or "열림")
+        if said == HOME:
+            raise ValueError(NOT_FOUND)
         if said not in REFUSED:
             return info
     raise _NoWay()
@@ -495,7 +604,7 @@ def _find_other(track: Track, said: str) -> None:
         ways = tuple((w, n if w else n + 1) for w, n in ways)
     pool = ThreadPoolExecutor(len(ways)) if page else None
     try:
-        jobs = [pool.submit(_find_way, page, *w, stop) for w in ways] if pool else []
+        jobs = [pool.submit(_find_way, _door(page), *w, stop) for w in ways] if pool else []
         for job in as_completed(jobs, timeout=OTHER_MAX_S):
             if job is not jobs[0] and not job.exception():
                 wait(jobs[:1], timeout=BETTER_S)
@@ -547,15 +656,15 @@ def forget_address(track: Track) -> None:
 
 
 # 음원을 못 연 까닭. ffmpeg와 yt-dlp가 남긴 말에서 앞의 것부터 알아봄
-_WHY = (("gone", r"\b(?:404|410)\b|Not Found|4XX|unavailable|private video|removed|terminated|no longer available|(?<!format is )not available|지워진|삭제"),
+_WHY = (("mine", r"직접 붙여넣어야"), ("gone", r"\b(?:404|410)\b|Not Found|4XX|unavailable|private video|removed|terminated|no longer available|(?<!format is )not available|지워진|삭제"),
         ("refused", r"\b403\b|\b401\b|\b429\b|Forbidden|access denied|sign in to confirm|not a bot"),
         ("net", r"resolve|unreachable|timed? ?out|refused|reset|Input/output error|prematurely|Network|getaddrinfo|urlopen|5XX|\b50\d\b|TLS|SSL|End of file|Temporary failure|Connection"))
-WHY_TEXT = {"gone": "이 영상은 지워졌거나 볼 수 없게 됐어요.", "refused": "유튜브가 이 곡의 음원을 열어 주지 않았어요.",
+WHY_TEXT = {"mine": NOT_MINE, "gone": "이 영상은 지워졌거나 볼 수 없게 됐어요.", "refused": "유튜브가 이 곡의 음원을 열어 주지 않았어요.",
             "net": "인터넷이 끊겼거나 유튜브에 닿지 않아요. 연결을 확인하고 다시 눌러 주세요.", "other": "이 곡의 음원을 열지 못했어요."}
 
 
 def why(text) -> str:
-    """gone | refused | net | other"""
+    """mine | gone | refused | net | other"""
     return next((name for name, pat in _WHY if re.search(pat, str(text), re.I)), "other")
 
 

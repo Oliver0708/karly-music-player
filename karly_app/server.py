@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import os
 import secrets
 import urllib.parse
 from typing import Callable, Optional
@@ -14,28 +16,33 @@ from aiohttp import WSMsgType, web
 
 from . import cleanup, paths
 from .core import Core
+from .names import NAME, fit
+
+log = logging.getLogger("karly.server")
 
 METHODS = {
     "snapshot", "add_files", "add_web", "play_index", "toggle", "next", "prev", "seek", "set_volume", "outputs", "set_output", "set_mode", "remove", "reorder",
-    "find_songs", "listened", "play_next", "clear_queue", "set_speed", "set_lyric_sync",
+    "find_songs", "chart", "chart_song", "listened", "card", "play_next", "clear_queue", "set_speed", "set_lyric_sync", "find_lyrics_again",
     "lib_refresh", "lib_act", "lib_bulk", "lib_undo", "lib_play", "lib_genre", "save_mp3", "stop_mp3",
-    "library", "covers", "cache_info", "clear_cache", "share_link", "check_share", "start_together", "resend", "handoff", "stop_together",
-    "room_open", "room_send", "room_react", "room_delete", "party_start", "party_answer", "party_kick", "party_leave", "party_ask", "party_unask", "party_let",
-    "send_chat", "report", "login", "pair", "logout", "recheck", "save_settings", "set_look", "window_bar", "mini", "clear_background", "open_download", "update_now", "close_app",
+    "library", "covers", "cache_info", "clear_cache", "share_link", "check_share", "start_together", "resend", "handoff", "rest_take", "rest_end", "rest_keep", "stop_together",
+    "looking", "motion_broke", "chime_test", "room_open", "room_send", "room_react", "room_delete", "party_start", "party_answer", "party_kick", "party_leave", "party_ask", "party_unask", "party_let",
+    "video_open", "video_close", "video_said", "video_skip", "video_hold", "video_free", "video_look", "video_add", "video_drop", "video_move", "video_react", "video_shown",
+    "send_chat", "report", "login", "pair", "logout", "recheck", "connect_open", "connect_close", "connect_pick", "connect_go", "connect_undo", "save_settings", "set_look", "window_bar", "mini", "clear_background", "open_download", "update_now", "close_app",
 }
 
 # 칼리가 확인하기 전이나 쓸 수 없는 사람에게도 되는 것: 로그인, 설정, 새 버전, 지우기. 나머지는 모두 거절
 LOCKED_OK = {
-    "snapshot", "login", "pair", "logout", "recheck", "check_gate", "save_settings", "set_look", "window_bar", "mini", "clear_background", "image_name",
+    "snapshot", "login", "pair", "logout", "recheck", "check_gate", "connect_open", "connect_close", "connect_pick", "connect_go", "connect_undo", "save_settings", "set_look", "window_bar", "mini", "clear_background", "image_name",
     "cache_info", "clear_cache", "open_download", "update_now", "close_app", "wipe",
 }
 
 
 class UIServer:
     def __init__(self, core: Core, pick: Optional[Callable[[str], list[str]]] = None,
-                 on_wipe: Optional[Callable[[], None]] = None):
+                 on_wipe: Optional[Callable[[], None]] = None, save_as: Optional[Callable[[str], str]] = None):
         self.core = core
         self.pick = pick                    # 파일·폴더 고르기 창 (앱 창이 있을 때)
+        self.save_as = save_as              # 저장할 자리 고르기 창: 파일 이름 → 고른 경로(그만두면 빈 글)
         self.on_wipe = on_wipe
         self.key = secrets.token_urlsafe(24)
         self.port = 0
@@ -49,12 +56,16 @@ class UIServer:
         app = web.Application(middlewares=[self._guard], client_max_size=2 * 1024 * 1024)
         app.router.add_get("/", self.index)
         app.router.add_get("/mini", self.index)      # 작업표시줄의 작은 플레이어
+        app.router.add_get("/watch", self.watch)     # 유튜브 플레이어가 들어가는 칸. 앱 화면과 다른 주소(localhost)로만
+        for name in ("app.js", "mini.js", "video.js"):            # 이름을 끼워서 내보내는 것(names.py). 나머지는 파일 그대로
+            app.router.add_get(f"/ui/{name}", self.script)
         app.router.add_static("/ui/", paths.resource("ui"), show_index=False)
         app.router.add_post("/api/{method}", self.api)
         app.router.add_get("/events", self.events)
         app.router.add_get("/img/{name}", self.image)
         app.router.add_get("/background", self.background)
         app.router.add_post("/background", self.set_background)
+        app.router.add_post("/card", self.save_card)
         return app
 
     async def start(self, port: int = 0) -> None:
@@ -81,21 +92,39 @@ class UIServer:
     async def _guard(self, request: web.Request, handler):
         if request.host not in (f"127.0.0.1:{self.port}", f"localhost:{self.port}"):
             return web.Response(status=403, text="forbidden")
-        if not request.path.startswith("/ui/"):
+        if not request.path.startswith("/ui/") and request.path != "/watch":
             key = request.query.get("k") or request.headers.get("X-Karly-Key", "")
-            if not secrets.compare_digest(key, self.key):
+            if not secrets.compare_digest(key.encode("utf-8", "replace"), self.key.encode()):
                 return web.Response(status=403, text="forbidden")
         resp = await handler(request)
         resp.headers["Cache-Control"] = "private, max-age=3600" if request.path.startswith("/img/") and resp.status == 200 else "no-store"
         resp.headers["X-Content-Type-Options"] = "nosniff"
         return resp
 
+    @staticmethod
+    def _page(name: str) -> str:
+        return fit(paths.resource("ui", name).read_text(encoding="utf-8").replace("{온전한 이름}", NAME))
+
+    async def script(self, request: web.Request) -> web.Response:
+        return web.Response(text=self._page(request.path.rpartition("/")[2]), content_type="text/javascript", charset="utf-8")
+
     async def index(self, request: web.Request) -> web.Response:
-        html = paths.resource("ui", "mini.html" if request.path == "/mini" else "index.html").read_text(encoding="utf-8")
+        html = self._page("mini.html" if request.path == "/mini" else "index.html")
         resp = web.Response(text=html, content_type="text/html", charset="utf-8")
         resp.headers["Content-Security-Policy"] = (
             "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; "
-            "connect-src 'self' ws://127.0.0.1:* ws://localhost:*; frame-ancestors 'none'")
+            f"connect-src 'self' ws://127.0.0.1:* ws://localhost:*; frame-src http://localhost:{self.port}; frame-ancestors 'none'")
+        return resp
+
+    async def watch(self, request: web.Request) -> web.Response:
+        """유튜브의 스크립트가 도는 쪽. 열쇠가 없고, 브라우저가 앱 화면(127.0.0.1)과 다른 곳으로 보아 서로 못 들여다봄."""
+        if request.host != f"localhost:{self.port}" or not self.core.access.open:
+            raise web.HTTPNotFound()
+        resp = web.Response(text=self._page("watch.html"), content_type="text/html", charset="utf-8")
+        resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"      # 유튜브는 어디서 보는지 모르면 안 틀어 줌
+        resp.headers["Content-Security-Policy"] = (
+            "default-src 'none'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube.com; style-src 'unsafe-inline'; "
+            f"frame-ancestors http://127.0.0.1:{self.port}; base-uri 'none'; form-action 'none'")
         return resp
 
     async def image(self, request: web.Request) -> web.StreamResponse:
@@ -119,13 +148,51 @@ class UIServer:
             shade = 0.7
         return web.json_response(self.core.set_background(data, shade if shade == shade else 0.7))
 
+    async def save_card(self, request: web.Request) -> web.Response:
+        """'이번 달 내 음악' 그림을 쓰는 사람이 고른 자리에 저장. 화면이 그린 PNG만(2MB까지). 보내거나 올리는 길은 없음."""
+        if not self.core.access.open:
+            return web.json_response({"ok": False, "locked": True, "message": "칼리가 확인한 뒤에 쓸 수 있어요."})
+        data = await request.read()
+        if data[:8] != b"\x89PNG\r\n\x1a\n" or data[-8:-4] != b"IEND":
+            return web.json_response({"ok": False, "message": "그림을 만들지 못했어요. 다시 해 주세요."})
+        if not self.save_as:
+            return web.json_response({"ok": False, "message": "이 창에서는 저장할 자리를 고를 수 없어요."})
+        month = request.query.get("month", "")
+        name = f"{int(month) if month.isdigit() and len(month) < 3 else ''}월 내 음악.png"
+        path = await asyncio.get_running_loop().run_in_executor(None, self.save_as, name)
+        if not path:
+            return web.json_response({"ok": False, "stopped": True})
+        path = path if path.lower().endswith(".png") else path + ".png"
+        try:
+            await asyncio.to_thread(self._write, path, data)
+        except OSError as e:
+            log.info("card not saved: %s", type(e).__name__)
+            return web.json_response({"ok": False, "message": "저장하지 못했어요. 디스크 공간과 고른 폴더를 확인해 주세요."})
+        return web.json_response({"ok": True, "message": f"저장했어요: {os.path.basename(path)}"})
+
+    @staticmethod
+    def _write(path: str, data: bytes) -> None:
+        """다 쓴 다음에 그 이름으로 바꿈: 도중에 안 되면 있던 그림이 그대로이고, 쓰다 만 것은 안 남김."""
+        tmp = f"{path}.{secrets.token_hex(4)}.part"
+        try:
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, path)
+        except OSError:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+
     async def api(self, request: web.Request) -> web.Response:
         method = request.match_info["method"]
         try:
             body = await request.json() if request.can_read_body else {}
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             body = {}
-        args = body.get("args") or {}
+        args = body.get("args") if isinstance(body, dict) else None
+        args = args if isinstance(args, dict) else {}
         if method not in LOCKED_OK and not self.core.access.open:
             return web.json_response({"ok": False, "locked": True, "message": "칼리가 확인한 뒤에 쓸 수 있어요."})
         try:
@@ -164,7 +231,7 @@ class UIServer:
         async def push(msg: dict) -> None:
             if not ws.closed:
                 try:
-                    await ws.send_json(msg, dumps=lambda o: json.dumps(o, ensure_ascii=False, default=str))
+                    await ws.send_json(msg, dumps=lambda o: json.dumps(o, ensure_ascii=False, default=str).encode("utf-8", "replace").decode())      # 깨진 글자 하나 때문에 화면이 비지 않게
                 except Exception:
                     pass
         await push({"kind": "snapshot", "data": self.core.snapshot()})

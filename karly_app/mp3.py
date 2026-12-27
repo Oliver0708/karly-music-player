@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from . import paths
-from .media import Track, _no_window, _ydl_opts, tool
+from .names import LATIN
+from .media import Track, _door, _no_window, _ydl_opts, at_home, tool
 
 QUALITY = ["-c:a", "libmp3lame", "-q:a", "0"]        # 유튜브 음원(약 130kbps)보다 넉넉한 가변 음질
 MAX_MS = 3 * 3600 * 1000
@@ -51,7 +52,7 @@ def file_name(t: Track) -> str:
     name = re.sub(r"\s+", " ", _BAD.sub(" ", name)).strip(" .")[:120].strip(" .")
     if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)", name):          # 윈도우가 못 쓰는 이름
         name += "_"
-    return name or "Karly"
+    return name or LATIN
 
 
 def free_path(where: Path, name: str) -> Path:
@@ -81,9 +82,13 @@ def save(t: Track, where: Path, cover: Optional[str], stop: threading.Event, say
             if d.get("status") == "downloading" and total:
                 say(f"MP3로 저장하는 중… {min(99, int(d.get('downloaded_bytes', 0) * 100 / total))}%")
         say("MP3로 저장하는 중…")
-        opts = {**_ydl_opts(), "skip_download": False, "outtmpl": str(tmp / "src.%(ext)s"), "progress_hooks": [hook], "noprogress": True, "socket_timeout": 20}
+        door = _door(t.page_url)                              # 틀 때와 같은 규칙
+
+        def outside(info: dict, *, incomplete: bool = False) -> Optional[str]:
+            return "집 안 주소" if not door.home and any(at_home(str(f.get("url") or "")) for f in (info, *(info.get("requested_formats") or ()))) else None
+        opts = {**_ydl_opts(door), "match_filter": outside, "skip_download": False, "outtmpl": str(tmp / "src.%(ext)s"), "progress_hooks": [hook], "noprogress": True, "socket_timeout": 20}
         with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.extract_info(t.page_url, download=True)
+            ydl.extract_info(door.page, download=True)
         src = next((f for f in tmp.iterdir() if f.name.startswith("src.") and not f.name.endswith((".part", ".ytdl")) and f.stat().st_size), None)
         if src is None:
             raise RuntimeError("받은 파일이 없어요")

@@ -18,7 +18,7 @@ from typing import Optional
 
 import aiohttp
 
-from .net import host_of
+from .net import read_link
 
 URL_RE = re.compile(r"https://[^\s<>\"']{4,500}")
 MAX_BYTES = 256 * 1024
@@ -83,8 +83,8 @@ class Previewer:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5),
                                          headers={"User-Agent": "KarlyPlayer/0.1 (link preview)"}) as http:
             for _ in range(4):
-                u = urllib.parse.urlparse(url)
-                if not host_of(url, SITES) or not await _public_host(u.hostname):       # 넘어간 곳도 다시 봄
+                url, host = read_link(url, SITES)
+                if not url or not await _public_host(host):       # 넘어간 곳도 다시 봄
                     return None
                 async with http.get(url, allow_redirects=False) as r:
                     if r.status in (301, 302, 303, 307, 308) and r.headers.get("Location"):

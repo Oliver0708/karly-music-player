@@ -12,6 +12,7 @@ import time
 from typing import Callable, Optional
 
 from . import frame
+from .names import SHORT
 
 log = logging.getLogger("karly.tray")
 PLAYER = True                          # False면 아이콘을 누를 때 큰 창이 바로 열리고, 메뉴의 색만 남음
@@ -25,7 +26,7 @@ OVERFLOW = ("TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow")  
 
 def place(bounds: tuple, work: tuple, at: tuple, size: tuple, s: float, lid: Optional[tuple] = None) -> tuple[int, int]:
     """작은 플레이어의 왼쪽 위 자리: 시계나 소리 조절 창처럼 작업표시줄에 붙은 구석. bounds는 화면, work는 작업표시줄을 뺀 자리, at은 누른 곳,
-    lid는 아직 열려 있는 숨은 아이콘 창(왼쪽, 위, 오른쪽, 아래). 그 창은 늘 앱보다 앞에 있어서, 겹치면 그 위나 옆으로 비킴."""
+    lid는 아직 열려 있는 숨은 아이콘 창(왼쪽, 위, 오른쪽, 아래). 그 창은 늘 앱보다 앞에 있어서, 겹치면 그 바로 옆(왼쪽)에 나란히, 자리가 없으면 그 위로."""
     (l, t, r, b), (wl, wt, wr, wb), (x, y), (w, h) = bounds, work, at, size
     gap = round(8 * s)
     if work == bounds:                                     # 작업표시줄이 숨는 설정: 누른 곳에서 가까운 쪽에 있다고 봄
@@ -41,7 +42,7 @@ def place(bounds: tuple, work: tuple, at: tuple, size: tuple, s: float, lid: Opt
         return px >= x0 and py >= y0 and px <= x1 and py <= y1 and (px + w <= lid[0] or px >= lid[2] or py + h <= lid[1] or py >= lid[3])
     if lid and not clear(left, top):
         over, beside = (left, lid[3] + gap if near == "t" else lid[1] - gap - h), (lid[2] + gap if near == "l" else lid[0] - gap - w, top)
-        left, top = next((p for p in (over, beside) if clear(*p)), (left, top))
+        left, top = next((p for p in (beside, over) if clear(*p)), (left, top))
     return max(x0, left), max(y0, top)
 
 
@@ -148,7 +149,7 @@ class Mini:
         try:
             import webview
             bg = frame.colors(self.look())[0]
-            win = webview.create_window("Karly", self.url, width=self.size[0], height=self.size[1], min_size=(1, 1), resizable=False, frameless=True,
+            win = webview.create_window(SHORT, self.url, width=self.size[0], height=self.size[1], min_size=(1, 1), resizable=False, frameless=True,
                                         easy_drag=False, hidden=True, on_top=True, background_color=bg)
             if win is None or win.native is None:
                 raise RuntimeError("창이 안 만들어짐")

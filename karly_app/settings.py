@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from typing import Any
 
@@ -10,6 +11,7 @@ from . import paths
 DEFAULTS: dict[str, Any] = {
     "gate_url": "",            # 칼리 접속구 주소. 예) wss://주소:8765/karly#지문
     "pin": "",                 # 포트 방식 자체 인증서 지문(SHA-256 hex). 터널 방식은 비움
+    "gate_before": {},         # 바로 전에 쓰던 접속 주소 {url, pin}. 잘못 바꿨을 때 되돌림
     "auto_update": True,      # 새 버전을 뒤에서 받아 두고 앱을 끌 때 바꿈(updater.py)
     "update_url": "",          # 새 버전 확인 주소. 예) https://api.github.com/repos/<계정>/<저장소>/releases/latest
     "download_url": "",        # 새 버전 받는 곳(사람이 여는 페이지). 칼리가 알려 주는 값이 있으면 그걸 먼저 씀
@@ -21,7 +23,8 @@ DEFAULTS: dict[str, Any] = {
     "close_to": "",            # 창의 X: 비우면 물어봄, tray(앱은 켜 두고 창만 닫기), quit(완전히 종료). leave.py
     "mini_size": "small",       # 작업표시줄의 작은 플레이어: small, big
     "output": {},              # 직접 고른 출력 장치 {id, name}. 비우면 컴퓨터의 기본 장치(speaker.py)
-    "presence": True,          # 디스코드 상태 표시
+    "presence": False,         # 디스코드 프로필에 듣는 곡 보이기. 본인이 고르기 전에는 아무것도 안 나감
+    "presence_asked": False,   # 위의 것을 물어봤는지. 처음에 한 번만 물어봄(디스코드가 켜져 있고 곡이 나올 때)
     "discord_start": True,     # 디스코드가 켜지면 Karly도 최소화해서 열기(autostart.py)
     "discord_start_told": False,  # 위 기능을 처음 한 번 알렸는지
     "link_previews": True,     # 채팅 링크 미리보기(받는 내 앱이 그 페이지를 직접 열어 봄)
@@ -43,6 +46,8 @@ DEFAULTS: dict[str, Any] = {
     "show_me": True,           # 같은 서버 사람의 '같이 듣기' 목록에 내가 보이고 초대를 받음
     "now_shown": False,        # 지금 듣는 곡의 제목과 가수를 같은 서버 사람에게 보여 주기(showing.py)
     "now_asked": False,        # 위의 것을 본인이 골랐는지. 고르기 전에는 아무것도 안 보내고, 오른쪽 창에서 한 번 물어봄
+    "video_ok": False,         # 유튜브 플레이어로 영상을 봐도 되는지 처음 한 번 물어봄. 묻기 전에는 유튜브에 아무것도 안 감
+    "reacts": True,            # 같이 볼 때 반응 보기(내 화면만)
     "device_name": "",
     # 화면
     "bg_mode": "default",      # 배경: default | color | image
@@ -56,11 +61,17 @@ DEFAULTS: dict[str, Any] = {
     "rooms_open": "",          # 오른쪽 창에서 펼쳐 둔 서버 번호들(쉼표로). 비우면 첫 서버, "-"면 모두 접음
     "ticker": True,            # 맨 아래 소식 줄
     "chat_tip": True,          # 채팅 위의 안내 한 줄(저장되지 않는 채팅). x를 누르면 꺼짐
+    "chat_sound": "mine",      # 채팅 알림 소리: off | mine(내 글에 단 답장, 고른 사람끼리의 채팅) | all (chime.py)
+    "chat_sound_vol": 0.4,     # 그 소리의 크기. 음악과 따로
+    "chat_sound_off": "",      # 알림 소리를 끈 서버 번호들(쉼표로). 고른 사람끼리의 방은 party
     "accent": "",              # 포인트 색(버튼, 재생바): 비우면 처음의 보라 | "#RRGGBB" | cover(앨범커버의 색을 따라감)
     "now_shape": "record",     # 재생 화면 모양: record | square(네모 커버) | cover(커버만 크게)
     "motion": "normal",        # 움직임: off | normal | more
+    "motion_off": "",          # 끌 움직임의 이름들(쉼표로, 이름은 ui/motion.js의 NAMES). 화면에는 안 보임: 문제가 났을 때 하나만 꺼 보는 데 씀
     "title_size": "m",         # 재생 화면의 제목 글자: s | m | l | xl
     "lyric_size": "m",         # 가사 글자: s | m | l | xl
+    "up_look": "cards",        # 재생 화면의 다음 곡: cards(두 줄 카드) | list(한 줄에 한 곡)
+    "share_way": "room",       # 음악 공유 창에서 마지막에 고른 것: link(링크 복사) | room(통화방에서) | pick(고른 사람하고만)
     "recent_view": "list",     # 음악 고르기의 최근: list(날짜별 목록) | covers(앨범커버)
     "own_bar": True,           # 맨 위 줄(이름, 최소화·최대화·닫기)을 앱의 색으로 그리기(frame.py)
     "bar_look": "",            # 그 줄의 색 "#바탕 #글씨". 화면이 알려 준 마지막 것
@@ -76,6 +87,14 @@ def _builtin() -> dict:
         return {}
 
 
+def _fits(v: Any, default: Any) -> bool:
+    if isinstance(default, bool) or isinstance(v, bool):
+        return isinstance(v, bool) and isinstance(default, bool)
+    if isinstance(default, (int, float)):
+        return isinstance(v, (int, float)) and math.isfinite(v)
+    return isinstance(v, type(default))
+
+
 class Settings:
     def __init__(self) -> None:
         self.path = paths.data_dir() / "settings.json"
@@ -83,11 +102,16 @@ class Settings:
         try:
             with open(self.path, encoding="utf-8") as f:
                 saved = json.load(f)
+            if not isinstance(saved, dict):
+                raise ValueError("설정이 아님")
+            saved = {k: v for k, v in saved.items() if k not in DEFAULTS or _fits(v, DEFAULTS[k])}      # 종류가 다른 값은 그것만 버림
             # 비워 저장된 값은 앱에 같이 넣은 기본값(새 버전 확인 주소 등)을 덮지 않음
             self.values.update({k: v for k, v in saved.items() if k in DEFAULTS and not (v == "" and self.values.get(k))})
+            if "presence_asked" not in saved:               # 0.1.10까지: 그때는 켜져 있어도 앱 ID가 없어 한 번도 안 보였음. 스스로 꺼 둔 사람에게는 안 물음
+                self.values["presence"], self.values["presence_asked"] = False, saved.get("presence") is False
             if not saved.get("skips_chosen"):               # 0.1.7에서 올라옴: 한 번만 끔. 그 뒤에 고른 값은 이 표시와 같이 저장됨
                 self.values["skip_sponsors"] = False
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             pass
 
     def get(self, key: str) -> Any:

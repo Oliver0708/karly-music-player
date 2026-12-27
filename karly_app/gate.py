@@ -25,6 +25,7 @@ from aiohttp import web
 from . import APP_VERSION, PROTO, login_page
 from .encoder import opus_frames
 from .media import WHY_TEXT, AudioError, Track, clean_error, forget_address
+from .names import SHORT, fit
 from .net import gate_id, http_base, login_proof, ssl_for
 from .timeline import Timeline
 
@@ -33,16 +34,18 @@ VER = {"proto": PROTO, "app_version": APP_VERSION}
 HEADER = struct.Struct(">II")
 FRAME_MS = 20
 PREBUFFER_FRAMES = 50          # 처음 1초 분량은 한꺼번에 보내 칼리 버퍼를 채움
+BLOCKED = 4003                 # 접속구가 여러 번 틀린 곳을 잠시 막을 때의 닫는 번호
 DENIED_S = 60.0                # 쓸 수 없다는 답을 받은 뒤 다시 물어보는 간격(허가되면 저절로 열리게)
 NOW_MAX_S = 1.5                     # 칼리의 답이 늦으면 이만큼까지만 흐른 것으로 봄
 AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
 Emit = Callable[[str, dict], None]
 
 REFUSALS = {
-    "update_required": "Karly 앱이 옛 버전이에요. 새 버전을 받아 주세요.",
+    "update_required": fit("{앱}가 옛 버전이에요. 새 버전을 받아 주세요."),
     "gate_outdated": "칼리 쪽 접속구가 이 앱보다 옛 버전이에요. 칼리 관리자에게 알려 주세요.",
     "login_expired": "로그인이 풀렸어요. 다시 로그인해 주세요.",
 }
+MANY_FAILS = "로그인이 여러 번 틀려서 칼리가 잠시 막아 뒀어요. 몇 분 뒤에 다시 해 주세요."
 SHARE_REASONS = {
     "no_karly": "칼리가 없는 서버예요. 이 서버에선 링크 복사만 할 수 있어요.",
     "not_member": "이 서버의 멤버가 아니에요.",
@@ -72,7 +75,7 @@ def stop_text(d: dict, me: str = "") -> str:
 
 
 def device_name(custom: str = "") -> str:
-    return (custom or f"Karly ({platform.node() or platform.system()})")[:60]
+    return (custom or f"{SHORT} ({platform.node() or platform.system()})")[:60]
 
 
 class GateLink:
@@ -88,6 +91,7 @@ class GateLink:
         self._wake = asyncio.Event()
         self._session: Optional[aiohttp.ClientSession] = None
         self.chat_guild: Optional[str] = None
+        self._odd: set = set()
         self.on_bytes: Callable[[bytes], None] = lambda raw: None      # 같이 듣기에서 받는 소리 조각
 
     def start(self) -> None:
@@ -139,7 +143,7 @@ class GateLink:
                     continue
                 else:
                     fails = 1 if result == "closed" else fails + 1       # 잘 이어져 있다가 끊긴 것이면(칼리를 다시 켤 때) 바로 다시 붙음
-                    self._set("offline", message="칼리가 아직 확인해 줄 수 없대요. 잠시 뒤 저절로 다시 물어봐요." if result == "wait" else "칼리에 연결할 수 없어요. 칼리가 켜져 있는지 확인해 주세요.",
+                    self._set("offline", message="칼리가 아직 확인해 줄 수 없대요. 잠시 뒤 저절로 다시 물어봐요." if result == "wait" else MANY_FAILS if result == "blocked" else "칼리에 연결할 수 없어요. 칼리가 켜져 있는지 확인해 주세요.",
                               retry_s=delays[min(fails - 1, len(delays) - 1)])
                     try:
                         await asyncio.wait_for(self._wake.wait(), delays[min(fails - 1, len(delays) - 1)])
@@ -160,13 +164,17 @@ class GateLink:
             self._set("offline", message="칼리 인증서 지문이 달라요. 다른 서버일 수 있어 접속하지 않았어요.")
             return "fingerprint"
         except Exception as e:
-            log.info("connect failed: %s", e)
+            log.info("connect failed: %s: %s", type(e).__name__, "" if isinstance(e, aiohttp.ClientConnectorError) else clean_error(e))      # 주소는 안 남김
             return "down"
         self.ws = ws
         try:
             await ws.send_json({"type": "hello", "token": token, **VER})
             first = await asyncio.wait_for(ws.receive(), 10)
             hello = json.loads(first.data) if first.type == aiohttp.WSMsgType.TEXT else {}
+            if not isinstance(hello, dict):
+                hello = {}
+            if ws.close_code == BLOCKED:
+                return "blocked"
             kind = hello.get("type")
             if kind != "hello_ok":
                 if hello.get("why"):             # 칼리가 허가한 서버에 없는 사람. 로그인은 남겨 두고, 다시 허가되면 이어짐
@@ -185,12 +193,17 @@ class GateLink:
                 return "down"
             self.hello = hello
             self._set("online")
-            self.emit("hello", hello)
+            self._pass("hello", hello)
             if self.chat_guild:
                 await ws.send_json({"type": "chat_join", "guild_id": self.chat_guild})
             async for m in ws:
                 if m.type == aiohttp.WSMsgType.TEXT:
-                    data = json.loads(m.data)
+                    try:
+                        data = json.loads(m.data)
+                    except (ValueError, RecursionError):
+                        continue
+                    if not isinstance(data, dict):
+                        continue
                     if data.get("type") == "logged_out":
                         if data.get("why"):
                             self._set("denied", why=data["why"])
@@ -198,17 +211,30 @@ class GateLink:
                         self.emit("login_expired", data)
                         self._set("login", message="이 기기의 로그인이 끊겼어요.")
                         return "login"
-                    self.emit("gate", data)
+                    self._pass("gate", data)
                 elif m.type == aiohttp.WSMsgType.BINARY:
-                    self.on_bytes(m.data)
+                    self._pass("", m.data)
             return "closed"
         except (asyncio.TimeoutError, aiohttp.ClientError, ValueError) as e:
-            log.info("gate session error: %s", e)
+            log.info("gate session error: %s: %s", type(e).__name__, clean_error(e))
+            return "down"
+        except Exception as e:                           # 뜻밖의 모양: 연결 일이 죽지 않게, 잠시 뒤 다시 붙음
+            log.warning("gate session: %s: %s", type(e).__name__, clean_error(e))
             return "down"
         finally:
             self.ws = None
             if not ws.closed:
                 await ws.close()
+
+    def _pass(self, kind: str, data) -> None:
+        """받은 말 하나를 앱에 넘김. 그 말 하나가 잘못돼도 연결은 그대로. 같은 까닭은 한 번만 기록."""
+        try:
+            self.emit(kind, data) if kind else self.on_bytes(data)
+        except Exception as e:
+            what = (kind and str(data.get("type"))[:40], type(e).__name__)
+            if what not in self._odd and len(self._odd) < 50:
+                self._odd.add(what)
+                log.warning("칼리의 말을 읽지 못함: %s: %s", what[0] or "소리", f"{what[1]} {clean_error(e, 80)}")
 
     async def send(self, payload: dict) -> bool:
         if self.ws is None or self.ws.closed:
@@ -239,15 +265,19 @@ class GateLink:
             async with http.ws_connect(url, ssl=ssl_for(url, self.get_pin())) as ws:
                 await ws.send_json({**payload, **VER})
                 msg = await asyncio.wait_for(ws.receive(), 15)
-                return json.loads(msg.data) if msg.type == aiohttp.WSMsgType.TEXT else {}
+                if ws.close_code == BLOCKED:
+                    return {"type": "blocked"}
+                got = json.loads(msg.data) if msg.type == aiohttp.WSMsgType.TEXT else {}
+                return got if isinstance(got, dict) else {}
 
-    async def check_health(self) -> tuple[bool, str]:
-        url = self.get_url()
+    async def check_health(self, url: str = "", pin: str = "") -> tuple[bool, str]:
+        """주소를 주면 그곳에, 안 주면 지금 쓰는 칼리에 닿아 봄. 로그인 열쇠는 안 보냄."""
+        url, pin = (url, pin) if url else (self.get_url(), self.get_pin())
         try:
             async with aiohttp.ClientSession() as http, http.get(
-                    http_base(url) + "/health", ssl=ssl_for(url, self.get_pin()),
-                    timeout=aiohttp.ClientTimeout(total=8)) as r:
-                ok = r.status == 200 and (await r.text()).strip() == "karly ok"
+                    http_base(url) + "/health", ssl=ssl_for(url, pin),
+                    allow_redirects=False, timeout=aiohttp.ClientTimeout(total=8)) as r:
+                ok = r.status == 200 and (await r.content.read(64)).strip() == b"karly ok"
                 return ok, "칼리 접속구까지 닿았어요." if ok else "응답이 이상해요."
         except aiohttp.ServerFingerprintMismatch:
             return False, "인증서 지문이 달라요. 접속하지 않았어요."
@@ -289,7 +319,7 @@ class GateLink:
         info = await self.oauth_info()
         if got.done():
             return {"type": "login_failed", "reason": "replaced"}
-        if info.get("type") in ("gate_outdated", "update_required"):
+        if info.get("type") in ("gate_outdated", "update_required", "blocked"):
             return {"type": "login_failed", "reason": info["type"]}
         redirect = urllib.parse.urlparse(str(info.get("redirect_uri") or ""))
         if info.get("type") != "oauth_info" or redirect.scheme != "http" or redirect.hostname not in ("127.0.0.1", "localhost"):
@@ -349,7 +379,7 @@ class GateLink:
                         await asyncio.wait_for(ws.receive(), 5)
                         return True
         except Exception as e:
-            log.info("logout failed: %s", e)
+            log.info("logout failed: %s", type(e).__name__)
         return False
 
     async def upload(self, path: str, token: str) -> tuple[Optional[str], str]:
@@ -406,6 +436,7 @@ class ShareRun:
         self._paused = False
         self._stop = False
         self.unopened = ""           # 새 주소로도 못 연 곡: 사람에게 할 말
+        self.handed = False          # 칼리에게 넘겼음
         self.taking_back = False     # 칼리가 틀던 내 곡을 되가져오는 연결
         self.lead_ms = 0             # 칼리가 틀던 곡을 되가져올 때: 이만큼 뒤에 나갈 자리부터 보냄. 그때까지는 칼리가 계속 틂
         self.broke_at = 0.0          # 끊겼거나 칼리가 이어받은 때
@@ -481,10 +512,12 @@ class ShareRun:
         self._stop = True
         await self._send({"type": "stop"})
 
-    async def handoff(self) -> None:
-        """칼리에게 넘기기(앱을 닫거나 PC가 잠들기 전): 칼리가 지금 자리부터 이어서 틂."""
+    async def handoff(self, rest: bool = False) -> None:
+        """칼리에게 넘기기(앱을 닫거나 PC가 잠들기 전): 칼리가 지금 자리부터 이어서 틂. rest: 남은 대기열까지."""
         self._stop = True
-        await self._send({"type": "handoff"})
+        if not self.handed:                      # 닫으며 한 번 더 불려도 처음 고른 대로
+            self.handed = True
+            await self._send({"type": "handoff", "rest": rest})
 
     async def leave(self) -> None:
         """연결만 닫음: 칼리가 이어서 틀고 있는 소리는 그대로."""
@@ -524,6 +557,7 @@ class ShareRun:
                                              "track": self.track.title[:200], "artist": self.track.artist[:200],
                                              "page_url": self.track.page_url if self.track.kind == "web" else "",
                                              "thumb": self.track.thumb if self.track.kind == "web" else "",
+                                             "n": self.track.id,
                                              "back": True})     # 끊긴 뒤 칼리가 틀던 내 곡이면 줄을 서지 않고 그 자리부터 이어받음
                     waiter = asyncio.create_task(self._ok.wait())
                     await asyncio.wait({waiter, reader}, return_when=asyncio.FIRST_COMPLETED)

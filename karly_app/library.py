@@ -14,9 +14,11 @@ from typing import Optional
 
 from . import paths
 from .media import Track, video_id
+from .titles import joined
 
 log = logging.getLogger("karly.library")
 PC_LISTS, PC_SONGS = 50, 200
+KEEP_FAVS = 500            # 읽어 두는 즐겨찾기. 담기는 PC_SONGS까지: 다음 버전에서 더 담은 뒤 이 버전으로 돌아와도 잃지 않게 읽는 쪽만 먼저 늘림
 REMOTE_KEYS = ("favorites", "playlists", "history", "history_guild", "picks", "genres", "can_edit_picks")
 EMPTY = {"favorites": [], "playlists": [], "history": [], "history_guild": "", "picks": {"items": [], "note": ""}, "genres": [], "can_edit_picks": False}
 
@@ -29,7 +31,7 @@ def clean_song(s: dict) -> Optional[dict]:
     """화면이나 저장 파일에서 온 곡. 링크 곡은 url, 내 PC 곡은 path."""
     if not isinstance(s, dict):
         return None
-    out = {"title": str(s.get("title") or "제목 없음")[:200], "artist": str(s.get("artist") or "")[:200]}
+    out = {"title": joined(str(s.get("title") or "제목 없음"))[:200], "artist": joined(str(s.get("artist") or ""))[:200]}
     try:
         out["duration_ms"] = max(0, int(s.get("duration_ms") or 0))
     except (TypeError, ValueError):
@@ -65,8 +67,8 @@ class PCLists:
         self.playlists: list[dict] = []
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
-            self.favorites = self._songs(d.get("favorites"))
-            self.playlists = [{"id": str(p["id"]), "title": str(p.get("title") or "이름 없음")[:100], "songs": self._songs(p.get("songs"))}
+            self.favorites = self._songs(d.get("favorites"), KEEP_FAVS)
+            self.playlists = [{"id": str(p["id"]), "title": joined(str(p.get("title") or "이름 없음"))[:100], "songs": self._songs(p.get("songs"))}
                               for p in d.get("playlists") or [] if isinstance(p, dict) and p.get("id")][:PC_LISTS]
         except FileNotFoundError:
             pass
@@ -78,8 +80,8 @@ class PCLists:
                 pass
 
     @staticmethod
-    def _songs(rows) -> list[dict]:
-        return [s for s in (clean_song(r) for r in rows or []) if s][:PC_SONGS]
+    def _songs(rows, most: int = PC_SONGS) -> list[dict]:
+        return [s for s in (clean_song(r) for r in rows or []) if s][:most]
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -125,7 +127,7 @@ class PCLists:
         elif op == "fav_remove":
             self.favorites = [s for s in self.favorites if not same(s, song)]
         elif op in ("pl_create", "pl_edit"):
-            title = "".join(c for c in str(d.get("title") or "") if c.isprintable()).strip()[:100]
+            title = "".join(c for c in joined(str(d.get("title") or "")) if c.isprintable()).strip()[:100]
             if not title:
                 raise ValueError("플레이리스트 이름을 넣어 주세요.")
             if op == "pl_edit":

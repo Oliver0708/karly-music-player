@@ -18,12 +18,12 @@ function handle({kind, data}) {
   if (kind === "tick") { Object.assign(s, {player: data.player, together: data.together}); drawPos(); drawPlay(); }
   else if (kind === "queue") { Object.assign(s, data); draw(); }
   else if (kind === "player") { s.player = data; draw(); }
-  else if (kind === "party" || kind === "settings" || kind === "access") { s[kind] = data; draw(); }
+  else if (kind === "party" || kind === "video" || kind === "settings" || kind === "access") { s[kind] = data; draw(); }
   else if (kind === "together") { s.together = data?.guild_id ? data : null; draw(); }
 }
 const fmt = (ms) => { const n = Math.max(0, Math.floor((ms || 0) / 1000)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
 const guest = () => M.snap?.party?.role === "guest", shut = () => !!M.snap?.access && !M.snap.access.open;
-const cur = () => { const s = M.snap; return shut() ? null : guest() ? s.party.song : s && s.index >= 0 ? s.queue[s.index] : null; };
+const cur = () => { const s = M.snap; return shut() ? null : s?.video?.on ? s.video.song : guest() ? s.party.song : s && s.index >= 0 ? s.queue[s.index] : null; };
 const next = () => { const s = M.snap; return Array.isArray(s.next) ? s.next.filter((i) => s.queue[i]) : s.queue.map((_, i) => i).slice(s.index + 1); };
 function put(id, text) { const e = $(id); if (e.textContent !== text) { e.textContent = text; if (id === "title" || id === "artist") e.title = text; } }
 function swatch(t) { let h = 7; for (const c of (t.title || "") + (t.artist || "")) h = (h * 31 + c.codePointAt(0)) % 360; return `linear-gradient(140deg,hsl(${h} 45% 40%),hsl(${(h + 40) % 360} 50% 10%))`; }
@@ -53,7 +53,7 @@ function drawPlay() {
   $("play").setAttribute("aria-label", on ? "일시정지" : "재생"); $("play").title = on ? "일시정지" : "재생"; $("play").disabled = shut() || (!cur() && !s.queue.length);
 }
 function drawPos() {
-  const s = M.snap, t = cur(), dur = t?.duration_ms || 0, bar = $("seek"); bar.disabled = !dur || guest(); put("dur", fmt(dur)); if (M.drag) return;
+  const s = M.snap, t = cur(), dur = t?.duration_ms || 0, bar = $("seek"); bar.disabled = !dur || (s.video?.on ? !s.video.can : guest()); put("dur", fmt(dur)); if (M.drag) return;
   const pos = (s.together ? s.together.played_ms : s.player.position_ms) || 0, v = dur ? Math.min(1000, Math.round(pos / dur * 1000)) : 0;
   put("pos", fmt(pos)); bar.value = v; bar.style.setProperty("--p", `${v / 10}%`);
 }
@@ -65,8 +65,9 @@ function draw() {
   mode("shuffle", !!s.shuffle, s.shuffle ? "섞어서 재생 켜짐" : "섞어서 재생 꺼짐"); mode("repeat", (s.repeat || "off") !== "off", (REPEAT[s.repeat] || REPEAT.off)[0]); $("one").hidden = s.repeat !== "one";
   for (const id of ["shuffle", "prev", "next", "repeat"]) $(id).disabled = g;      // 같이 듣기에서는 만든 사람만 곡을 바꿈
   const up = g ? [] : next(), key = JSON.stringify([g, shut(), !!t, up, up.map((i) => { const x = s.queue[i]; return [x.id, x.title, x.artist, x.cover, x.duration_ms]; })]); if (M.key === key) return fit(); M.key = key;
-  put("count", up.length ? `${up.length}곡` : ""); $("list").hidden = $("head").hidden = !up.length; $("empty").hidden = !!up.length;
-  put("empty", shut() ? "Karly를 열어서 디스코드로 로그인해 주세요." : g ? "같이 듣는 중이에요. 곡은 만든 사람이 골라요." : t ? "다음에 나올 곡이 없어요." : "대기열이 비어 있어요.");
+  const n = new Set(up.filter((i) => i !== s.index)).size; put("count", n ? `${n}곡` : "");      // 전체 반복이면 지금 곡도 목록 끝에 있음
+   $("list").hidden = $("head").hidden = !up.length; $("empty").hidden = !!up.length;
+  put("empty", shut() ? "{앱}를 열어서 디스코드로 로그인해 주세요." : g ? "같이 듣는 중이에요. 곡은 만든 사람이 골라요." : t ? "다음에 나올 곡이 없어요." : "대기열이 비어 있어요.");
   $("list").replaceChildren(...up.map((i) => {
     const x = s.queue[i], li = document.createElement("li"), b = document.createElement("button"), sw = document.createElement("span"), img = new Image(), text = document.createElement("span"), name = document.createElement("b"), who = document.createElement("small"), len = document.createElement("i");
     sw.className = "sw"; img.alt = ""; img.loading = "lazy"; sw.append(img); picture(img, sw, x); text.className = "text"; name.textContent = x.title; name.title = x.title; who.textContent = x.artist || ""; text.append(name, who); len.textContent = x.duration_ms ? fmt(x.duration_ms) : "";

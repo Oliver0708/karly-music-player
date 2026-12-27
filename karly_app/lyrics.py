@@ -23,7 +23,7 @@ from . import paths
 from .media import Track, video_id
 from .net import get_json
 from .timeline import Timeline, clean_skips
-from .titles import channel_artist, clean, guesses, key, outside
+from .titles import channel_artist, clean, guesses, joined, key, outside
 
 API = "https://lrclib.net/api/"
 KEEP_SONGS = 200
@@ -46,7 +46,7 @@ def parse(text: str) -> list[list]:
     m = re.search(r"\[offset:\s*([+-]?\d+)\s*\]", text or "", re.I)
     if m:
         shift = -int(m[1])
-    for line in (text or "").splitlines():
+    for line in joined(text or "").splitlines():
         stamps = list(_TIME.finditer(line))
         if not stamps:
             continue
@@ -137,12 +137,31 @@ def pick(pool: list[tuple], t: Track) -> tuple[Optional[dict], bool]:
     return first[2], first[3] in ("ko", "en")
 
 
-def rated(rows, t: Track, artist: str, title: str, cut_ms: int = 0) -> list[tuple]:
+def plain_lines(text) -> list[str]:
+    """시간 없는 가사 → 줄. 빈 줄은 하나로."""
+    out: list[str] = []
+    for line in joined(str(text or "")).splitlines():
+        line = _TIME.sub("", line).strip()[:300]
+        if line or (out and out[-1]):
+            out.append(line)
+    while out and not out[-1]:
+        out.pop()
+    return out[:500]
+
+
+def words_of(r: dict, kind: str) -> str:
+    """이 답에서 kind(syncedLyrics, plainLyrics, instrumental)의 글. 시간 붙은 것이 있으면 plain으로는 안 셈."""
+    if kind == "instrumental":
+        return "" if r.get("syncedLyrics") or r.get("plainLyrics") or r.get("instrumental") is not True else "♪"
+    return "" if kind == "plainLyrics" and r.get("syncedLyrics") else str(r.get(kind) or "")
+
+
+def rated(rows, t: Track, artist: str, title: str, cut_ms: int = 0, kind: str = "syncedLyrics") -> list[tuple]:
     """찾은 것 가운데 제목과 가수가 맞고 길이가 비슷한, 시간 붙은 가사만(엉뚱한 가사보다는 없는 게 나음). (점수, 길이 차이, 가사, 말, 가수도 맞는지)"""
     whole = key(t.title) + key(t.artist) + key(t.album)
     out = []
     for r in rows if isinstance(rows, list) else []:
-        if not isinstance(r, dict) or not r.get("syncedLyrics"):
+        if not isinstance(r, dict) or not words_of(r, kind):
             continue
         name, who = key(r.get("trackName") or r.get("name") or ""), key(r.get("artistName") or "")
         want = key(title)
@@ -152,7 +171,7 @@ def rated(rows, t: Track, artist: str, title: str, cut_ms: int = 0) -> list[tupl
         diff = miss(r, t, cut_ms)[0]
         if diff > (FAR_MS if near_who else NEAR_MS):
             continue
-        out.append((diff - (4000 if near_who else 0) - (1000 if name == want else 0), diff, r, tongue(_TIME.sub(" ", str(r["syncedLyrics"]))), near_who))
+        out.append((diff - (4000 if near_who else 0) - (1000 if name == want else 0), diff, r, tongue(_TIME.sub(" ", words_of(r, kind))), near_who))
     return out
 
 
@@ -168,6 +187,11 @@ def find(t: Track, cuts: list = ()) -> tuple[list[list], int]:
 
 def search(t: Track, cuts: list = ()) -> tuple[list[list], int, bool]:
     """find와 같고, 셋째는 끝까지 물어봤는지(도중에 서비스가 끊겼으면 False: 하나 찾아 둔 것을 쓰되 다음에 다시 봄)."""
+    return look(t, cuts)[:3]
+
+
+def look(t: Track, cuts: list = ()) -> tuple[list[list], int, bool, list[str], bool]:
+    """search에 더해, 시간 붙은 가사가 없을 때만 볼 것 둘: 시간 없는 가사의 줄, 연주곡인지. 같은 답에 들어 있어 더 묻지 않음."""
     cut_ms = sum(b - a for a, b in cuts)
     plain = t.title
     for mark in _MARK.values():                     # '… 일본어 버전'은 떼고 물음: 가사 쪽 이름에는 없을 때가 많음. 어느 판인지는 pick이 가림
@@ -175,6 +199,7 @@ def search(t: Track, cuts: list = ()) -> tuple[list[list], int, bool]:
     ask = [(a, n, {"track_name": n, **({"artist_name": a} if a else {})}) for a, n in guesses(plain, t.artist)[:5]]
     if ask:
         ask.append((ask[0][0], ask[0][1], {"q": f"{ask[0][0]} {ask[0][1]}".strip()}))
+    spare: dict = {"plainLyrics": {}, "instrumental": {}}    # 가수까지 맞는 것만: 시간으로 확인할 수 없으니 더 까다롭게
     pool: dict = {}                                 # 답을 모아 둠: 처음 답에 일본어판만 있어도 다음 답의 한국어판을 놓치지 않게
     r, whole = None, True
     for artist, title, q in ask:
@@ -191,16 +216,22 @@ def search(t: Track, cuts: list = ()) -> tuple[list[list], int, bool]:
             if parse(c[2]["syncedLyrics"]):
                 k = c[2].get("id") or (c[2].get("artistName"), c[2].get("albumName"), c[2].get("duration"), c[2]["syncedLyrics"])
                 pool[k] = min(pool.get(k, c), c, key=lambda x: x[0])
+        for kind, kept in spare.items():
+            for c in rated(rows, t, artist, title, cut_ms, kind):
+                if c[4]:
+                    kept[c[2].get("id") or len(kept)] = c
         r, done = pick(list(pool.values()), t)
         if done:
             break
     if not r:
-        return [], 0, whole
+        text = pick(list(spare["plainLyrics"].values()), t)[0]
+        plain = plain_lines(text["plainLyrics"]) if text else []
+        return [], 0, whole, plain, bool(spare["instrumental"]) and not plain
     lines = parse(r["syncedLyrics"])
     if miss(r, t, cut_ms)[1]:
         video = Timeline(0, 1.0, cuts)              # 음반 시간 → 영상 시간
-        return [[video.at(ms), words] for ms, words in lines], cut_ms, whole
-    return lines, 0, whole
+        return [[video.at(ms), words] for ms, words in lines], cut_ms, whole, [], False
+    return lines, 0, whole, [], False
 
 
 def doubtful(lines: list, t: Track) -> bool:
@@ -223,15 +254,20 @@ class LyricStore:
             pass
 
     def load(self, t: Track, cuts: Optional[list] = None) -> tuple[list[list], int]:
-        """캐시 먼저, 없으면 찾음(find와 같은 답). 작업 스레드에서 부름.
+        """find와 같은 답."""
+        return self.load_all(t, cuts)[:2]
+
+    def load_all(self, t: Track, cuts: Optional[list] = None, again: bool = False) -> tuple[list[list], int, list[str], bool]:
+        """캐시 먼저, 없으면 찾음. (줄, 끼운 길이, 시간 없는 가사, 연주곡인지). 작업 스레드에서 부름. again: 못 찾았던 곡도 지금 다시 물음.
         cuts: 음악이 아닌 구간. 모르면 None(그때는 저장해 둔 것이 있으면 그대로 씀). 구간이 달라졌으면 다시 찾음."""
         p = self.dir / f"{song_key(t)}.json"
         want = None if cuts is None else [list(c) for c in clean_skips(cuts, t.duration_ms)]
         try:
             old = json.loads(p.read_text(encoding="utf-8"))
             same = want is None or old.get("cuts", []) == want      # 0.1.6까지 저장한 것에는 cuts가 없음: 구간이 없는 곡이면 그대로 맞음
-            kept = (old["lines"], int(old.get("cut_ms", 0)))
-            if same and (old["lines"] or time.time() - old["at"] < MISS_S):
+            kept = (old["lines"], int(old.get("cut_ms", 0)), [str(x)[:300] for x in old.get("plain") or []][:500], old.get("instrumental") is True)
+            fresh = time.time() - old["at"] < MISS_S and "plain" in old and not again      # 0.1.10까지 저장한 '없음'에는 plain이 없음: 한 번만 다시
+            if same and (old["lines"] or fresh):
                 if not old["lines"] or old.get("by", 1) >= FOUND_BY or not doubtful(old["lines"], t):
                     return kept
                 if want is None:
@@ -241,19 +277,20 @@ class LyricStore:
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
             kept = None
         try:
-            lines, cut_ms, whole = search(t, want or [])
+            lines, cut_ms, whole, plain, instrumental = look(t, want or [])
         except (OSError, ValueError):
-            if kept is None:
+            if kept is None or again:
                 raise
             return kept                                              # 지금은 물어볼 수 없음: 있던 것을 보이고 다음에 다시
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".part")
-        tmp.write_text(json.dumps({"at": int(time.time()), "lines": lines, "cuts": want or [], "cut_ms": cut_ms, "by": FOUND_BY if whole else 1}, ensure_ascii=False), encoding="utf-8")
+        tmp.write_text(json.dumps({"at": int(time.time()), "lines": lines, "cuts": want or [], "cut_ms": cut_ms, "by": FOUND_BY if whole else 1,
+                                   **({} if lines else {"plain": plain, "instrumental": instrumental})}, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, p)
         files = sorted(self.dir.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
         for f in files[KEEP_SONGS:]:
             f.unlink(missing_ok=True)
-        return lines, cut_ms
+        return lines, cut_ms, plain, instrumental
 
     @staticmethod
     def _sync_key(t: Track, cut_ms: int) -> str:

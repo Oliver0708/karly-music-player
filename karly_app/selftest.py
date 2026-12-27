@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 import traceback
 
+from .names import NAME, fit
+
 
 def run(out: str) -> int:
     lines, bad = [], 0
@@ -136,7 +138,7 @@ def mac_bar(w, on: bool) -> bool:
         for i, name in ((0, "닫기"), (1, "최소화"), (2, "확대")):
             b = ask(lambda i=i: (lambda b: (b is not None and not b.isHidden() and b.isEnabled()))(win.standardWindowButton_(i)))
             step(f"{name} 버튼", b)
-        step("제목", str(ask(win.title)) == "Karly Music Player" and ask(win.titleVisibility) == 0)
+        step("제목", str(ask(win.title)) == NAME and ask(win.titleVisibility) == 0)
         ask(lambda: win.setFrame_display_(AppKit.NSMakeRect(60, 100, 800, 540), True)); time.sleep(1)      # 작은 화면에서는 처음 창이 이미 화면을 다 채움
         first = ask(rect)
         ask(lambda: win.performZoom_(None)); time.sleep(1.5)
@@ -256,14 +258,14 @@ def tray(w, mini, icon, core) -> bool:
             core.settings.update({"bar_look": "#0a0a0d #eceaf2" if name == "dark" else "#f6f3ea #1b1b1e"})
             time.sleep(0.5); ui(lambda: menu.Show(Point(screen.Bounds.Right - 300, screen.Bounds.Bottom - 200))); time.sleep(0.5)
             u.SetCursorPos(screen.Bounds.Right - 270, screen.Bounds.Bottom - 185)
-            step(f"메뉴 {name}", ui(lambda: menu.Visible) and [str(i.Text) for i in menu.Items] == ["Karly 열기", "끝내기"] and menu.BackColor.R == (10 if name == "dark" else 246), str(menu.BackColor))
+            step(f"메뉴 {name}", ui(lambda: menu.Visible) and [str(i.Text) for i in menu.Items] == [fit("{앱} 열기"), "끝내기"] and menu.BackColor.R == (10 if name == "dark" else 246), str(menu.BackColor))
             shot(f"tray-menu-{name}"); ui(menu.Close)
-        # 숨은 아이콘 창이 안 닫히는 척: 오른쪽 아래에 있다고 하면 그 위로 비켜야 함
+        # 숨은 아이콘 창이 안 닫히는 척: 오른쪽 아래에 있다고 하면 그 바로 왼쪽으로 비켜야 함
         from . import tray as here
         cover = lambda q, z: q[0] < z[2] and z[0] < q[2] and q[1] < z[3] and z[1] < q[3]
         lid, real = (a.Right - round(230 * s), a.Bottom - round(140 * s), a.Right - round(20 * s), a.Bottom - round(12 * s)), here.overflow
         here.overflow = lambda: lid; time.sleep(0.6); ui(mini.click); ok = wait(lambda: mini.up); b = box(); here.overflow = real
-        step("숨은 아이콘 창 위로 비킴", ok and not cover(b, lid) and b[2] <= a.Right and b[1] >= a.Top and lid[1] - 12 * s <= b[3], f"{b} {lid}"); ui(mini.hide); time.sleep(0.6)
+        step("숨은 아이콘 창 왼쪽으로 비킴", ok and not cover(b, lid) and b[0] >= a.Left and b[1] >= a.Top and lid[0] - 12 * s <= b[2] <= lid[0] and a.Bottom - 12 * s <= b[3] <= a.Bottom, f"{b} {lid}"); ui(mini.hide); time.sleep(0.6)
         # 진짜 아이콘을 마우스로. 아이콘이 ^ 안에 접혀 있거나 자리를 못 찾으면 적기만
         try:
             from System.Reflection import BindingFlags

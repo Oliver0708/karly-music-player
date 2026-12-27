@@ -4,13 +4,13 @@ import os, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ["KARLY_HOME"] = tempfile.mkdtemp()
-from karly_app import APP_NAME, winready as W
+from karly_app import FILE_NAME, winready as W
 
 
 def check(n, ok, d=""): print("통과" if ok else "실패", n, "" if ok else d, flush=True); assert ok
 
 
-EXE = f"{APP_NAME}.exe"; T = Path(tempfile.mkdtemp()) / "다운로드 폴더"
+EXE = f"{FILE_NAME}.exe"; T = Path(tempfile.mkdtemp()) / "다운로드 폴더"
 FILES = [EXE, "Install.cmd", "install_windows.ps1", "THIRD_PARTY.md", "내 문서.docx", "_internal/python313.dll", "_internal/karly_app/bin/ffmpeg.exe",
          "_internal/pythonnet/runtime/Python.Runtime.dll", "_internal/webview/lib/Microsoft.Web.WebView2.Core.dll", "_internal/clr_loader/ffi/dlls/amd64/ClrLoader.dll"]
 

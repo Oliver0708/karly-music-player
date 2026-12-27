@@ -1,0 +1,34 @@
+// 움직임(ui/motion.js): 켜고 끔, 하나만 끔, 오류가 나면 그것만 꺼짐, 창이 숨으면 끝남, 켜나 끄나 하는 일이 같음
+const assert = require("assert"), dom = require("./dom.js"); let raf = [], anims = [], motion = "normal", reduce = false, clock = 0;
+class Element {} ; const run = (kid) => { for (const a of anims.splice(0)) if (!a.dead) { a.dead = true; a.onfinish?.(); } };
+const more = {Element, requestAnimationFrame: (f) => raf.push(f), cancelAnimationFrame(n) { raf[n - 1] = null; }, performance: {now: () => clock}, getComputedStyle: () => ({display: "block", fontSize: "14px", rowGap: "0", getPropertyValue: () => "1"}), devicePixelRatio: 1,
+  window: {matchMedia: () => ({get matches() { return reduce; }, addEventListener() {}})}};
+Element.prototype.animate = () => {};
+const D = dom("S,MO,handle,countTo,setView,placeOf", more), {S, MO, Node, ctx, sent, timers, node} = D, doc = ctx.document; doc.documentElement ||= new Node("html"); doc.documentElement.dataset.motion = "normal";
+Node.prototype.animate = function (fr, o) { const a = {node: this, fr, o, currentTime: 0, cancel() { this.dead = true; }}; anims.push(a); return a; };
+const add = Node.prototype.append; Node.prototype.append = function (...k) { add.apply(this, k.filter((c) => c != null).map((c) => (typeof c === "string" ? doc.createTextNode(c) : c))); };
+Object.defineProperties(Node.prototype, {offsetTop: {get() { return this.up ? this.up.kids.indexOf(this) * 50 : 0; }}, offsetHeight: {get() { return 48; }}, offsetWidth: {get() { return 600; }}, offsetLeft: {get() { return 0; }}, offsetParent: {get() { return this.up; }}, clientHeight: {get() { return 600; }}, scrollHeight: {get() { return 600; }}});
+S.snap = {settings: {motion_off: ""}, queue: [], next: [], player: {}, order: 1}; const set = (m, off = "") => { doc.documentElement.dataset.motion = m; S.snap.settings.motion_off = off; };
+let n = 0; const ok = (name, c) => { assert(c, name); n++; };
+
+ok("이름이 스물일곱, 서로 다름", MO.NAMES.length === 27 && new Set(MO.NAMES).size === 27);
+ok("켜짐", MO.NAMES.every((x) => MO.on(x)) && MO.level() === 1); set("more"); ok("많이", MO.level() === 2); set("off"); ok("끄면 모두 꺼짐", MO.NAMES.every((x) => !MO.on(x) && !MO.has(x))); set("normal", " heart, btn"); ok("이름으로 하나만", !MO.on("heart") && !MO.on("btn") && MO.on("play") && !MO.has("heart"));
+set("normal"); reduce = true; ok("움직임 줄이기가 이김", MO.NAMES.every((x) => !MO.on(x))); reduce = false; doc.hidden = true; ok("창이 숨으면 안 움직이되 모양은 그대로", !MO.on("rec") && MO.has("rec")); doc.hidden = false;
+
+// 스프링: 도중에 불러도 그 자리에서 이어지고 끝에는 정확히 그 값
+const b = new Node("div"), m = MO.mv(b, "translate"); m.to([100, 0], {r: .4}); const a1 = anims.at(-1); ok("처음과 끝", a1.fr.translate[0] === "0.00px 0.00px" && a1.fr.translate.at(-1) === "100.00px 0.00px" && b.style.translate === "100.00px 0.00px"); a1.currentTime = 100; const [[x, v]] = m.now(); ok("도중의 자리와 빠르기", x > 5 && x < 95 && v > 0);
+m.to(0); const a2 = anims.at(-1); ok("이어서 감", a1.dead && Math.abs(parseFloat(a2.fr.translate[0]) - x) < .01 && a2.fr.translate.at(-1) === "0.00px 0.00px" && b.style.translate === ""); run(); ok("끝나면 아무것도 안 남음", MO.live.size === 0);
+let done = 0; m.to([50, 0], {done: () => done++}); MO.after(500, () => done++); MO.settle(); ok("바로 끝내기: 끝에 할 일은 다 함", done === 2 && MO.live.size === 0 && MO.clocks.size === 0); set("off"); m.to([9, 0], {done: () => done++}); ok("꺼져 있으면 바로 그 자리에", done === 3 && b.style.translate === "9.00px 0.00px" && MO.live.size === 0); m.set(0); set("normal");
+
+// 숫자: 글은 처음부터 새 글
+const t = new Node("span"); t.textContent = "1:59"; D.countTo(t, "2:00", true); ok("숫자", t.textContent === "2:00" && t.kids.length > 1); run(); run(); ok("끝나면 글자만", t.textContent === "2:00" && !t.kids.length); set("off"); D.countTo(t, "2:01", true); ok("꺼도 같음", t.textContent === "2:01"); set("normal");
+
+// 오류 하나: 그것만 꺼지고 앱은 계속, 기록에 한 줄
+sent.length = 0; ok("오류를 삼킴", MO.play("vol", () => { throw Error("시험"); }) === false); ok("그것만 꺼짐", !MO.on("vol") && !MO.has("vol") && MO.on("play") && sent.filter((s) => s[0] === "motion_broke").length === 1 && sent.at(-1)[1].name === "vol"); ok("뒤에 난 오류도", (() => { MO.play("badge", () => MO.after(10, () => { throw Error("뒤"); })); timers.at(-1)[0](); return !MO.on("badge") && MO.on("copy"); })());
+
+// 대기열을 끄는 그림: 비켜 주는 줄은 끌던 줄의 높이만큼, 놓으면 모두 제자리
+const list = node("queue-list"), row = (i) => { const li = new Node("li"); li.dataset.at = String(i); const g = new Node("button"); g.className = "q-grip"; g.dataset.id = `s${i}`; li.append(g); return li; }; list.replaceChildren(...[0, 1, 2, 3, 4].map(row)); const R = [...list.kids], d = {li: R[1], from: 1, to: 1, y0: 60, y: 60, line: new Node("div")};
+MO.play("queue", () => MO.Q.start(d)); d.to = 3; d.y = 160; MO.play("queue", () => MO.Q.show(d)); ok("비켜 줌", R[2].style.translate === "0.00px -50.00px" && R[3].style.translate === "0.00px -50.00px" && !R[4].style.translate && !R[0].style.translate && R[1].classList.contains("lift")); d.to = 0; MO.play("queue", () => MO.Q.show(d)); ok("돌아가며 반대로", !R[2].style.translate && !R[3].style.translate && R[0].style.translate === "0.00px 50.00px");
+MO.play("queue", () => MO.Q.end(d, false)); run(); MO.settle(); ok("그만두면 제자리", R.every((li) => !li.style.translate && !li.classList.contains("lift")) && MO.live.size === 0);
+MO.play("queue", () => MO.Q.start(d)); d.to = 4; d.y = 300; MO.play("queue", () => MO.Q.show(d)); MO.play("queue", () => { throw Error("끄는 중"); }); ok("끄는 중에 오류가 나도 줄이 안 남아 있음", R.every((li) => !li.style.translate && !li.classList.contains("lift")) && !MO.on("queue")); MO.settle();
+console.log(`움직임 시험 ${n}개 통과`);

@@ -50,6 +50,7 @@ async def main(part):
             time.sleep(.3); steps = plan[u[-11:]]; how = steps.pop(0) if len(steps) > 1 else steps[0]
             return {"title": u[-11:], "duration": 60, "webpage_url": u, "acodec": "opus", "abr": 130, "url": f"http://127.0.0.1:{W}/{u[-11:]}/{how}?c=VISIONOS&itag=251"}
     sys.modules["yt_dlp"] = types.SimpleNamespace(YoutubeDL=YDL)
+    media.at_home = lambda u: False          # 가짜 유튜브가 127.0.0.1이라서
     core = Core(asyncio.get_running_loop()); s = core.settings; s.update({"lyrics": False, "skip_sponsors": False, "fade_s": 5, "related": False}); core.images.fetch = lambda *a, **k: asyncio.sleep(0)
     p = core.player; core._tick = asyncio.create_task(core._ticker()); n = [0]; ends = []
     end = p.on_end; p.on_end = lambda t: (ends.append(t), end(t))

@@ -17,7 +17,8 @@ import threading
 import time
 from typing import Optional
 
-from . import APP_NAME
+from . import FILE_NAME
+from .names import NAME
 
 MAC, WIN = sys.platform == "darwin", sys.platform == "win32"
 FLAG, QUIET = "--watch-discord", "--with-discord"        # 감시하기 / 디스코드 때문에 켜진 앱(최소화)
@@ -105,7 +106,7 @@ def _plist() -> str:
 
 def _script() -> str:
     from . import paths
-    return str(paths.data_dir() / APP_NAME)       # Mac이 '백그라운드 항목'을 알릴 때 이 파일 이름이 보임
+    return str(paths.data_dir() / NAME)       # Mac이 '백그라운드 항목'을 알릴 때 이 파일 이름이 보임
 
 
 SCRIPT = r"""#!/bin/sh
@@ -147,7 +148,7 @@ done
 def script_text(root: str) -> str:
     import shlex
     text = SCRIPT
-    for k, v in {"NAME": APP_NAME, "LABEL": LABEL, "QUIET": QUIET, "LOST": LOST_N, "GONE": GONE_N, "EVERY": EVERY_S,
+    for k, v in {"NAME": FILE_NAME, "LABEL": LABEL, "QUIET": QUIET, "LOST": LOST_N, "GONE": GONE_N, "EVERY": EVERY_S,
                  "PLIST": shlex.quote(_plist()), "APP": shlex.quote(root)}.items():
         text = text.replace(f"@{k}@", str(v))
     return text
@@ -237,7 +238,7 @@ def _run_value() -> Optional[str]:
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN) as key:
-            return str(winreg.QueryValueEx(key, APP_NAME)[0])
+            return str(winreg.QueryValueEx(key, FILE_NAME)[0])
     except OSError:
         return None
 
@@ -258,11 +259,11 @@ def _spawn(exe: str, arg: str) -> None:
 
 def _win_put(root: str) -> bool:
     import winreg
-    exe = f"{root}\\{APP_NAME}.exe"
+    exe = f"{root}\\{FILE_NAME}.exe"
     if not _mine(exe):
         _win_stop()                               # 앱을 옮겼거나 옛 자리의 것이 남아 있음
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN) as key:
-            winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, _command(exe))
+            winreg.SetValueEx(key, FILE_NAME, 0, winreg.REG_SZ, _command(exe))
     if not _exists("Event", STOP):
         _spawn(exe, FLAG)
     return True
@@ -287,7 +288,7 @@ def _win_remove(everything: bool) -> None:
     for where in (RUN, APPROVED) if everything else (RUN,):
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, where, 0, winreg.KEY_SET_VALUE) as key:
-                winreg.DeleteValue(key, APP_NAME)
+                winreg.DeleteValue(key, FILE_NAME)
         except OSError:
             pass
     _win_stop()

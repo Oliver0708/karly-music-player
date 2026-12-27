@@ -69,12 +69,20 @@ async def app():
     check("한 번만 되돌림", not (await core.lib_undo())["ok"]); rec._save = lambda: False; r = await core.lib_bulk("recent_remove", [S(5)]); check("저장이 안 되면 그대로 두고 알림", not r["ok"] and "저장" in r["message"] and Y(5) in {x["url"] for x in rec.rows} and not (await core.lib_undo())["ok"]); rec._save = keep
     big = [S(i) for i in range(1000, 1150)]; pl = core.pc_lists.act("pl_create", {"title": "많이"}); r = await core.lib_bulk("pl_add", big, "pc", pl); r2 = await core.lib_bulk("pl_add", [S(i) for i in range(1100, 1250)], "pc", pl)
     check("이 PC의 플레이리스트: 200곡까지, 못 담은 수를 알림", r["added"] == 150 and r2["added"] == 50 and r2["already"] == 50 and r2["left"] == 50 and "200곡까지" in r2["message"] and len(PCLists()._get(pl)["songs"]) == 200, r2)
+    # ---- 다음 버전이 500곡까지 담아 둔 파일: 200곡에서 안 자르고, 더 담지도 않음
+    path = core.pc_lists.path; keep_file = path.read_bytes(); fill = lambda n: path.write_text(json.dumps({"favorites": [S(i) for i in range(n)], "playlists": [{"id": "p", "title": "하나", "songs": [S(i) for i in range(250)]}]}), encoding="utf-8")
+    left = lambda: [len(PCLists().favorites), len(json.loads(path.read_text(encoding="utf-8"))["favorites"])]
+    fill(500); PCLists().act("fav_remove", {"song": S(3)}); check("즐겨찾기 500곡을 읽고 한 곡만 뺌", left() == [499, 499]); fill(500); x = PCLists(); x.act("pl_edit", {"pl": "p", "title": "둘"}); check("다른 목록을 고쳐도 500곡 그대로", left() == [500, 500] and len(x._get("p")["songs"]) == 200)
+    fill(350); x = PCLists()
+    try: x.act("fav_add", {"song": S(900)}); full = ""
+    except ValueError as e: full = str(e)
+    check("이미 200곡이 넘으면 더 담기만 거절", "200곡까지" in full and x.add_many([S(900), S(1), S(901)]) == (0, 1, 2) and left() == [350, 350]); fill(520); check("501곡째부터는 자름", len(PCLists().favorites) == 500); path.write_bytes(keep_file)
     check("없는 목록, 이상한 부탁", not (await core.lib_bulk("pl_add", big, "pc", "없음"))["ok"] and not (await core.lib_bulk("pl_delete", big, "pc", pl))["ok"] and not (await core.lib_bulk("fav_add", [{"url": "x"}]))["ok"] and not (await core.lib_bulk("fav_add", None))["ok"]); core.pc_lists.act("pl_delete", {"pl": pl})
     r = await core.lib_bulk("fav_add", [S(8), S(7)]); check("끊긴 동안: 칼리의 목록에는 못 담고 까닭을 알림", not r["ok"] and "연결" in r["message"] and "2곡은 못" in r["message"], r)
     async def out(): return True
     core.gate.logout = out; core.gate.reconnect = lambda: None; await core.logout(); check("로그아웃하면 칼리 목록은 지우고 이 PC의 것은 남김", L()["state"] == "login" and L()["karly"]["favorites"] == [] and not RemoteCopy().have and len(L()["pc"]["favorites"]) == 2)
     core._tick.cancel(); core.presence.shutdown()
-    t = Track("담은 이름", kind="web", page_url="https://open.spotify.com/track/abcdefghijk"); media.from_web = lambda q: Track("진짜 제목", "가수", kind="web", page_url=Y(77), src="s", fmt="OPUS", duration_ms=9000, found_at=time.time()); media.refresh(t)
+    t = Track("담은 이름", kind="web", page_url="https://open.spotify.com/track/abcdefghijk"); media.from_web = lambda q, typed=True: Track("진짜 제목", "가수", kind="web", page_url=Y(77), src="s", fmt="OPUS", duration_ms=9000, found_at=time.time()); media.refresh(t)
     check("스포티파이로 담은 곡은 틀 때 유튜브 주소로 바뀜", t.page_url == Y(77) and t.title == "진짜 제목" and t.duration_ms == 9000 and t.src == "s")
     cleanup.wipe(remote_logout=False); check("모두 지우면 목록 파일도 안 남음", not paths.data_dir().exists() and not paths.cache_dir().exists())
 

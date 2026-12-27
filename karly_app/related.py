@@ -13,7 +13,7 @@ from typing import Optional
 
 from . import paths, search
 from .media import Track, video_id
-from .titles import clean, key
+from .titles import clean, joined, key
 
 log = logging.getLogger("karly.related")
 KEEP = 50                           # 이만큼의 최근 곡은 다시 고르지 않음
@@ -31,7 +31,7 @@ class Recent:
         self._undo: Optional[tuple[list, list]] = None      # 마지막으로 빼기 전과 뺀 뒤의 목록
         try:
             rows = json.loads(self.path.read_text(encoding="utf-8"))
-            self.rows = [r for r in rows if isinstance(r, dict) and r.get("title")][-KEEP:]
+            self.rows = [{**r, "title": joined(r["title"]), "artist": joined(r.get("artist") or "")} for r in rows if isinstance(r, dict) and r.get("title")][-KEEP:]
         except (OSError, ValueError, TypeError):
             pass
 
@@ -93,7 +93,7 @@ def _name(title: str) -> str:
 def track_of(e: dict) -> Track:
     """목록에서 읽은 곡. 음원 주소는 틀기 직전에 찾음(media.get_ready)."""
     thumbs = e.get("thumbnails") or []
-    return Track(title=str(e.get("title") or "제목 없음")[:300], artist=str(e.get("channel") or e.get("uploader") or "")[:200],
+    return Track(title=joined(str(e.get("title") or "제목 없음"))[:300], artist=joined(str(e.get("channel") or e.get("uploader") or ""))[:200],
                  duration_ms=int((e.get("duration") or 0) * 1000), kind="web", page_url=f"https://www.youtube.com/watch?v={e['id']}",
                  thumb=str((thumbs[-1] or {}).get("url") or "") if thumbs else f"https://i.ytimg.com/vi/{e['id']}/hqdefault.jpg")
 

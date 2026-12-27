@@ -1,0 +1,6 @@
+/* 스크롤 막대(scroll.js). 자리를 안 차지하고 위에 얹혀서, 나타나도 화면이 안 밀림. 잡는 자리는 보이는 줄보다 넓음 */
+.own-scroll *{scrollbar-width:none}.own-scroll ::-webkit-scrollbar{display:none}
+.sbar{position:fixed;left:0;top:0;z-index:60;width:12px;opacity:0;transition:opacity .15s;touch-action:none;cursor:default;-webkit-user-select:none;user-select:none}.sbar.on{opacity:1}.sbar:not(.on){pointer-events:none}
+.sbar i{position:absolute;right:2px;top:0;bottom:0;width:4px;border-radius:4px;background:var(--text,var(--fg));opacity:.34;transition:width .12s,opacity .12s}.sbar:hover i,.sbar.hold i{width:7px;opacity:.55}
+.sbar.x{width:auto;height:10px}.sbar.x i{left:0;right:0;top:auto;bottom:1px;width:auto;height:3px}.sbar.x:hover i,.sbar.x.hold i{width:auto;height:5px}
+:root[data-motion=off] .sbar,:root[data-motion=off] .sbar i{transition:none}@media (prefers-reduced-motion:reduce){.sbar,.sbar i{transition:none}}

@@ -31,13 +31,14 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Optional
 
-from . import APP_NAME, APP_VERSION, paths
+from . import APP_VERSION, FILE_NAME, paths
+from .names import fit
 
 MAC, WIN = sys.platform == "darwin", sys.platform == "win32"
 BUNDLE_ID = "com.karly.player"
 NEW, OLD = ".karly-new", ".karly-old"
 # 윈도우 설치 폴더에 있어도 되는 것. 다른 파일이 섞여 있으면(받은 폴더에 바로 푼 경우 등) 폴더를 통째로 바꾸지 않음
-OURS = {f"{APP_NAME}.exe", APP_NAME, "_internal", "Install.cmd", "Uninstall.cmd", "install_windows.ps1", "uninstall_windows.ps1",
+OURS = {f"{FILE_NAME}.exe", FILE_NAME, "_internal", "Install.cmd", "Uninstall.cmd", "install_windows.ps1", "uninstall_windows.ps1",
         "THIRD_PARTY.md", "desktop.ini", "Thumbs.db"}
 CHECK_S = 180           # 새 앱을 돌려 보는 데 기다리는 시간(처음에는 백신이나 Mac이 검사하느라 느림)
 QUIT_S = 60             # 앱이 닫히기를 기다리는 시간
@@ -78,7 +79,7 @@ def app_root(exe: Optional[str] = None) -> Optional[Path]:
 
 
 def exe_of(root: Path) -> Path:
-    return root / "Contents" / "MacOS" / APP_NAME if MAC else root / (f"{APP_NAME}.exe" if WIN else APP_NAME)
+    return root / "Contents" / "MacOS" / FILE_NAME if MAC else root / (f"{FILE_NAME}.exe" if WIN else FILE_NAME)
 
 
 def beside(root: Path, mark: str) -> Path:
@@ -97,9 +98,9 @@ def blocked() -> str:
             return "압축 파일 안에서 켠 앱이에요. 압축을 풀고 설치한 뒤에 해 주세요."
         try:
             if any(n not in OURS for n in os.listdir(root)):
-                return "Karly 폴더에 다른 파일이 같이 있어요. 그 파일이 지워지지 않게 멈췄어요. 받는 곳에서 직접 받아 주세요."
+                return fit("{앱} 폴더에 다른 파일이 같이 있어요. 그 파일이 지워지지 않게 멈췄어요. 받는 곳에서 직접 받아 주세요.")
         except OSError:
-            return "Karly 폴더를 읽지 못했어요. 받는 곳에서 직접 받아 주세요."
+            return fit("{앱} 폴더를 읽지 못했어요. 받는 곳에서 직접 받아 주세요.")
     try:
         os.rmdir(tempfile.mkdtemp(prefix=".karly", dir=root.parent))
         ok = os.access(root, os.W_OK)
@@ -181,17 +182,17 @@ def unpack(zip_: Path, to: Path) -> None:
 def find_app(folder: Path) -> Path:
     """푼 폴더에서 Karly 앱 하나를 찾음."""
     spots = [folder, *(d for d in sorted(folder.iterdir()) if d.is_dir() and not d.is_symlink())]
-    roots = [s / f"{APP_NAME}.app" for s in spots] if MAC else spots
+    roots = [s / f"{FILE_NAME}.app" for s in spots] if MAC else spots
     apps = [r for r in roots if exe_of(r).is_file() and not r.is_symlink()]
     if len(apps) != 1:
-        raise Problem("받은 파일에 Karly 앱이 없어서 멈췄어요.")
+        raise Problem(fit("받은 파일에 {앱} 앱이 없어서 멈췄어요."))
     if MAC:
         try:
             info = plistlib.loads((apps[0] / "Contents" / "Info.plist").read_bytes())
         except (OSError, ValueError, plistlib.InvalidFileException):
             info = {}
         if info.get("CFBundleIdentifier") != BUNDLE_ID:
-            raise Problem("받은 파일이 Karly 앱이 아니어서 멈췄어요.")
+            raise Problem(fit("받은 파일이 {앱} 앱이 아니어서 멈췄어요."))
     return apps[0]
 
 

@@ -17,7 +17,8 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from . import APP_NAME, APP_VERSION, autostart, cleanup, frame, leave as leaving, native, paths, swap, tray
+from . import APP_VERSION, autostart, cleanup, frame, leave as leaving, native, paths, swap, tray
+from .names import NAME, fit
 
 
 def _logging() -> None:
@@ -31,7 +32,7 @@ def _logging() -> None:
     log = logging.getLogger("karly")
     sys.excepthook = lambda t, e, tb: log.critical("앱이 멈춘 오류", exc_info=(t, e, tb))
     threading.excepthook = lambda a: log.error("스레드 오류", exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
-    log.info("%s %s 시작 (%s)", APP_NAME, APP_VERSION, sys.platform)
+    log.info("%s %s 시작 (%s)", NAME, APP_VERSION, sys.platform)
 
 
 def hung_up(loop, ctx: dict) -> None:
@@ -78,7 +79,7 @@ def main() -> None:
         from .selftest import run
         sys.exit(run(a.selftest))
     if a.version:
-        print(APP_NAME, APP_VERSION)
+        print(NAME, APP_VERSION)
         return
     if a.uninstall_data:
         sys.exit(cleanup.cli(a.yes))
@@ -113,6 +114,14 @@ def main() -> None:
                                                    "모든 파일 (*.*)"))
         return list(res or [])
 
+    def save_as(name: str) -> str:
+        w = window_box.get("w")
+        if w is None:
+            return ""
+        import webview
+        res = w.create_file_dialog(webview.FileDialog.SAVE, save_filename=name, file_types=("PNG 그림 (*.png)",))
+        return str(res if isinstance(res, str) else (res or [""])[0])
+
     def quit_all() -> None:
         w = window_box.get("w")
         if w is not None:
@@ -131,7 +140,7 @@ def main() -> None:
                 swap.report("keychain")
                 core.vault.get()         # Mac이 키체인 사용을 물으면 답할 때까지 여기서 기다림(창은 그다음에 뜸)
             swap.report("ready")
-            server = UIServer(core, pick=pick, on_wipe=on_wipe)
+            server = UIServer(core, pick=pick, on_wipe=on_wipe, save_as=save_as)
             loop.run_until_complete(server.start())
             if not a.settle:
                 loop.run_until_complete(core.start())
@@ -174,7 +183,7 @@ def main() -> None:
             logging.shutdown()
             cleanup.finish()
         else:
-            log.info("%s 끝", APP_NAME)
+            log.info("%s 끝", NAME)
             logging.shutdown()
         os._exit(holder.get("code", 0))
 
@@ -202,7 +211,7 @@ def main() -> None:
             os._exit(1)
         webbrowser.open(server.url)
         if sys.stdout is not None:
-            print("Karly 화면:", server.url, "(Ctrl+C로 끄기)")
+            print(fit("{앱} 화면:"), server.url, "(Ctrl+C로 끄기)")
         try:
             threading.Event().wait()
         except KeyboardInterrupt:
@@ -210,7 +219,7 @@ def main() -> None:
         shutdown()
         return
 
-    w = webview.create_window(APP_NAME, server.url, width=1200, height=780, min_size=(480, 420),
+    w = webview.create_window(NAME, server.url, width=1200, height=780, min_size=(480, 420),
                               background_color="#0E0E12", **native.window_args(a.quiet or a.settle))
     if a.settle:
         native.settle(w, swap.want)
@@ -312,11 +321,19 @@ def main() -> None:
             leave()                      # Cmd+Q와 독의 '종료'는 아래 webview.start 뒤로 돌아오지 않아서 여기서 정리함
         return True
     w.events.closing += on_closing
+    def seen(on: bool) -> None:
+        """창이 안 보이면 유튜브 영상을 멈추고, 다시 보이면 이어서(video.show). 창 쪽 스레드에서 불려서 앱의 차례로 넘김."""
+        if not loop.is_closed():
+            loop.call_soon_threadsafe(core.video.show, on)
+    native.seen = seen
+    w.events.minimized += lambda: (core.looking(""), seen(False)) and None       # 내려간 창의 화면은 쉴 수 있어서 여기서도
+    w.events.restored += lambda: seen(True)
+    w.events.maximized += lambda: seen(True)
 
     def confirm_close() -> None:
         window_box["confirmed"] = True
         w.destroy()
-    core.window_ops = {"close": confirm_close, "hide": lambda: native.hide(w),
+    core.window_ops = {"close": confirm_close, "hide": lambda: (core.looking(""), native.hide(w)),
                        "icon": lambda: (threading.Thread(target=native.set_picture, args=(w, picture), daemon=True).start(), bar.picture()),
                        "bar": bar.apply, "bar_look": bar.look, "leave": x.answer, "mini": lambda **k: window_box["mini"].tell(**k) if "mini" in window_box else None}
     webview.start(private_mode=True, storage_path=str(paths.cache_dir() / "webview"))

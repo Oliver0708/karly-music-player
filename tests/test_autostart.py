@@ -6,7 +6,7 @@ sys.path.insert(0, str(ROOT))
 T = Path(tempfile.mkdtemp()).resolve(); H = T / "집 '하나'"; H.mkdir()
 for n in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"): os.environ[n] = str(H)
 os.environ.pop("KARLY_HOME", None)
-from karly_app import APP_NAME, autostart as A, cleanup, swap
+from karly_app import FILE_NAME, autostart as A, cleanup, swap
 from karly_app.settings import Settings
 
 
@@ -27,7 +27,7 @@ check("이름은 디스코드 세 가지만(업데이트 도우미나 다른 봇
 # ---- Mac 스크립트를 진짜 sh로. pgrep, open, launchctl은 가짜이고 sleep이 불릴 때마다 상황이 한 칸씩 넘어감
 if os.name == "posix":
     F = T / "bin"; F.mkdir(); st = T / "st"
-    app = T / "내 앱 (1)" / "Karly $HOME 'x'.app"; exe = app / "Contents/MacOS" / APP_NAME
+    app = T / "내 앱 (1)" / "Karly $HOME 'x'.app"; exe = app / "Contents/MacOS" / FILE_NAME
     tools = {"pgrep": f'case "$*" in *Discord*) [ -e "{st}/discord" ];; *MacOS*) [ -e "{st}/karly" ];; esac',
              "open": f'echo "$2|$4" >> "{st}/opened"; [ "$1" = -g ] && touch "{st}/karly"', "launchctl": f'echo "$*" >> "{st}/ctl"',
              "sleep": f'n=$(cat "{st}/n"); echo $((n+1)) > "{st}/n"; sh "{st}/step" $n'}
@@ -131,14 +131,14 @@ class K32:
 k = K32()
 A._k32, A.WIN, A.MAC = lambda: k, True, False
 A._spawn = lambda exe, arg: (spawned.append((exe, arg)), live.add(A.STOP if arg == A.FLAG else A.MUTEX))
-exe = f"C:\\내 앱\\{APP_NAME}.exe"; A.place = lambda: ("C:\\내 앱", "")
-value = (A.RUN, APP_NAME)
+exe = f"C:\\내 앱\\{FILE_NAME}.exe"; A.place = lambda: ("C:\\내 앱", "")
+value = (A.RUN, FILE_NAME)
 check("윈도우: 처음 넣기", A.put() and reg == {value: f'"{exe}" --watch-discord'} and spawned == [(exe, A.FLAG)], (reg, spawned))
 check("윈도우: 이미 있으면 그대로", A.put() and len(spawned) == 1)
 A.place = lambda: ("D:\\새 자리", ""); A.put()
 check("윈도우: 앱을 옮기면 옛 감시를 끄고 새 자리로", reg[value].startswith('"D:\\새 자리') and len(spawned) == 2)
 A.pause(); check("윈도우: 새 버전으로 바꾸기 직전에는 돌던 것만 멈춤", A.STOP not in live and value in reg)
-A.put(); reg[A.APPROVED, APP_NAME] = b"\2"; A.remove(); check("윈도우: 빼면 바로 멈추고 줄도 지움", A.STOP not in live and value not in reg and (A.APPROVED, APP_NAME) in reg)
+A.put(); reg[A.APPROVED, FILE_NAME] = b"\2"; A.remove(); check("윈도우: 빼면 바로 멈추고 줄도 지움", A.STOP not in live and value not in reg and (A.APPROVED, FILE_NAME) in reg)
 A.put(); A.remove(everything=True); check("윈도우: 앱을 지울 때는 작업 관리자가 적은 것까지", not reg and A.STOP not in live)
 
 
@@ -200,7 +200,7 @@ CHILD = textwrap.dedent('''
         def __iadd__(s, fn): s.append(fn); return s
         def wait(s, t=None): return True
     class Win:
-        def __init__(s): s.events = types.SimpleNamespace(loaded=Ev(), closing=Ev(), before_show=Ev(), shown=Ev())
+        def __init__(s): s.events = types.SimpleNamespace(loaded=Ev(), closing=Ev(), minimized=Ev(), restored=Ev(), maximized=Ev(), before_show=Ev(), shown=Ev())
         def destroy(s): pass
         def hide(s): did.append("hide")
         def show(s): did.append("show")

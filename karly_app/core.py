@@ -17,24 +17,31 @@ from typing import Awaitable, Callable, Optional
 
 import aiohttp
 
-from . import APP_NAME, APP_VERSION, genres, media, news, paths, related, search, speaker, sponsor, updater
+from . import APP_VERSION, genres, media, news, paths, related, search, speaker, sponsor, updater
 from .access import WHY, Access
 from .cache import ImageCache, emoji_url
 from .days import Days
-from .gate import SHARE_REASONS, GateLink, ShareRun, device_name, stop_text
+from .gate import MANY_FAILS, SHARE_REASONS, GateLink, ShareRun, device_name, stop_text
 from .library import PC_SONGS, PCLists, RemoteCopy, clean_song, same, track_of
+from .carry import SITES as FALLBACK_SITES, Carry
+from .charts import Charts
+from .chime import Chimer
+from .connect_link import Connector
 from .lyrics import LyricStore
 from .media import Track
 from .party import Party
+from .video import Video
 from .player import LocalPlayer, late_ms
 from .presence import Presence
-from .net import host_of, same_gate
+from .names import NAME, fit
+from .net import link_in, same_gate
 from .playorder import REPEATS, PlayOrder
 from .plays import Plays, song_id
 from .previews import Previewer, first_link
 from .rooms import Rooms
 from .settings import Settings
 from .showing import Showing
+from .titles import joined
 from .timeline import Timeline, can_fine, speed_of
 from .vault import Vault
 
@@ -45,7 +52,6 @@ except ImportError:                 # MP3로 저장을 뺀 앱: 버튼이 안 �
 
 log = logging.getLogger("karly.core")
 BG_FILE = "background.jpg"
-FALLBACK_SITES = ("youtube.com", "youtu.be", "soundcloud.com", "bandcamp.com", "vimeo.com")      # 칼리가 이어받아 직접 여는 곳(접속구와 같은 목록)
 MAX_UPLOAD = 100 * 1024 * 1024
 CHAT_KEEP = 200
 READY_AHEAD_MS = 40_000      # 겹치기 이만큼 전부터 다음 곡의 음원 주소를 미리 찾음(거절당해 다시 찾아도 늦지 않게 넉넉히)
@@ -65,16 +71,16 @@ FIND_JOBS, FIND_KEEP, FIND_KEEP_S = 2, 20, 600        # 검색 화면: 한 번�
 BULK_GAP_S = .5              # 여러 곡을 칼리의 목록에 담을 때 한 곡마다 쉬는 시간(칼리는 10초에 30번까지 받고, 한 목록은 20곡까지)
 LIB_BULK = 200               # 한 번에 고르는 곡 수
 LIB_SONGS = 60               # 한 번에 대기열에 넣는 곡 수
-NEXT_SHOW = 10               # 디스코드 대기열에 보여 주려고 칼리에게 알리는 다음 곡 수
 NEXT_WAIT_S = 0.6            # 대기열을 잇달아 바꾸는 동안에는 마지막 것만 알림
 OPEN_FAILS = 3               # 잇달아 이만큼 못 열면 멈춤
 AGAIN_MS = 30_000            # 끊긴 곡을 새 주소로 다시 연 뒤 이만큼은 더 나와야 또 다시 열어 봄(끝없이 되풀이하지 않게)
 COVER_JOBS, COVER_ASK, COVER_WAIT = 3, 60, 200     # 목록 커버: 한 번에 받는 수, 화면이 한 번에 묻는 수, 기다리는 줄
 COVER_REST_S = 600           # 커버가 없던 곡은 이만큼 다시 찾지 않음
-LOOK_KEYS = ("bg_mode", "bg_color", "bg_blur", "side_open", "aside_open", "ticker", "rooms_open", "up_split",
-             "accent", "now_shape", "motion", "title_size", "lyric_size", "app_icon", "chat_tip", "own_bar")    # 화면 모양만 바꾸는 설정
-LOOK_CHOICES = {"now_shape": ("record", "square", "cover"), "motion": ("off", "normal", "more"),
-                "title_size": ("s", "m", "l", "xl"), "lyric_size": ("s", "m", "l", "xl"), "app_icon": ("violet", "pink", "bright")}
+LOOK_KEYS = ("bg_mode", "bg_color", "bg_blur", "side_open", "aside_open", "ticker", "rooms_open", "up_split", "up_look",
+             "accent", "now_shape", "motion", "title_size", "lyric_size", "app_icon", "chat_tip", "own_bar", "share_way")    # 화면 모양만 바꾸는 설정
+LOOK_CHOICES = {"now_shape": ("record", "square", "cover"), "up_look": ("cards", "list"), "motion": ("off", "normal", "more"),
+                "title_size": ("s", "m", "l", "xl"), "lyric_size": ("s", "m", "l", "xl"), "app_icon": ("violet", "pink", "bright"),
+                "share_way": ("link", "room", "pick")}
 EMOJI_RE = re.compile(r"<a?:(\w{2,32}):(\d{5,25})>")
 
 
@@ -98,7 +104,7 @@ class Core:
         self._cover_jobs: set[asyncio.Task] = set()
         self.previewer = Previewer()
         self.presence = presence or Presence()
-        self.presence.configure(self.settings.get("discord_client_id"), self.settings.get("presence"))
+        self._set_presence()
         self.player = LocalPlayer(self._on_local_end, self.settings.get("volume"), self._on_local_error,
                                   self._on_local_cross, lambda: self.loop.call_soon_threadsafe(self._player_changed), self._on_broken)
         self.player.keep_pitch = self.settings.get("keep_pitch")
@@ -130,7 +136,9 @@ class Core:
         self._finding = asyncio.Semaphore(FIND_JOBS)
         self._found: dict[str, tuple[float, list[dict]]] = {}      # 방금 찾은 검색어 → 찾은 때와 곡
         self.lyric_store = LyricStore()
-        self.lyrics: dict = {"track_id": None, "state": "off", "lines": [], "offset_ms": 0}
+        self.charts = Charts()
+        self._charting = asyncio.Lock()            # 차트에 한 번에 하나씩만 물음
+        self.lyrics: dict = {"track_id": None, "state": "off", "lines": [], "offset_ms": 0, "plain": [], "instrumental": False}
         self._lyric_track: Optional[Track] = None
         self._lyric_cut = 0                        # 지금 가사를 영상 시간으로 옮길 때 끼운 길이
         self._cut_jobs: dict[str, asyncio.Future] = {}       # 음악 아닌 구간을 묻는 중인 곡
@@ -161,7 +169,12 @@ class Core:
         self.preparing = ""             # 음원을 준비 중인 곡 id (재생 버튼을 또 눌러도 다시 시작하지 않게)
         self._tick: Optional[asyncio.Task] = None
         self.rooms = Rooms(self)        # 서버별 채팅방
+        self.video = Video(self)        # 유튜브 영상 보기(혼자, 같이)
         self.party = Party(self)        # 고른 사람하고만 같이 듣기
+        self.chimer = Chimer(self)     # 채팅 알림 소리
+        self.carry = Carry(self)       # 넘기거나 끈 뒤 칼리가 남은 대기열까지 이어서 틀기
+        self.connector = Connector(lambda: (self.settings.get("gate_url"), self.settings.get("pin")), self._reach,
+                                   lambda url, pin: self.save_settings({"gate_url": url, "pin": pin}), lambda d: self.emit("connect", d))
         self.showing = Showing(self)    # 지금 듣는 곡을 친구에게 보여 주기
         self.window_ops: dict[str, Callable[[], None]] = {}   # 앱 창: close, hide, icon (main.py가 채움)
         self.bar: Optional[bool] = None                       # 맨 위 줄: 앱이 그림(True), 원래 제목 줄(False), 이 컴퓨터에는 없음(None). frame.py
@@ -184,9 +197,10 @@ class Core:
         """앱을 닫을 때: 다 같이 듣는 중이면 칼리에게 넘기고(handoff) 끔."""
         self.stop_mp3()
         self.days.close()
+        await self.connector.close()
         await self.party.shutdown()
         if self.together and self.together.get("run") and self.together["run"].phase in ("live", "paused"):
-            await self.together["run"].handoff()
+            await self._hand(self.together["run"])
             await asyncio.sleep(0.3)
         if not await asyncio.to_thread(self.player.quit):
             logging.getLogger("karly").warning("스피커가 제때 닫히지 않았어요")
@@ -215,13 +229,13 @@ class Core:
 
     def snapshot(self) -> dict:
         return {
-            "app": {"name": APP_NAME, "version": APP_VERSION, "news": news.current(), "mp3": mp3 is not None, "autostart": self._autostart_public(), "bar": self.bar, "outputs": speaker.system is not None, "stay": self.stay, "mini": self.mini_on},
+            "app": {"name": NAME, "version": APP_VERSION, "news": news.current(), "mp3": mp3 is not None, "autostart": self._autostart_public(), "bar": self.bar, "outputs": speaker.system is not None, "stay": self.stay, "mini": self.mini_on},
             "access": self.access.public(), "conn": self.conn, "me": self.me, "guilds": self.guilds, "features": self.features,
             **self._queue_public(),
             "player": self._player_state(), "together": self._together_public(), "share": self.share_state,
             "lyrics": self.lyrics, "library": self.library_public(),
-            "chat": self._chat_public(), "update": self.update, "rooms": self.rooms.public(), "party": self.party.public(),
-            "presence": self.presence.status, "settings": self.public_settings(), "busy": self.busy,
+            "chat": self._chat_public(), "update": self.update, "rooms": self.rooms.public(), "party": self.party.public(), "video": self.video.public(),
+            "rest": self.carry.public(), "presence": self.presence.status, "settings": self.public_settings(), "busy": self.busy,
             "token_store": self.vault.where, "today_ms": self.days.today_ms(),
         }
 
@@ -234,6 +248,7 @@ class Core:
         if not self.together:
             return None
         t = {k: v for k, v in self.together.items() if k != "run"}
+        t["carry"] = self.carry.count()              # 넘기면 칼리가 이어서 틀 곡 수(접속구가 할 줄 알 때만)
         run = self.together.get("run")
         if run:
             t.update(phase=run.phase, played_ms=run.now_ms, moving=run.now_moving, bitrate_k=run.bitrate_k, queue_pos=run.queue_pos,
@@ -254,14 +269,17 @@ class Core:
         while True:
             await asyncio.sleep(1.0)
             self.access.tick()
-            self.emit("tick", {"player": self._player_state(), "together": self._together_public(),
+            self.player.meter = self.settings.get("motion") != "off" and "ring" not in str(self.settings.get("motion_off"))
+            loud = {"loud": self.player.loud} if self.player.meter and self.now_player is self.player and not self.video.on else {}
+            self.emit("tick", {"player": {**self._player_state(), **loud}, "together": self._together_public(),
                                "presence": self.presence.status, "today_ms": self.days.today_ms()})
             self._plan_fade()
             self._count_plays()
             self.showing.tick()
             cur, player = self.now_track, self.now_player
             run = self.together.get("run") if self.together else None
-            if cur and (player.playing or run):
+            open_song = cur and cur.kind == "web" and cur.page_url and not self.party.role and not self.video.on      # showing.py와 같은 규칙: 내 PC 파일과 고른 사람끼리 듣는 곡은 밖에 안 보임
+            if open_song and (player.playing or run):
                 paused = (run.phase == "paused") if run else player.paused
                 pos = run.played_ms if run else player.position_ms
                 key = (cur.id, paused, bool(run), pos // 15000, player.speed)
@@ -296,7 +314,9 @@ class Core:
 
     @property
     def now_track(self) -> Optional[Track]:
-        """지금 들리는 곡. 다른 사람이 만든 같이 듣기를 듣는 동안에는 그 곡(내 대기열은 그대로 쉬고 있음)."""
+        """지금 들리는 곡. 다른 사람이 만든 같이 듣기를 듣는 동안에는 그 곡(내 대기열은 그대로 쉬고 있음). 영상을 보는 중이면 그 영상."""
+        if self.video.on:
+            return self.video.track
         return self.party.song if self.party.guest else self.current
 
     @property
@@ -306,7 +326,7 @@ class Core:
     def _guest_only(self) -> bool:
         """다른 사람의 같이 듣기를 듣는 동안에는 내 곡을 틀거나 넘길 수 없음."""
         if self.party.guest:
-            self.emit("toast", {"text": f"{self.party.host.get('name') or '만든 사람'}님이 튼 곡을 같이 듣는 중이에요. 나가면 내 곡을 틀 수 있어요."})
+            self.emit("toast", {"text": f"{self.party.host.get('name') or '만든 사람'}님이 튼 {'영상을 같이 보는' if self.video.on else '곡을 같이 듣는'} 중이에요. 나가면 내 곡을 틀 수 있어요."})
         return self.party.guest
 
     def _queue_public(self) -> dict:
@@ -325,8 +345,7 @@ class Core:
         if not run or run.cut_off:                          # 공유 중이 아니거나, 끊겨서 이어지지 않음
             return {"songs": []}
         up, repeat = self.order.upcoming(), self.order.repeat
-        songs = [{"title": t.title[:200], "artist": t.artist[:100], "ms": t.duration_ms, "auto": t.auto}      # 파일 위치는 안 보냄
-                 for t in (self.queue[i] for i in up[:NEXT_SHOW])]
+        songs = self.carry.rows(up)
         return {"songs": songs, "total": len(up) if repeat == "off" else len(self.queue),
                 "repeat": repeat, "guild_id": self.together["guild_id"]} if songs else {"songs": []}
 
@@ -383,7 +402,7 @@ class Core:
 
     async def find_songs(self, q: str) -> dict:
         """검색 화면: 찾은 곡을 보여 주기만 함. 잇달아 물으면 마지막 것만 찾음(유튜브에 헛되이 묻지 않게)."""
-        q = " ".join(str(q or "").split())[:200]
+        q = " ".join(joined(str(q or "")).split())[:200]
         if not q:
             return {"ok": False, "message": "곡 이름이나 가수를 적어 주세요."}
         self._find_no += 1
@@ -407,6 +426,21 @@ class Core:
             while len(self._found) > FIND_KEEP:
                 del self._found[next(iter(self._found))]
         return {"ok": True, "songs": songs}
+
+    async def chart(self, cc: str = "kr", again: bool = False) -> dict:
+        """인기차트 탭: 그 나라의 목록(charts.py). again: 다시 받기를 누름."""
+        async with self._charting:
+            return await asyncio.to_thread(self.charts.get, str(cc), again is True)
+
+    async def chart_song(self, id: str) -> dict:
+        """차트에서 고른 한 곡을 유튜브에서 찾음."""
+        async with self._charting:
+            try:
+                song = await asyncio.to_thread(self.charts.look, str(id))
+            except Exception as e:
+                log.info("chart song failed: %s", type(e).__name__)
+                return {"ok": False, "message": "유튜브가 지금 대답하지 않아요. 잠시 뒤 다시 눌러 주세요."}
+        return {"ok": True, "song": song} if song else {"ok": False, "message": "유튜브에서 이 곡을 찾지 못했어요."}
 
     async def _add_links(self, links: list[str], play: bool) -> dict:
         """여러 링크를 붙여넣은 순서대로 하나씩 넣음. 못 여는 링크는 건너뜀."""
@@ -434,7 +468,7 @@ class Core:
         if not tracks:
             return 0
         self._drop_related()                                # 직접 넣은 곡이 먼저. 대기열이 끝나 가면 다시 골라 붙임
-        idle = self.index < 0
+        idle = self.index < 0 and not self.video.on         # 영상을 보는 중이면 넣어만 둠
         first = self.order.add(tracks, tracks[0] if play else None)
         self._queue_changed()
         asyncio.ensure_future(self._load_covers(tracks))
@@ -474,13 +508,14 @@ class Core:
         """목록에서 지금 보이는 줄의 작은 커버. 받아 둔 것은 바로 알려 주고, 없는 것은 뒤에서 몇 개씩 받아 'covers'로 알림."""
         names: dict[str, Optional[str]] = {}
         for s in list(songs or [])[:COVER_ASK]:
-            song = clean_song(s)
-            key = str(s.get("key") or "") if song else ""
+            chart = str(s.get("chart") or "") if isinstance(s, dict) else ""      # 인기차트의 줄: 아직 곡 주소가 없고 애플의 그림만 있음
+            song = {} if chart else clean_song(s)
+            key = str(s.get("key") or "") if song is not None else ""
             if not key:
                 continue
             page = song.get("url", "")
             thumb = s.get("thumb") or next((t.thumb for t in self.queue if page and t.page_url == page), "")
-            url = self.images.small_url(page, thumb)
+            url = self.images.small_url(page, self.charts.cover(chart) if chart else thumb)
             ready = self.images.small_ready(url)
             if ready or not (url or song.get("path")) or self._cover_miss.get(key, 0) > time.monotonic():
                 names[key] = ready
@@ -552,6 +587,7 @@ class Core:
         self._again_ms = start_ms if again else None
         if self.party.guest or self.access.shut:
             return
+        self.video.leave(tell=False)                         # 음악을 틀면 영상은 끝(같이 보던 사람에게는 곡이 새로 감)
         self.order.heard(t)
         self._started = time.monotonic()
         self._not_ready = None
@@ -617,6 +653,7 @@ class Core:
             self._open_fails = 0
             return False
         self.emit("toast", {"text": f"'{t.title[:40]}': {text} 다음 곡으로 넘어가요."})
+        self.emit("unopened", {"url": t.page_url} if t.kind == "web" else {"path": t.src})
         asyncio.ensure_future(self._go(i))
         return True
 
@@ -698,6 +735,15 @@ class Core:
         """내 기록 화면: 이번 주나 이번 달에 들은 시간, 곡, 가수."""
         return {"ok": True, **self.days.public(span)}
 
+    def card(self) -> dict:
+        """'이번 달 내 음악' 그림에 넣을 것. 커버는 이미 받아 둔 것만(새로 받지 않음)."""
+        d = self.days.cards()
+        for m in d["months"]:
+            for s in m["songs"]:
+                big = self.images.local_name(s["thumb"]) or ""
+                s["cover"] = big if big and self.images.path_of(big) else self.images.small_ready(self.images.small_url(s["url"], s["thumb"])) or ""
+        return {"ok": bool(d["months"]), **d}
+
     async def _find_genres(self) -> None:
         """들은 곡의 장르를 하나씩 천천히 찾아 둠. 재생과 화면을 기다리게 하지 않고, 안 되면 오래 쉬었다 다시 함."""
         await asyncio.sleep(GENRE_FIRST_S)
@@ -739,6 +785,8 @@ class Core:
         self.loop.call_soon_threadsafe(go)
 
     def _player_state(self) -> dict:
+        if self.video.on:
+            return {**self.video.state(), "preparing": False}
         return {**self.now_player.state(), "preparing": bool(self.preparing)}
 
     def _on_local_end(self, track: Track) -> None:      # 재생 스레드에서 불림
@@ -949,7 +997,7 @@ class Core:
     def _want_lyrics(self) -> None:
         """지금 곡의 가사를 찾아 화면에 보냄. 꺼 두었으면 묻지 않음."""
         t = self.now_track
-        if not self.settings.get("lyrics") or not t:
+        if not self.settings.get("lyrics") or not t or self.video.on:
             self._lyric_track = None
             if self.lyrics["state"] != "off":
                 self._show_lyrics(None, "off")
@@ -969,23 +1017,32 @@ class Core:
             if t.cuts:                                      # 늦게 알게 됨: 그 구간으로 다시 맞춤
                 await self._find_lyrics(t)
 
-    async def _find_lyrics(self, t: Track) -> None:
+    async def _find_lyrics(self, t: Track, again: bool = False) -> None:
         if self._lyric_track is not t:
             return
         try:
-            lines, cut = await asyncio.to_thread(self.lyric_store.load, t, list(t.cuts) if t.skips_known else None)
+            lines, cut, plain, tune = await asyncio.to_thread(self.lyric_store.load_all, t, list(t.cuts) if t.skips_known else None, again)
         except Exception as e:
             log.info("lyrics failed: %s", type(e).__name__)
             if self._lyric_track is t:
                 self._show_lyrics(t, "error")
             return
         if self._lyric_track is t:
-            self._show_lyrics(t, "ok" if lines else "none", lines, cut)
+            self._show_lyrics(t, "ok" if lines else "none", lines, cut, plain, tune)
 
-    def _show_lyrics(self, t: Optional[Track], state: str, lines=None, cut_ms: int = 0) -> None:
+    async def find_lyrics_again(self) -> dict:
+        """가사 화면의 '다시 찾기'. 못 찾았거나 서비스가 안 됐던 곡만."""
+        t = self._lyric_track
+        if not t or self.lyrics["state"] not in ("none", "error"):
+            return {"ok": False}
+        self._show_lyrics(t, "loading")
+        await self._find_lyrics(t, True)
+        return {"ok": True}
+
+    def _show_lyrics(self, t: Optional[Track], state: str, lines=None, cut_ms: int = 0, plain=None, instrumental: bool = False) -> None:
         self._lyric_cut = cut_ms
         self.lyrics = {"track_id": t.id if t else None, "state": state, "lines": lines or [],
-                       "offset_ms": self.lyric_store.offset(t, cut_ms) if t else 0}
+                       "offset_ms": self.lyric_store.offset(t, cut_ms) if t else 0, "plain": plain or [], "instrumental": instrumental}
         self.emit("lyrics", self.lyrics)
 
     def set_lyric_sync(self, ms: int) -> dict:
@@ -1048,6 +1105,8 @@ class Core:
         if run:
             await (run.resume() if run.phase == "paused" else run.pause())
             return
+        if self.video.on:
+            return await self.video.toggle()
         if self.party.guest:
             self.party.toggle()
             return
@@ -1067,6 +1126,11 @@ class Core:
         self.emit("player", self._player_state())
 
     async def next(self) -> None:
+        if self.video.on:
+            got = await self.video.skip()
+            if not got["ok"]:
+                self.emit("toast", {"text": got["message"]})
+            return
         if self._guest_only():
             return
         run = self.together.get("run") if self.together else None
@@ -1089,6 +1153,8 @@ class Core:
             self.emit("player", self._player_state())
 
     async def prev(self) -> None:
+        if self.video.on:
+            return await self.video.seek(0)
         if self._guest_only():
             return
         i = self.order.before()
@@ -1098,6 +1164,8 @@ class Core:
             await self._go(i, back=True)
 
     async def seek(self, pos_ms: int) -> None:
+        if self.video.on:
+            return await self.video.seek(pos_ms)
         if self._guest_only():
             return
         run = self.together.get("run") if self.together else None
@@ -1130,11 +1198,28 @@ class Core:
         speaker.choose(d)
         return await self.outputs()
 
+    def looking(self, room: str = "") -> dict:
+        """화면이 알려 줌: 창이 맨 앞이고 펼쳐져 있는 채팅방. 없으면 빈 글. 보고 있는 방에서는 알림 소리가 안 남."""
+        self.chimer.looking = str(room or "")[:30]
+        return {"ok": True}
+
+    def motion_broke(self, name: str = "", text: str = "") -> dict:
+        """화면이 알려 줌: 움직임 하나에서 오류가 나서 그것만 껐음(ui/motion.js). 앱을 다시 켜면 또 해 봄."""
+        log.warning("움직임 %s에서 오류가 나서 껐어요: %s", re.sub(r"[^a-z]", "", str(name))[:20], " ".join(re.sub(r"\?\S*", "", str(text)).split())[:400])
+        return {"ok": True}
+
+    def chime_test(self) -> dict:
+        """설정의 '들어 보기'."""
+        self.chimer.ring()
+        return {"ok": True}
+
     def set_volume(self, v: float) -> None:
         self.player.set_volume(v)
         if self.party.out:
             self.party.out.set_volume(v)
         self.settings.update({"volume": self.player.volume})
+        if self.video.on:
+            self._player_changed()
 
     async def remove(self, i: int) -> None:
         if 0 <= i < len(self.queue):
@@ -1389,7 +1474,7 @@ class Core:
         except ValueError as e:
             return {"ok": False, "message": str(e)}
         except Exception as e:
-            log.warning("mp3 failed: %s: %s", type(e).__name__, str(e)[:200])
+            log.warning("mp3 failed: %s: %s", type(e).__name__, media.clean_error(e))
             return {"ok": False, "message": "저장하지 못했어요." if not stop.is_set() else "저장을 그만뒀어요."}
         finally:
             self._mp3_stop = None
@@ -1431,6 +1516,8 @@ class Core:
         guild_id = str(guild_id or "").strip()
         if self.party.role:
             return {"ok": False, "message": "고른 사람과 같이 듣는 중이에요. 먼저 같이 듣기를 끝내 주세요."}
+        if self.video.on:
+            return {"ok": False, "message": "영상을 보는 중이에요. 통화방에는 음악만 나가요. 먼저 음악으로 돌아가 주세요."}
         if not self.current:
             return {"ok": False, "message": "먼저 곡을 골라 주세요."}
         if not guild_id.isdigit():
@@ -1453,13 +1540,23 @@ class Core:
         if not self.rooms.on:                       # 서버별 채팅방이 있으면 이미 들어가 있음
             await self.join_chat(guild_id)
         await self._share_current(start)
+        self.carry.tell()
         return {"ok": True}
+
+    async def rest_take(self) -> dict:
+        return await self.carry.take()
+
+    async def rest_end(self) -> dict:
+        return await self.carry.end()
+
+    async def rest_keep(self) -> dict:
+        return self.carry.keep()
 
     async def _fallback_for(self, t: Track) -> tuple[Optional[str], str]:
         """칼리가 이어받을 때 쓸 대체 링크. 링크 곡은 원래 링크, 내 PC 곡은 올리기나 같은 곡 찾기."""
         if t.kind == "web":
-            if host_of(t.page_url, FALLBACK_SITES):
-                return t.page_url, ""
+            if (page := link_in(t.page_url, FALLBACK_SITES)):
+                return page, ""
             return None, "끊기면 칼리가 이 곡을 이어서 틀 수 없어요(칼리는 유튜브와 사운드클라우드 같은 음악 사이트만 직접 열어요)."
         if self.settings.get("upload_local") and os.path.getsize(t.src) <= MAX_UPLOAD:
             self._busy("칼리에 파일을 미리 올리는 중… (끊겨도 칼리가 이어서 틀 수 있게)")
@@ -1610,6 +1707,8 @@ class Core:
             return {"ok": False}
         self.together.pop("can_resend", None)
         run = self.together.get("run")
+        if run and run.cut_off and (it := self.carry.item(self.together["guild_id"])) and it.get("started"):      # 칼리가 벌써 다음 곡으로 넘어감: 틀던 곡부터 이어받음
+            return await self.carry.take(self.together["guild_id"])
         same = run and run.track is self.current and not run.over
         if same and (run.phase == "error" and run.end_reason == "" or run.phase == "karly" and "take_back" in self.features):
             await self._share_current(run.played_ms)         # 연결만 끊겼던 곡이면 그 자리부터
@@ -1619,14 +1718,26 @@ class Core:
             await self._end_together("다음 곡이 없어요.")
         return {"ok": True}
 
-    async def handoff(self) -> dict:
-        """칼리에게 넘기기: 칼리가 지금 자리부터 직접 틀고, 내 PC는 송출을 멈춤."""
+    async def _hand(self, run: ShareRun, rest: bool = True) -> dict:
+        """칼리에게 넘김. rest: 남은 대기열까지. 칼리가 아직 모르는 다음 곡이 있으면 먼저 알림."""
+        c = (self.carry.count() if rest else None) or {"songs": 0}
+        if c["songs"]:
+            new = self._next_songs()
+            if new != self._told_next and await self.gate.send({"type": "queue_next", **new}):
+                self._told_next = new
+                await asyncio.sleep(0.15)                    # 다른 연결로 가는 말이라, 넘기기보다 먼저 닿게
+        await run.handoff(bool(c["songs"]))
+        return c
+
+    async def handoff(self, rest: bool = True) -> dict:
+        """칼리에게 넘기기: 칼리가 지금 자리부터 직접 틀고, 내 PC는 송출을 멈춤. rest: 남은 곡까지."""
         run = self.together.get("run") if self.together else None
         if run and run.phase in ("live", "paused"):
-            if not run.fallback:
+            if not run.fallback and not (rest and (self.carry.count() or {}).get("songs")):
                 return {"ok": False, "message": "이 곡은 대체 링크가 없어서 칼리가 이어서 틀 수 없어요."}
-            await run.handoff()
-            await self._end_together("칼리에게 넘겼어요. 칼리가 이 곡을 마저 틀어요.", resume_local=False)
+            n = (await self._hand(run, rest is not False))["songs"]
+            await self._end_together(f"칼리에게 넘겼어요. 칼리가 {'이 곡과 ' if run.fallback else ''}남은 {n}곡을 이어서 틀어요." if n
+                                     else "칼리에게 넘겼어요. 칼리가 이 곡을 마저 틀어요.", resume_local=False)
             return {"ok": True}
         return {"ok": False}
 
@@ -1640,7 +1751,7 @@ class Core:
             text = "내 차례만 뺐어요. 통화방에서 나오던 음악은 그대로 나와요."
         if run and (run.phase in ("starting", "queued", "live", "paused") or run.phase == "karly" and not run.cut_off):
             await self._stop_run(run, handoff=False)
-        elif run and run.fallback and run.phase in ("karly", "error") and not run.over:      # 앱은 끊겼고 칼리가 이어서 트는 중
+        elif run and (self.carry.item(self.together["guild_id"]) or run.fallback and run.phase in ("karly", "error") and not run.over):      # 앱은 끊겼고 칼리가 이어서 트는 중
             if not ("take_back" in self.features and await self.gate.send({"type": "share_stop", "guild_id": self.together["guild_id"]})):
                 text = "내 PC에서는 끝냈어요. 칼리가 이어서 트는 곡은 디스코드에서 정지를 누르면 멈춰요."
         keep = resume_local and playing and self.settings.get("resume_after_share")
@@ -1657,6 +1768,7 @@ class Core:
         self.together = None
         self._tell_next()
         self.emit("together", None)
+        self.carry.tell()
         self.emit("toast", {"text": message})
         if resume_local and self.current:
             await self._play_local(self.current, pos)
@@ -1675,6 +1787,7 @@ class Core:
             self.access.saw(data)
             if data.get("state") != "online":
                 self.party.offline()
+                self.carry.offline()
                 for fut in self._asks.values():             # 끊겼으면 기다리지 않게
                     if not fut.done():
                         fut.set_result({"ok": False, "reason": "offline", "message": "칼리와 연결이 끊겼어요."})
@@ -1713,7 +1826,7 @@ class Core:
 
     def _on_gate_msg(self, d: dict) -> None:
         kind = d.get("type")
-        if self.party.on_msg(d) or self.rooms.on_msg(d):
+        if self.party.on_msg(d) or self.rooms.on_msg(d) or self.carry.on_msg(d):
             return
         if kind == "lib":
             fut = self._asks.get(d.get("id"))
@@ -1740,6 +1853,7 @@ class Core:
             self._decorate_msg(m)
             self.chat["messages"].append(m)
             self.emit("chat_msg", m)
+            self.chimer.got(m)
             asyncio.ensure_future(self._cache_people([m]))
             self._cache_msg_emojis(m)
             link = first_link(m["text"])
@@ -1772,6 +1886,7 @@ class Core:
         self._busy("")
         self.stop_mp3()
         self.party._finish("")
+        self.video.leave()
         cur, p = self.current, self.player
         pos = p.position_ms if p.track is cur and not p.at_end else 0
         p.stop()
@@ -1886,6 +2001,44 @@ class Core:
     async def party_leave(self) -> dict:
         return await self.party.leave()
 
+    # ---- 유튜브 영상 보기 (video.py)
+    async def video_open(self, video: dict) -> dict:
+        return await self.video.open(video)
+
+    async def video_close(self) -> dict:
+        return await self.video.close()
+
+    async def video_said(self, load: int, what: str, ms: float = 0, jump: int = -1, dur: float = 0, code: int = 0) -> dict:
+        return await self.video.said(int(load), str(what), ms, int(jump), float(dur or 0), code)
+
+    async def video_skip(self) -> dict:
+        return await self.video.skip()
+
+    async def video_hold(self) -> dict:
+        return await self.video.hold()
+
+    async def video_free(self, on: bool) -> dict:
+        return await self.video.set_free(on is True)
+
+    async def video_look(self, q: str) -> dict:
+        return await self.video.look(q)
+
+    async def video_add(self, video: dict) -> dict:
+        return await self.video.add(video)
+
+    async def video_drop(self, n: int) -> dict:
+        return await self.video.drop(int(n))
+
+    async def video_move(self, n: int, to: int) -> dict:
+        return await self.video.move(int(n), int(to))
+
+    async def video_react(self, e: int, n: int = 1) -> dict:
+        return await self.video.react(e, n)
+
+    def video_shown(self, on: bool) -> dict:
+        self.video.show(on is True)
+        return {"ok": True}
+
     # ---------------------------------------------------------------- 채팅
     async def join_chat(self, guild_id: str) -> None:
         if self.chat.get("guild_id") != guild_id:
@@ -1919,7 +2072,7 @@ class Core:
         try:
             res = await self.gate.login(device_name(self.settings.get("device_name")), browser=self.browser)
         except OSError as e:
-            logging.getLogger("karly").warning("login failed: %s %s", type(e).__name__, e)
+            logging.getLogger("karly").warning("login failed: %s", type(e).__name__)            # 칼리의 주소는 안 남김
             if getattr(e, "errno", None) in (48, 98, 10048):     # 로그인용 포트가 사용 중(Mac, Linux, Windows)
                 return {"ok": False, "message": "다른 프로그램이 로그인용 포트(53682)를 쓰고 있어요. 잠시 뒤 다시 눌러 주세요."}
             return {"ok": False, "message": f"칼리에 연결할 수 없어요 ({type(e).__name__})"}
@@ -1945,6 +2098,7 @@ class Core:
             **WHY,
             "cant_check": "칼리가 지금은 확인해 줄 수 없대요. 잠시 뒤 다시 해 주세요.",
             "oauth_off": "칼리 쪽에 디스코드 로그인 창이 아직 설정되지 않았어요. 관리자에게 받은 연결 코드를 넣어 주세요.",
+            "blocked": MANY_FAILS,
             "no_karly_server": "칼리가 있는 서버의 멤버만 로그인할 수 있어요.",
             "discord": "디스코드 확인에 실패했어요. 다시 해 주세요.",
             "use_login": "연결 코드 대신 디스코드로 로그인해 주세요.",
@@ -1952,7 +2106,7 @@ class Core:
             "timeout": "로그인 창에서 승인하지 않아 취소됐어요.",
             "cancelled": "로그인이 취소됐어요.",
             "replaced": "새로 연 로그인 창에서 승인해 주세요.",
-            "update_required": "Karly 앱이 옛 버전이에요. 새 버전을 받아 주세요.",
+            "update_required": fit("{앱}가 옛 버전이에요. 새 버전을 받아 주세요."),
             "gate_outdated": "칼리 쪽 접속구가 옛 버전이에요.",
             "gate_login_old": "칼리 쪽 접속구를 먼저 새로 넣어야 로그인할 수 있어요. 칼리 관리자에게 알려 주세요.",
             "moved": "로그인하는 사이에 칼리 접속 주소가 바뀌었어요. 다시 로그인해 주세요.",
@@ -1976,9 +2130,41 @@ class Core:
         self.emit("me", {"me": {}, "guilds": [], "features": []})
         return {"ok": True}
 
+    # ---------------------------------------------------------------- 디스코드에서 칼리 주소 받기(connect_link.py)
+    async def _reach(self, url: str, pin: str) -> tuple[bool, str]:
+        return await self.gate.check_health(url, pin)
+
+    async def connect_open(self) -> dict:
+        return await self.connector.open()
+
+    async def connect_close(self) -> dict:
+        return await self.connector.close()
+
+    async def connect_pick(self, num: str) -> dict:
+        return await self.connector.pick(str(num))
+
+    async def connect_go(self) -> dict:
+        return await self.connector.go()
+
+    async def connect_undo(self) -> dict:
+        """바로 전에 쓰던 접속 주소로 되돌림."""
+        old = self.settings.get("gate_before") or {}
+        if not old.get("url"):
+            return {"ok": False, "message": "되돌릴 주소가 없어요."}
+        res = await self.save_settings({"gate_url": str(old["url"]), "pin": str(old.get("pin") or "")})
+        if res.get("ok"):                                    # 방금 버린 주소로 다시 돌아가는 단추는 안 남김
+            self.settings.update({"gate_before": {}})
+            self.emit("settings", self.public_settings())
+        return res
+
     # ---------------------------------------------------------------- 설정과 새 버전
+    def _set_presence(self) -> None:
+        get = self.settings.get
+        self.presence.configure(get("discord_client_id"), get("presence"), not get("presence_asked"))
+
     async def save_settings(self, changes: dict) -> dict:
         before = (self.settings.get("gate_url"), self.settings.get("pin"))
+        changes.pop("gate_before", None)
         joined = str(changes.get("gate_url") or "").strip()
         if "#" in joined:                       # 한 줄 접속 주소: wss://주소:포트/karly#지문 (친구들이 한 번만 붙여넣게)
             changes["gate_url"], _, changes["pin"] = joined.partition("#")
@@ -1994,12 +2180,15 @@ class Core:
             changes["pin"] = pin.lower()
         if "now_shown" in changes:
             changes["now_asked"] = True                      # 본인이 고름
+        if "presence" in changes:
+            changes["presence_asked"] = True
         if changes.get("close_to") not in (None, "", "tray", "quit") or changes.get("mini_size") not in (None, "small", "big") \
-                or changes.get("yt_route") not in (None, *media.ROUTES):
+                or changes.get("yt_route") not in (None, *media.ROUTES) or changes.get("chat_sound") not in (None, "off", "mine", "all") \
+                or not re.fullmatch(r"[0-9a-z,]{0,4000}", str(changes.get("chat_sound_off") or "")):
             return {"ok": False, "message": "고를 수 없는 값이에요."}
         self.settings.update(changes)
         self.player.set_volume(self.settings.get("volume"))
-        self.presence.configure(self.settings.get("discord_client_id"), self.settings.get("presence"))
+        self._set_presence()
         if "related" in changes:
             if not self.settings.get("related"):
                 self._drop_related()
@@ -2023,6 +2212,8 @@ class Core:
         if "discord_start" in changes:
             await asyncio.to_thread(self.apply_discord_start)
         if before != (self.settings.get("gate_url"), self.settings.get("pin")):
+            if before[0]:
+                self.settings.update({"gate_before": {"url": before[0], "pin": before[1] or ""}})
             if before[0] and self.vault.get() and not same_gate(*before, self.settings.get("gate_url"), self.settings.get("pin")):
                 self._on_gate_event("login_expired", {})         # 다른 서버: 칼리에게 받은 로그인 열쇠를 그쪽에 보여 주지 않음
                 self.emit("toast", {"text": "접속 주소가 다른 곳으로 바뀌어서 로그인을 풀었어요. 다시 로그인해 주세요."})
@@ -2149,7 +2340,7 @@ class Core:
         return self.open_download() if r.get("open") else r
 
     async def close_app(self, mode: str = "handoff", keep: bool = False) -> dict:
-        """다 같이 듣는 중에 창을 닫을 때: handoff(칼리에게 넘기고 닫기) / hide(창만 숨기기) / cancel.
+        """다 같이 듣는 중에 창을 닫을 때: handoff(남은 곡까지 칼리에게 넘기고 닫기) / this(이 곡까지만) / hide(창만 숨기기) / cancel.
         창의 X를 눌러 물어봤을 때(leave.py): asked(묻는 창이 떴음) / tray(창만 닫기) / quit(완전히 종료) / stay(취소). keep이면 고른 것을 기억함."""
         if mode in ("asked", "tray", "quit", "stay"):
             if keep and mode in ("tray", "quit"):
@@ -2161,10 +2352,10 @@ class Core:
         if mode == "hide" and "hide" in self.window_ops:
             self.window_ops["hide"]()
             return {"ok": True}
-        if mode == "handoff":
+        if mode in ("handoff", "this"):
             run = self.together.get("run") if self.together else None
             if run and run.phase in ("live", "paused"):
-                await run.handoff()
+                await self._hand(run, mode == "handoff")
                 await asyncio.sleep(0.3)
             if "close" in self.window_ops:
                 self.window_ops["close"]()

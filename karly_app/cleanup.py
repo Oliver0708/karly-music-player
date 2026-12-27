@@ -13,6 +13,7 @@ import sys
 import time
 
 from . import autostart, paths, swap
+from .names import fit
 from .vault import Vault
 
 
@@ -98,7 +99,7 @@ def _say(*a) -> None:
 
 
 def cli(yes: bool = False) -> int:
-    _say("Karly가 이 PC에 남긴 것:")
+    _say(fit("{앱}가 이 PC에 남긴 것:"))
     for t in targets():
         _say("  -", t)
     if not yes:

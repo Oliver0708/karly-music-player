@@ -19,7 +19,7 @@ from .net import host_of
 
 SMALL_PX = 160                      # 목록 커버의 너비. 화면에는 40~46px로 보임(고해상도 화면은 그 두 배)
 ALLOWED_HOSTS = {"cdn.discordapp.com", "media.discordapp.net"}
-COVER_HOSTS = ("ytimg.com", "ggpht.com", "googleusercontent.com", "sndcdn.com")   # 유튜브, 유튜브 뮤직, 사운드클라우드
+COVER_HOSTS = ("ytimg.com", "ggpht.com", "googleusercontent.com", "sndcdn.com", "mzstatic.com")   # 유튜브, 유튜브 뮤직, 사운드클라우드, 애플(인기차트)
 MAX_BYTES = 4 * 1024 * 1024         # 움직이는 프로필 그림(GIF)은 수백 KB를 넘기도 함
 KEEP_FILES = 500
 MAX_AGE_S = 86400
@@ -190,12 +190,13 @@ class ImageCache:
     # ---- 설정의 '캐시 초기화'
     @staticmethod
     def _files() -> list:
-        """다시 받을 수 있는 것만: 그림, 작은 커버, 가사. 로그인, 설정, 목록, 맞춰 둔 가사 싱크, 받는 중인 새 버전은 여기에 없음."""
+        """다시 받을 수 있는 것만: 그림, 작은 커버, 가사, 인기차트. 로그인, 설정, 목록, 맞춰 둔 가사 싱크, 받는 중인 새 버전은 여기에 없음."""
         out = []
         for name in ("images", "covers", "lyrics"):
             d = paths.cache_dir() / name
             out += [f for f in d.iterdir() if f.is_file()] if d.is_dir() else []
-        return out
+        chart = paths.cache_dir() / "charts.json"
+        return out + ([chart] if chart.is_file() else [])
 
     def used(self) -> int:
         total = 0

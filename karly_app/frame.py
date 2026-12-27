@@ -13,7 +13,8 @@ import logging
 import re
 from typing import Callable, Optional
 
-from . import APP_NAME, paths
+from . import paths
+from .names import NAME
 from .native import MAC, WIN
 
 log = logging.getLogger("karly.frame")
@@ -459,7 +460,7 @@ class Windows:
             g.DrawIcon(self.icon, Rectangle(x, (high - n) // 2, n, n))
         x += n + px(8, dpi)
         self.font = self.font or SystemFonts.CaptionFont
-        TextRenderer.DrawText(g, APP_NAME, self.font, Rectangle(x, 0, max(0, rects[HTMIN][0] - x - px(8, dpi)), high), color(ink),
+        TextRenderer.DrawText(g, NAME, self.font, Rectangle(x, 0, max(0, rects[HTMIN][0] - x - px(8, dpi)), high), color(ink),
                               F.VerticalCenter | F.Left | F.NoPrefix | F.EndEllipsis | F.SingleLine)
         for code, (a, b, c2, d) in rects.items():
             ink2 = ink

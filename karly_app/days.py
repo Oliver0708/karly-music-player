@@ -18,12 +18,13 @@ from . import paths
 from .library import is_url
 from .media import Track
 from .plays import song_id
-from .titles import key, singer
+from .titles import joined, key, singer
 
 log = logging.getLogger("karly.days")
 DAYS, SONGS = 40, 1000              # 들은 날과 곡을 이만큼까지만 둠. 넘치면 오늘에서 먼 날, 적게 들은 곡부터 버림
 SAVE_MS = 5 * 60_000                # 한 곡을 세지 않아도 이만큼 들으면 저장(긴 곡을 듣다 꺼져도 시간이 남게)
 TOP, TOP_SINGERS, PER_SINGER = 50, 6, 30       # 화면에 보이는 수
+CARD_SONGS, LAST_UNTIL, LAST_FIRST = 3, 9, 7    # 카드를 만들 수 있는 곡 수, 지난달 카드를 만들 수 있는 날(들은 날 40일이 지난달을 다 담는 동안), 지난달을 먼저 고르는 날
 
 
 def today() -> date:
@@ -72,7 +73,7 @@ class Days:
 
     def _put(self, r: dict) -> str:
         k = song_id(r["url"])
-        self.songs[k] = {"url": r["url"], "title": str(r.get("title") or "제목 없음")[:200], "artist": str(r.get("artist") or "")[:200],
+        self.songs[k] = {"url": r["url"], "title": joined(str(r.get("title") or "제목 없음"))[:200], "artist": joined(str(r.get("artist") or ""))[:200],
                          "duration_ms": _count(r.get("duration_ms")), "thumb": r["thumb"] if is_url(r.get("thumb")) else "", "who": str(r.get("who") or "")[:200]}
         return k
 
@@ -154,17 +155,42 @@ class Days:
         return False
 
     # ---- 화면
-    def public(self, span: str = "week") -> dict:
-        """이번 주(월요일부터) 또는 이번 달(1일부터) 오늘까지."""
-        now = today()
-        start = now.replace(day=1) if span == "month" else now - timedelta(days=now.weekday())
-        rows = [(d, r) for d, r in sorted(self.days.items()) if start <= d <= now]
+    def _between(self, start: date, end: date) -> tuple[list, Counter, list[str]]:
+        """그 사이의 날들, 곡마다 들은 횟수, 많이 들은 곡부터(같으면 나중에 들은 것부터)."""
+        rows = [(d, r) for d, r in sorted(self.days.items()) if start <= d <= end]
         count, last = Counter(), {}
         for d, r in rows:
             for k, n in r["songs"].items():
                 count[k] += n
                 last[k] = d
-        order = sorted(count, key=lambda k: (count[k], last[k]), reverse=True)
+        return rows, count, sorted(count, key=lambda k: (count[k], last[k]), reverse=True)
+
+    def cards(self) -> dict:
+        """'이번 달 내 음악' 그림에 넣을 것: 이번 달과, 다 남아 있는 동안의 지난달. 곡이 적은 달은 없음. pick: 먼저 고를 것."""
+        now, months = today(), []
+        first = now.replace(day=1)
+        spans = [(first, now)]
+        if now.day <= LAST_UNTIL:
+            end = first - timedelta(days=1)
+            spans.append((end.replace(day=1), end))
+        since = min(self.since, now, *self.days)
+        for start, end in spans:
+            rows, count, order = self._between(start, end)
+            if len(order) < CARD_SONGS:
+                continue
+            start, by_day = max(start, since), {d: int(r["ms"]) for d, r in rows}
+            ms = sum(by_day.values())
+            named = sum(n * self.songs[k]["duration_ms"] for k, n in count.items())
+            months.append({"month": end.month, "first": start.day, "days": [by_day.get(start + timedelta(days=i), 0) for i in range((end - start).days + 1)], "ms": ms, "plays": sum(count.values()), "count": len(count),
+                           "files": ms > 1_800_000 and named < ms / 2, "last": end < first, "songs": [{**self.songs[k], "n": count[k]} for k in order[:TOP]]})
+        pick = next((i for i, m in enumerate(months) if m["last"] and now.day <= LAST_FIRST), 0)
+        return {"months": months, "pick": pick}
+
+    def public(self, span: str = "week") -> dict:
+        """이번 주(월요일부터) 또는 이번 달(1일부터) 오늘까지."""
+        now = today()
+        start = now.replace(day=1) if span == "month" else now - timedelta(days=now.weekday())
+        rows, count, order = self._between(start, now)
         song = {k: {**{x: v for x, v in self.songs[k].items() if x != "who"}, "n": count[k]} for k in order}
         singers: dict[str, dict] = {}
         for k in order:
@@ -174,6 +200,6 @@ class Days:
                 s["n"] += count[k]
                 s["songs"].append(song[k])
         since = min(self.since, now, *self.days)
-        return {"span": "month" if span == "month" else "week", "from": start.isoformat(), "since": since.isoformat() if since > start else "",
+        return {"span": "month" if span == "month" else "week", "card": span == "month" and bool(self.cards()["months"]), "from": start.isoformat(), "since": since.isoformat() if since > start else "",
                 "ms": int(sum(r["ms"] for _, r in rows)), "plays": sum(count.values()), "count": len(count), "songs": [song[k] for k in order[:TOP]],
                 "singers": [{**s, "count": len(s["songs"]), "songs": s["songs"][:PER_SINGER]} for s in sorted(singers.values(), key=lambda s: -s["n"])[:TOP_SINGERS]]}

@@ -16,6 +16,7 @@ from typing import Optional
 from . import genres, paths
 from .library import is_url
 from .media import Track, video_id
+from .titles import joined
 
 log = logging.getLogger("karly.plays")
 HEARD_MS = 30_000
@@ -66,7 +67,7 @@ class Plays:
     def _put(self, r: dict) -> None:
         g = r.get("g")
         self.rows[song_id(r["url"])] = {
-            "url": r["url"], "title": str(r.get("title") or "제목 없음")[:200], "artist": str(r.get("artist") or "")[:200],
+            "url": r["url"], "title": joined(str(r.get("title") or "제목 없음"))[:200], "artist": joined(str(r.get("artist") or ""))[:200],
             "duration_ms": _count(r.get("duration_ms")), "thumb": r["thumb"] if is_url(r.get("thumb")) else "",
             "n": _count(r.get("n")), "last": _count(r.get("last")),
             "g": g[:40] if isinstance(g, str) else None, "g_at": _count(r.get("g_at")), "out": bool(r.get("out"))}

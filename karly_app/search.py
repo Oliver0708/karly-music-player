@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Optional
 
 from .net import get_json, get_text
-from .titles import key
+from .titles import joined, key
 
 FIND_WAIT_S, SONGS_WAIT_S = 12, 2      # 검색 화면이 유튜브를 기다리는 시간. 유튜브 뮤직은 곁들이는 것이라 조금만 더 기다림
 VIDEO_ID = re.compile(r"^[\w-]{11}$")
@@ -39,7 +39,7 @@ def flat(what: str, limit: int, **more) -> list[dict]:
             "ignoreerrors": False, **more}
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(what, download=False) or {}
-    return [e for e in list(info.get("entries") or [])[:limit] if e and VIDEO_ID.match(str(e.get("id") or ""))]
+    return [{**e, **{k: joined(e.get(k)) for k in ("title", "channel", "uploader")}} for e in list(info.get("entries") or [])[:limit] if e and VIDEO_ID.match(str(e.get("id") or ""))]
 
 
 def _has(text: str, word: str) -> bool:
@@ -49,7 +49,7 @@ def _has(text: str, word: str) -> bool:
 def score(e: dict, query: str, rank: int) -> float:
     """원곡일 만한 정도. 유튜브가 준 순서를 바탕으로, 다른 판이면 깎고 공식 음원이면 올림."""
     title, who = str(e.get("title") or "").casefold(), str(e.get("channel") or e.get("uploader") or "").casefold()
-    q = query.casefold()
+    q = joined(query).casefold()
     s = -0.5 * rank
     s -= 4.0 * min(2, sum(1 for w in NOT_ORIGINAL if _has(title, w) and not _has(q, w)))
     s += 2.5 if any(_has(title, w) and _has(q, w) for w in NOT_ORIGINAL) else 0      # 그 판을 찾는 것
@@ -146,7 +146,7 @@ def spotify_query(url: str) -> Optional[str]:
         title = str(get_json("https://open.spotify.com/oembed?url=" + urllib.parse.quote(page, safe="")).get("title") or "")
     if not title:
         raise ValueError("스포티파이에서 곡 이름을 읽지 못했어요.")
-    return f"{artist} {title}".strip()
+    return joined(f"{artist} {title}".strip())
 
 
 def mix(video: str, limit: int = 25) -> list[dict]:
