@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 5
     permissions: {contents: read, actions: read}
     env: {GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", RUN: "${{ inputs.run }}"}
-    outputs: {sha: "${{ steps.run.outputs.sha }}", tag: "${{ steps.tag.outputs.tag }}"}
+    outputs: {tag: "${{ steps.tag.outputs.tag }}"}
     steps:
       - id: run
         run: |
@@ -20,7 +20,13 @@ jobs:
           [ "$(cat is)" = ".github/workflows/build.yml workflow_dispatch main completed success $GH_REPO" ] || { echo "main에서 모두 통과한 build가 아님"; exit 1; }
           echo "sha=$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq .head_sha)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
-        with: {ref: "${{ steps.run.outputs.sha }}", persist-credentials: false}
+        with: {ref: "${{ steps.run.outputs.sha }}", fetch-depth: 0, persist-credentials: false}
+      # 태그는 지금의 main에 붙임: 워크플로 파일이 main과 다른 옛 커밋에는 이 토큰이 릴리스를 만들지 못함(403). 그래서 묶은 뒤로 앱이 그대로인지 먼저 봄
+      - env: {BUILT: "${{ steps.run.outputs.sha }}"}
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "main에서만 돌림"; exit 1; }
+          git diff --name-only "$BUILT" "$GITHUB_SHA" > changed; echo "묶은 뒤 바뀐 파일:"; cat changed
+          if grep -vE '^(\.github/|tests/|packaging/check_[a-z_]+\.py$)' changed; then echo "묶은 뒤 앱이 바뀌었음: 새로 묶어야 함"; exit 1; fi
       - uses: actions/download-artifact@v8
         with: {pattern: "Karly-*", path: out, merge-multiple: true, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}"}
       - id: tag
@@ -35,12 +41,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {contents: write, actions: read}
-    env: {GH_TOKEN: "${{ github.token }}", TAG: "${{ needs.look.outputs.tag }}", SHA: "${{ needs.look.outputs.sha }}"}
+    env: {GH_TOKEN: "${{ github.token }}", TAG: "${{ needs.look.outputs.tag }}"}
     steps:
       - uses: actions/checkout@v7
-        with: {ref: "${{ needs.look.outputs.sha }}", persist-credentials: false}
+        with: {ref: "${{ github.sha }}", persist-credentials: false}
       - uses: actions/download-artifact@v8
         with: {pattern: "Karly-*", path: out, merge-multiple: true, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}"}
       - run: |
-          gh release create "$TAG" out/*.zip --draft --target "$SHA" --title "Karly Music Player $TAG" --notes-file packaging/FRIENDS.md
+          gh release create "$TAG" out/*.zip --draft --target "$GITHUB_SHA" --title "Karly Music Player $TAG" --notes-file packaging/FRIENDS.md
           gh release view "$TAG" --json isDraft,tagName,assets,targetCommitish --jq '"draft=\(.isDraft) \(.tagName) \(.targetCommitish)", (.assets[] | "\(.name) \(.size) \(.digest // "")")'
