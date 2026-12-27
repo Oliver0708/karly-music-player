@@ -25,7 +25,7 @@ jobs:
         with: {name: "shots-${{ matrix.os }}", path: "shots/*.jpg"}
   windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 12
     env: {PYTHONUTF8: "1"}
     steps:
       - uses: actions/checkout@v7
@@ -37,6 +37,7 @@ jobs:
           python -m pip install -q -r requirements.txt pillow
           powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }"
           python packaging/shot_ui.py shots
+          Write-Host "끝난 값 $LASTEXITCODE"
           Get-Content "$env:TEMP\*\logs\karly.log" -Encoding UTF8 -ErrorAction SilentlyContinue | Select-String "ERROR|Traceback|WARNING" | Select-Object -First 30
       - shell: bash
         run: for f in shots/*.jpg; do echo "@@ $(basename "$f")"; base64 -w 4000 "$f"; echo "@@ end"; done
