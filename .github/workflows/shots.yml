@@ -3,21 +3,24 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  mac:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix: {os: [macos-15-intel, macos-15]}
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env: {PYTHONUTF8: "1"}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13"}
-      - uses: actions/cache/restore@v6
-        with: {path: ff, key: "ffmpeg-${{ matrix.os }}-${{ hashFiles('packaging/build_ffmpeg_mac.sh') }}", fail-on-cache-miss: true}
-      - run: |
-          export PATH="$PWD/ff:$PATH"; bad=""
-          python -m pip install -q -r requirements.txt
-          for t in chime connect names video presence sturdy links chime; do python tests/run.py $t || bad="$bad $t"; done
-          for j in tests/test_*.js; do echo "--- $j"; node "$j" || bad="$bad $j"; done
-          echo "bad:$bad"; [ -z "$bad" ]
+      - run: choco install ffmpeg -y --no-progress
+      - shell: pwsh
+        run: |
+          python -m pip install -q -r requirements.txt pillow
+          powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }"
+          python packaging/look_alttab.py shots
+          Write-Host "끝난 값 $LASTEXITCODE"
+          Get-Content "$env:TEMP\*\logs\karly.log" -Encoding UTF8 -ErrorAction SilentlyContinue | Select-String "ERROR|Traceback|WARNING" | Select-Object -First 30
+      - shell: bash
+        run: for f in shots/*.jpg; do echo "@@ $(basename "$f")"; base64 -w 4000 "$f"; echo "@@ end"; done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: shots-windows, path: "shots/*.jpg"}
