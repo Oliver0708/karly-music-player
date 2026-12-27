@@ -1,27 +1,16 @@
-name: shots      # 새 화면을 지어낸 곡으로 찍어 눈으로 봄. 앱 파일은 만들지 않음
+name: shots
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 12
-    env: {PYTHONUTF8: "1"}
+  mac:
+    strategy: {fail-fast: false, matrix: {os: [macos-15, macos-15-intel]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1", HOMEBREW_NO_AUTO_UPDATE: "1"}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13"}
-      - shell: pwsh
-        run: |
-          python -m pip install -q -r requirements.txt pillow
-          powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }"
-          Invoke-WebRequest https://github.com/Oliver0708/karly-music-player/releases/download/v0.1.10/Karly-Music-Player-windows.zip -OutFile old.zip; Expand-Archive old.zip oldapp
-          $exe = Get-ChildItem oldapp -Recurse -Filter *.exe | Where-Object { $_.Name -like "Karly*" } | Select-Object -First 1; Write-Host $exe.FullName
-          python packaging/look_alttab.py shots $exe.FullName
-          Write-Host "끝난 값 $LASTEXITCODE"
-          Get-Content "$env:TEMP\*\logs\karly.log" -Encoding UTF8 -ErrorAction SilentlyContinue | Select-String "ERROR|Traceback|WARNING" | Select-Object -First 30
-      - shell: bash
-        run: for f in shots/*.jpg; do echo "@@ $(basename "$f")"; base64 -w 4000 "$f"; echo "@@ end"; done
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: {name: shots-windows, path: "shots/*.jpg"}
+      - run: brew install ffmpeg >/dev/null 2>&1; python -m pip install -q -r requirements.txt
+      - run: python packaging/look_chime.py
