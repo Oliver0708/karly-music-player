@@ -10,12 +10,12 @@ streams, fail, slow, bad = [], [False], [0.0], []
 class Out:
     def __init__(self, samplerate, channels, dtype, blocksize, device=None):
         if fail[0]: raise OSError("스피커가 없음")
-        time.sleep(slow[0]); self.rate, self.got, self.closed, self.busy = samplerate, [], False, False; streams.append(self)
+        time.sleep(slow[0]); self.rate, self.got, self.closed, self.busy, self.t = samplerate, [], False, False, 0.0; streams.append(self)
     latency = 0
     def start(self): pass
     def write(self, a):
         if self.closed: bad.append("닫은 뒤에 넘김"); raise RuntimeError
-        self.busy = True; self.got.append(np.array(a)); time.sleep(len(a) / self.rate); self.busy = False
+        now = time.monotonic(); self.busy = True; self.got.append(np.array(a)); self.t = max(self.t, now) + len(a) / self.rate; time.sleep(max(0, self.t - time.monotonic() - .04)); self.busy = False      # 진짜 스피커처럼 자기 시계로: sleep이 조금씩 늦는 컴퓨터(Mac)에서도 밀리지 않게
     def stop(self): bad.append("넘기는 중에 끊음") if self.busy else None
     abort = stop
     def close(self): self.stop(); self.closed = True
