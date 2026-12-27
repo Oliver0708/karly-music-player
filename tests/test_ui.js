@@ -5,12 +5,12 @@ function mk() {
   const cls = new Set();
   return {hidden: false, textContent: "", className: "", value: "", dataset: {}, style: {setProperty() {}, removeProperty() {}}, children: [], disabled: false,
     classList: {add: (c) => cls.add(c), remove: (...cs) => cs.forEach((c) => cls.delete(c)), contains: (c) => cls.has(c), toggle: (c, on) => { on = on ?? !cls.has(c); on ? cls.add(c) : cls.delete(c); return on; }, replace: (a, b) => { cls.delete(a); cls.add(b); }},
-    append() {}, replaceChildren() {}, remove() {}, on: {}, addEventListener(k, f) { this.on[k] = f; }, setAttribute(k, v) { this[k] = v; }, getAttribute() { return null; }, removeAttribute() {}, querySelector: () => mk(), querySelectorAll: () => [], focus() {}, scrollTo() {}, contains: () => false};
+    append() {}, prepend() {}, replaceChildren() {}, remove() {}, on: {}, addEventListener(k, f) { this.on[k] = f; }, setAttribute(k, v) { this[k] = v; }, getAttribute() { return null; }, removeAttribute() {}, querySelector: () => mk(), querySelectorAll: () => [], focus() {}, scrollTo() {}, contains: () => false};
 }
 const document = {getElementById: (id) => els[id] ??= mk(), createElement: mk, createTextNode: (t) => t, addEventListener() {}, querySelectorAll: () => [], querySelector: () => mk(), body: mk(), documentElement: mk()};
 const ctx = {document, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.js"), "utf8") + "\n;globalThis.T={S,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,gateChange,glowPixels,nextUp,drawNext,lyricAt,songPos,renderMore,emojiCodes,expandEmojis,addEmoji,renderProgress,endSeek,updateLook,renderUpdate,queueParts,canShare,refreshShareState,COVERS,coverKey,coverAsk,wantCover,sendCovers,gotCovers,nowState,renderQueueNow,sizeText,closeTrays,sendRoom,pickSpeed,lockLook,graceText,upSnap,upHeight,splitShape,accentOn,accentVars,accentNow,overImage,coverTint,setTint,noTint,mix,lum,taste,renderSettings,applyLook,renderModes,fitLine,LOOK_VARS,LOOK_START,TASTE,DARK_CELLS,SILVER,lyricRoom,fitAuto,todayText,renderNavNotes};", ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.js"), "utf8") + "\n;globalThis.T={S,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,gateChange,glowPixels,nextUp,drawNext,lyricAt,songPos,renderMore,emojiCodes,expandEmojis,addEmoji,renderProgress,endSeek,updateLook,renderUpdate,queueParts,canShare,refreshShareState,COVERS,coverKey,coverAsk,wantCover,sendCovers,gotCovers,nowState,renderQueueNow,sizeText,closeTrays,sendRoom,pickSpeed,lockLook,graceText,upSnap,upHeight,splitShape,accentOn,accentVars,accentNow,overImage,coverTint,setTint,noTint,mix,lum,taste,renderSettings,applyLook,renderModes,fitLine,LOOK_VARS,LOOK_START,TASTE,DARK_CELLS,SILVER,lyricRoom,fitAuto,todayText,renderNavNotes,nextSpots,dropSpot,dropRow};", ctx);
 const {S, handle} = ctx.T, spin = () => els.cover.classList.contains("spin");
 const track = {id: "1", title: "곡", artist: "가수", duration_ms: 100000, badges: []};
 const live = {guild_id: "1", guild_name: "서버", phase: "live", played_ms: 5000, bitrate_k: 96};
@@ -142,12 +142,12 @@ assert.strictEqual(els["chat-input"].value, "a:kali: b"); assert(!els["chat-draf
 { const css = fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.css"), "utf8"), stops = css.split("\n").filter((l) => l.includes("animation-play-state:paused") && l.includes(".tk-move"));
   assert(stops.length === 1 && !/:hover|:focus-within/.test(stops[0])); assert(/prefers-reduced-motion:reduce\)\{\.tk-move\{animation:none/.test(css)); }
 // ---- 업데이트 버튼: 최신이면 꺼짐, 새 버전이면 켜짐, 확인하지 못했으면 최신이라고 하지 않음
-const ul = (u) => T.updateLook(u, "0.1.7"), upd = (u) => { handle({kind: "update", data: {available: false, required: false, latest: null, download: null, auto: false, reason: "", percent: 0, ...u}}); return els["upd-btn"]; };
+const ul = (u) => T.updateLook(u, "0.1.7"), updH = (u) => { handle({kind: "update", data: {available: false, required: false, latest: null, download: null, auto: false, reason: "", percent: 0, ...u}}); return els["upd-btn"]; }, upd = (u) => { S.updHot = undefined; return updH(u); };      // updH: 앞의 모습에서 이어짐
 S.snap.app = {version: "0.1.7", news: []};
-assert(!ul({state: "newest"}).on && ul({state: "newest"}).text === "최신 버전 0.1.7" && !ul({state: "off"}).on && !ul({state: "checking"}).on);
+assert(ul({state: "newest"}).on && ul({state: "newest"}).text === "업데이트 확인" && ul({state: "newest"}).ver === "0.1.7" && !ul({state: "newest"}).hot && !ul({state: "off"}).on && !ul({state: "checking"}).on);
 const uk = ul({state: "unknown", reason: "인터넷이 안 되는 것 같아요."}); assert(uk.on && !uk.text.includes("최신") && uk.why.includes("인터넷") && !uk.hot);
-assert(upd({state: "newest"}).disabled && els["upd-text"].textContent === "최신 버전 0.1.7" && !els["upd-btn"].classList.contains("hot"));
-assert(!upd({state: "new", available: true, latest: "0.2.0", auto: true}).disabled && els["upd-text"].textContent === "업데이트 0.2.0" && els["upd-btn"].classList.contains("hot") && els["tk-get"].textContent === "업데이트" && !els["tk-get"].disabled);
+assert(!upd({state: "newest"}).disabled && els["upd-text"].textContent === "업데이트 확인" && els["upd-ver"].textContent === "0.1.7" && !els["upd-btn"].classList.contains("hot"));
+S.updHot = false; assert(updH({state: "new", available: true, latest: "0.2.0", auto: true}).disabled, "바뀐 버튼은 잠깐 안 눌림"); S.updHold = false; assert(!upd({state: "new", available: true, latest: "0.2.0", auto: true}).disabled && els["upd-ver"].hidden && els["upd-text"].textContent === "업데이트 0.2.0" && els["upd-btn"].classList.contains("hot") && els["tk-get"].textContent === "업데이트" && !els["tk-get"].disabled);
 upd({state: "new", available: true, latest: "0.2.0"}); assert(els["upd-text"].textContent.includes("받으러 가기") && els["tk-get"].textContent === "받으러 가기");
 assert(upd({state: "getting", available: true, percent: 37, auto: true}).disabled && els["upd-text"].textContent === "받는 중 37%" && els["tk-get"].disabled && els["upd-btn"].classList.contains("bar"));
 assert(!upd({state: "failed", available: true, reason: "받다가 끊겼어요.", download: "https://x"}).disabled && !els["upd-page"].hidden && els["upd-why"].textContent === "받다가 끊겼어요." && !els["upd-btn"].classList.contains("bar"));
@@ -243,6 +243,16 @@ assert(!tip({why: "옮겨 주세요", mac: true}) && line() && !els["discord-sta
   const u = (x) => ctx.T.tickerLine({app: {version: "0.1.9", news: ["소식"]}, settings: {}, update: {available: true, latest: "0.2.0", auto: true, ...x}}, false), l = (x) => ctx.T.updateLook({available: true, latest: "0.2.0", auto: true, ...x}, "0.1.9");
   assert(!u({state: "new", quiet: true}).update, "받는 동안 말없이"); assert(u({state: "ready", later: true}).items[0] === "새 업데이트가 준비됐어요. 앱을 껐다 켜면 적용돼요", "준비되면 한 줄"); assert(u({state: "new"}).items[0].includes("나왔어요"), "꺼 두면 전처럼");
   assert(l({state: "ready", later: true}).text === "지금 다시 켜기" && l({state: "ready", later: true}).on && l({state: "ready", later: true}).why.includes("껐다 켜면") && !l({state: "ready"}).why, "버튼"); S.snap = kept; }
+// 업데이트 확인을 누름: 묻는 중 → 답. 두 번 눌러도 한 번만 묻고, 업데이트를 시작하지 않음
+{ const kept = S.snap, {setTimeout: st, clearTimeout: ct} = ctx, timers = [], asked = [], toasts = []; let reply; vm.runInContext("setTimeout = globalThis.setTimeout", ctx);
+  ctx.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; }; ctx.call = (m) => { asked.push(m); return new Promise((ok) => { reply = ok; }); }; ctx.toast = (t) => toasts.push(t); vm.runInContext("call = globalThis.call; toast = globalThis.toast", ctx);
+  const text = () => els["upd-text"].textContent, tick = async () => { for (let i = 0; i < 8; i++) await null; }, run = (ms) => { for (const t of timers.filter((x) => x[1] === ms)) { timers.splice(timers.indexOf(t), 1); t[0](); } }, press = () => vm.runInContext('ACTIONS.update_now({})', ctx);
+  S.snap = {...kept, app: {...kept.app, version: "0.1.10"}}; updH({state: "newest"}); press(); press(); assert(asked.length === 1 && text() === "확인하는 중" && els["upd-btn"].disabled, "묻는 중");
+  reply({ok: true, said: "newest"}); await tick(); assert(text() === "확인하는 중", "적어도 0.6초"); run(600); await tick(); assert(text() === "최신 버전이에요" && els["upd-btn"].disabled && els["upd-ver"].textContent === "0.1.10" && !toasts.length, text()); run(3000); assert(text() === "업데이트 확인" && !els["upd-btn"].disabled, "돌아옴");
+  press(); updH({state: "new", available: true, latest: "0.1.11", auto: true}); assert(text() === "업데이트 0.1.11" && els["upd-btn"].disabled, "찾자마자 바뀌고 잠깐 안 눌림"); reply({ok: true, said: "new"}); run(600); await tick(); assert(els["upd-btn"].disabled && toasts.length === 1); run(800); assert(!els["upd-btn"].disabled && asked.length === 2, "그다음 눌림");
+  updH({state: "newest"}); press(); reply({ok: true, said: "later", message: "조금 뒤에"}); run(600); await tick(); assert(toasts[1] === "조금 뒤에" && text() === "업데이트 확인", "너무 자주");
+  press(); updH({state: "unknown", reason: "인터넷이 안 되는 것 같아요."}); assert(text() === "확인하는 중"); reply({ok: true, said: "unknown"}); run(600); await tick(); assert(text() === "업데이트 다시 확인" && els["upd-why"].textContent.includes("인터넷") && toasts.length === 2, "까닭");
+  S.snap = kept; ctx.setTimeout = st; }
 // 맨 위 줄을 앱이 그릴 때(frame.py): 화면이 색을 알려 주고, 이름은 한 군데만
 { const sent = [], html = document.documentElement, kept = S.snap; ctx.call = async (m, a) => { if (m === "window_bar") sent.push(a); return {ok: true}; }; vm.runInContext("call = globalThis.call", ctx);
   const tell = async (on, x = {}) => { S.snap = {...kept, app: {...kept.app, bar: on}, settings: {bg_mode: "default", own_bar: true, ...x}}; T.applyLook(); await null; };
@@ -253,3 +263,16 @@ assert(!tip({why: "옮겨 주세요", mac: true}) && line() && !els["discord-sta
   T.handle({kind: "bar", data: {on: false}}); assert(!html.classList.contains("own-bar") && els["own-bar-why"].hidden === false && els["own-bar-row"].hidden === false, "못 그리면 알려 줌"); S.snap = kept; }
 console.log("화면 시험 통과");
 })().catch((e) => { console.error(e); process.exit(1); });
+{ // 대기열 순서 바꾸기: 화면의 몇 번째 줄 → 앱에 말할 자리. 숨어 있는 지금 곡(x)은 건너뜀
+  const {nextSpots, dropSpot, dropRow} = ctx.T, put = (next, index, from, to) => { const sp = nextSpots({queue: Array(9).fill({}), next, index}), l = [...next], [x] = l.splice(sp[from], 1); l.splice(dropSpot(sp, from, to), 0, x); return l.filter((i) => i !== index).join(""); };
+  assert(put([1, 2, 3], 0, 0, 2) === "231" && put([1, 2, 3], 0, 2, 0) === "312" && put([1, 2, 3], 0, 1, 1) === "123");
+  for (const next of [[3, 4, 0, 1, 2], [3, 4, 1, 2, 0, 4, 3]]) { const shown = next.filter((i) => i !== 2); for (let a = 0; a < shown.length; a++) for (let b = 0; b < shown.length; b++) { const w = [...shown], [x] = w.splice(a, 1); w.splice(b, 0, x); assert(put(next, 2, a, b) === w.join(""), [next, a, b]); } }
+  const rows = [[0, 48], [50, 98], [100, 148]]; assert([-20, 10, 60, 80, 130, 900].map((y) => dropRow(rows, y, 0)).join() === "0,0,0,1,2,2" && [-20, 10, 30, 80, 130].map((y) => dropRow(rows, y, 2)).join() === "0,0,1,2,2");
+}
+console.log("대기열 순서 바꾸기 시험 통과");
+{ // 커버 빛: 어떤 색 커버든 가장 흐린 글이 4.5 이상. 지금도 잘 읽히던 색(주황, 살구, 하늘, 흰색)은 그대로
+  const {glowPixels, contrast} = ctx.T, hex = (c) => "#" + c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join(""), glow = (c) => { const px = new Uint8ClampedArray(16 * 10 * 4); for (let i = 0; i < px.length; i += 4) px.set([...c, 255], i); glowPixels(px, 16, 10); return [...px.slice(280, 283)]; };
+  for (let r = 0; r < 256; r += 51) for (let g = 0; g < 256; g += 51) for (let b = 0; b < 256; b += 51) assert(contrast("#a6a3b3", hex(glow([r, g, b]))) >= 4.5, [r, g, b]);
+  for (const [c, want] of [[[255, 120, 0], "95,45,0"], [[230, 150, 120], "73,47,38"], [[90, 160, 220], "31,56,77"], [[255, 255, 255], "52,52,52"]]) assert(glow(c).join() === want, [c, glow(c)]);
+}
+console.log("커버 빛 시험 통과");

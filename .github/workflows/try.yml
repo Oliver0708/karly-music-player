@@ -1,0 +1,39 @@
+name: try
+on: workflow_dispatch
+permissions: {contents: read}
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 32
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: choco install ffmpeg -y --no-progress
+      - run: python packaging/set_release.py $env:GITHUB_REPOSITORY
+      - shell: powershell
+        run: |
+          $ff = Get-ChildItem C:\ProgramData\chocolatey\lib\ffmpeg* -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          .\packaging\build_windows.ps1 -FfmpegDir $ff.DirectoryName | Select-Object -Last 3
+      - shell: powershell
+        timeout-minutes: 18
+        run: |
+          Expand-Archive packaging\dist\Karly-Music-Player-windows.zip t
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "display: $_" }
+          $py = (Get-Command python).Source
+          & $py -m pip install -q -r requirements.txt
+          & $py packaging\check_sound.py
+          $env:PATH = "C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+          & $py -c "s=open('packaging/check_frame.py',encoding='utf-8').read(); a,b=s.split('\ntry:\n',1); c=b.split('\nfinally:\n',1)[1]; open('packaging/check_t.py','w',encoding='utf-8').write(a+'\ntry:\n    tray()\n    if u.SystemParametersInfoW(0x9F, 2, None, 1):\n        time.sleep(3); tray(chr(49)+chr(53)+chr(48)+chr(45)); u.SystemParametersInfoW(0x9F, 0, None, 1)\nfinally:\n'+c)"
+          & $py packaging\check_t.py "$PWD\t\Karly Music Player" "$PWD\screen.png"
+          exit $LASTEXITCODE
+      - if: always()
+        shell: bash
+        run: |
+          pip install -q pillow; python - <<'P'
+          import base64, glob, io
+          from PIL import Image
+          for f in sorted(glob.glob("screen*.png")):
+              b = io.BytesIO(); Image.open(f).convert("RGB").save(b, "JPEG", quality=80); print("@@", f[:-3] + "jpg"); print(base64.b64encode(b.getvalue()).decode()); print("@@ end")
+          P

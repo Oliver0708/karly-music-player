@@ -70,6 +70,8 @@ class Plays:
             "duration_ms": _count(r.get("duration_ms")), "thumb": r["thumb"] if is_url(r.get("thumb")) else "",
             "n": _count(r.get("n")), "last": _count(r.get("last")),
             "g": g[:40] if isinstance(g, str) else None, "g_at": _count(r.get("g_at")), "out": bool(r.get("out"))}
+        if isinstance(r.get("own"), str) and r["own"]:       # 직접 옮긴 목록. 0.1.9까지는 이 칸을 모르고, 읽을 때 버림
+            self.rows[song_id(r["url"])]["own"] = r["own"][:40]
 
     def save(self) -> bool:
         try:
@@ -104,7 +106,7 @@ class Plays:
                    "n": old.get("n", 0) + 1, "last": int(time.time())})
         if len(self.rows) > KEEP:
             olds = sorted(self.rows, key=lambda k: self.rows[k]["last"], reverse=True)[FRESH:]
-            del self.rows[min(olds, key=lambda k: (self.rows[k]["n"], self.rows[k]["last"]))]
+            del self.rows[min(olds, key=lambda k: ("own" in self.rows[k], self.rows[k]["n"], self.rows[k]["last"]))]      # 직접 옮긴 곡은 나중에
         self.save()
         return True
 
@@ -113,16 +115,37 @@ class Plays:
     def _song(r: dict) -> dict:
         return {k: r[k] for k in ("url", "title", "artist", "duration_ms", "thumb", "n")}
 
+    @staticmethod
+    def _list(r: dict) -> str:
+        """이 곡이 들어갈 목록: 직접 옮긴 곳, 제목에 적힌 것, 애플의 답 차례. 보일 때마다 정하므로 전에 나눈 곡도 다시 묻지 않고 바로잡힘."""
+        return r.get("own") or genres.marked(r["title"]) or genres.group(r["g"] or "")
+
+    def _asks(self, r: dict) -> bool:
+        return not r["out"] and not r.get("own") and not genres.marked(r["title"])
+
     def public(self) -> dict:
         rows = sorted(self.rows.values(), key=lambda r: (r["n"], r["last"]), reverse=True)
         lists: dict[str, list] = {}
         for r in rows:
             if not r["out"]:
-                lists.setdefault(genres.group(r["g"] or ""), []).append(r)
+                lists.setdefault(self._list(r), []).append(r)
         order = sorted(lists, key=lambda g: (g == "", -len(lists[g]), g))          # 모르는 곡은 맨 아래
         return {"top": [self._song(r) for r in rows[:TOP] if r["n"]],
-                "genres": [{"name": g, "count": len(lists[g]), "songs": [self._song(r) for r in lists[g][:PER_GENRE]]} for g in order],
-                "finding": sum(1 for r in rows if r["g"] is None and not r["out"])}
+                "genres": [{"name": g, "count": len(lists[g]), "songs": [{**self._song(r), **({"own": True} if r.get("own") else {})} for r in lists[g][:PER_GENRE]]} for g in order],
+                "names": list(genres.NAMES), "finding": sum(1 for r in rows if r["g"] is None and self._asks(r))}
+
+    def move(self, url: str, name: str) -> bool:
+        """장르를 직접 옮김. 빈 글이면 옮기기 전대로. 저장이 안 되면 그대로 두고 거짓."""
+        r = self.rows[song_id(url)]
+        old = dict(r)
+        r.pop("own", None)
+        if name:
+            r["own"] = name[:40]
+        if self.save():
+            return True
+        r.clear()
+        r.update(old)
+        return False
 
     def remove(self, op: str, url: str) -> bool:
         """top_remove: 횟수를 지움(또 들으면 1번부터). genre_remove: 장르 목록에서만 뺌. 저장이 안 되면 그대로 두고 거짓."""
@@ -140,7 +163,7 @@ class Plays:
     def unknown(self) -> Optional[dict]:
         """장르를 물어볼 곡 하나: 많이 들은 것부터."""
         old = time.time() - RETRY_S
-        rows = [r for r in self.rows.values() if not r["out"] and (r["g"] is None or (r["g"] == "" and r["g_at"] < old))]
+        rows = [r for r in self.rows.values() if (r["g"] is None or (r["g"] == "" and r["g_at"] < old)) and self._asks(r)]
         return max(rows, key=lambda r: (r["g"] is None, r["n"], r["last"])) if rows else None
 
     def learned(self, url: str, genre: str) -> None:

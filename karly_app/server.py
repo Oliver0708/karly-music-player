@@ -16,7 +16,7 @@ from . import cleanup, paths
 from .core import Core
 
 METHODS = {
-    "snapshot", "add_files", "add_web", "play_index", "toggle", "next", "prev", "seek", "set_volume", "outputs", "set_output", "set_mode", "remove", "move",
+    "snapshot", "add_files", "add_web", "play_index", "toggle", "next", "prev", "seek", "set_volume", "outputs", "set_output", "set_mode", "remove", "reorder",
     "find_songs", "listened", "play_next", "clear_queue", "set_speed", "set_lyric_sync",
     "lib_refresh", "lib_act", "lib_bulk", "lib_undo", "lib_play", "lib_genre", "save_mp3", "stop_mp3",
     "library", "covers", "cache_info", "clear_cache", "share_link", "check_share", "start_together", "resend", "handoff", "stop_together",

@@ -58,7 +58,7 @@ function avatar(p, cls = "av") {
 // ---------------- 이벤트
 function connect() {
   const ws = new WebSocket(`ws://${location.host}/events?k=${encodeURIComponent(KEY)}`);
-  ws.onmessage = (ev) => handle(JSON.parse(ev.data));
+  ws.onmessage = (ev) => { handle(JSON.parse(ev.data)); checkAsk(); };
   ws.onclose = () => setTimeout(connect, 1000);
 }
 function handle({kind, data}) {
@@ -282,12 +282,23 @@ async function toggleFav(song) {
 }
 async function undoRecent() { toast((await call("lib_undo")).message); }
 function openPlModal(song, many) { S.plSong = song; S.plMany = many?.length > 1 ? many : null; $("pl-new").value = ""; renderPlChoices(); show("pl-modal"); }
+// 들은 곡의 장르를 직접 옮기는 창. s: 장르 목록의 곡(own이면 이미 직접 옮긴 것), now: 지금 있는 목록
+async function moveGenre(s, to, back) {
+  const r = await call("lib_act", {op: "genre_move", song: {title: s.title, artist: s.artist, url: s.url}, genre: to}); if (!r.ok) return toast(r.message);
+  toast(to ? `'${to}'로 옮겼어요.` : "알아서 나누기로 되돌렸어요.", back === undefined ? "" : "되돌리기", () => moveGenre(s, back));
+}
+function openGenreModal(s, now) {
+  const has = lib().mine.genres.filter((g) => g.name), n = (name) => has.find((g) => g.name === name)?.count || 0, names = [...new Set([...has.map((g) => g.name), ...(lib().mine.names || [])])], was = s.own ? now : "";
+  $("genre-song").textContent = [s.title, s.artist].filter(Boolean).join(" · "); const go = (to) => { hide("genre-modal"); moveGenre(s, to, was); };
+  $("genre-choices").replaceChildren(...names.map((name) => el("button", {class: "pl-choice" + (name === now ? " on" : ""), disabled: name === now ? "" : null, onclick: () => go(name)}, el("span", {text: name}), el("small", {text: name === now ? "지금" : n(name) ? `${n(name)}곡` : ""}))));
+  $("genre-back").hidden = !s.own; $("genre-back").onclick = () => go(""); show("genre-modal");
+}
 function songActs(row) {
   const {song, key, opts} = row, fav = favWhere(song).length > 0, b = (id, text, cls, fn, more = {}) => el("button", {class: `btn small ${cls}`, text, "data-fk": `${key}|${id}`, onclick: fn, ...more});
   return el("div", {class: "song-acts", role: "group", "aria-label": `${song.title}에 할 일`},
     b("play", "지금 재생하기", "", () => { openSong(null); playSongs([song], "play"); }), b("queue", "대기열에 추가하기", "ghost", () => { openSong(null); playSongs([song], "queue"); }),
     opts.fav === false ? null : b("fav", `${fav ? "★" : "☆"} 즐겨찾기`, "ghost", () => toggleFav(song), {"aria-pressed": String(fav), title: fav ? "누르면 즐겨찾기에서 빼요" : "누르면 즐겨찾기에 담아요"}),
-    b("pl", "플레이리스트에 추가하기", "ghost", () => openPlModal(song)), opts.remove ? b("remove", "제거", "danger-ghost", opts.remove) : null);
+    b("pl", "플레이리스트에 추가하기", "ghost", () => openPlModal(song)), opts.move ? b("move", "장르 옮기기", "ghost", opts.move) : null, opts.remove ? b("remove", "제거", "danger-ghost", opts.remove) : null);
 }
 function showActs(row, on) { row.li.classList.toggle("open", on); row.main.setAttribute("aria-expanded", String(on)); row.acts?.remove(); row.acts = on ? songActs(row) : null; if (on && row.opts.card) row.li.after(row.acts); else if (on) row.li.append(row.acts); }      // 커버로 볼 때는 그 줄 아래에 넓게
 function openSong(row) {
@@ -385,7 +396,8 @@ const PICKS = {
     const ref = {where: p.where, pl: p.id}, name = el("input", {type: "text", value: p.title, maxlength: "100", "aria-label": "플레이리스트 이름", "data-fk": "pl-name"});
     box.append(el("div", {class: "row pick-acts"}, backTo(() => { S.openPl = null; }), name,
       el("button", {class: "btn ghost small", text: "이름 저장", onclick: () => act("pl_edit", {...ref, title: name.value}, "이름을 바꿨어요.")}),
-      el("button", {class: "btn danger-ghost small", text: "지우기", onclick: () => { if (confirm(`'${p.title}' 플레이리스트를 지울까요?${p.where === "karly" ? " 디스코드에서도 없어져요." : ""} 되돌릴 수 없어요.`)) act("pl_delete", ref, "플레이리스트를 지웠어요."); }})),
+      el("button", {class: "btn danger-ghost small", text: "지우기", onclick: () => ask({title: `'${p.title}' 플레이리스트를 지울까요?`, text: `${p.where === "karly" ? "디스코드에서도 없어져요. " : ""}되돌릴 수 없어요.`, yes: "지우기",
+        there: () => allLists().some((x) => x.where === p.where && x.id === p.id), back: () => $("pick-body").querySelector(".danger-ghost"), go: () => act("pl_delete", ref, "플레이리스트를 지웠어요.")})})),
       p.desc ? el("p", {class: "muted small", text: p.desc}) : "", playAll(p.songs) || "", songList(`pl|${p.where}|${p.id}`, p.songs, "아직 곡이 없어요.", (s) => ({remove: () => act("pl_remove", {...ref, song: s}, "이 플레이리스트에서 뺐어요.")})));
   },
   recent(box, l) {
@@ -415,10 +427,10 @@ const PICKS = {
     const title = (g) => g.name || "아직 모르는 곡", g = S.openGenre != null && l.mine.genres.find((x) => x.name === S.openGenre);
     if (g) {
       box.append(el("div", {class: "row pick-acts"}, backTo(() => { S.openGenre = null; }), el("h3", {class: "pick-h grow", text: title(g)})), g.count > g.songs.length ? el("p", {class: "muted small", text: `${g.count}곡 가운데 많이 들은 ${g.songs.length}곡이에요.`}) : "",
-        playAll(g.songs), songList(`genre|${g.name}`, g.songs, "", (s) => ({plays: true, remove: () => act("genre_remove", {song: s}, "장르 목록에서 뺐어요.")}))); return;
+        playAll(g.songs), songList(`genre|${g.name}`, g.songs, "", (s) => ({plays: true, move: () => openGenreModal(s, g.name), remove: () => act("genre_remove", {song: s}, "장르 목록에서 뺐어요.")}))); return;
     }
     S.openGenre = null;
-    box.append(el("h3", {class: "pick-h", text: "내가 들은 곡으로 만든 목록"}), el("p", {class: "muted small", text: `장르는 애플의 곡 검색에서 찾고, 곡 이름과 가수만 보내요.${l.mine.finding ? ` 하나씩 찾는 중이고 ${l.mine.finding}곡 남았어요.` : ""}`}),
+    box.append(el("h3", {class: "pick-h", text: "내가 들은 곡으로 만든 목록"}), el("p", {class: "muted small", text: `장르는 애플의 곡 검색에서 찾고, 곡 이름과 가수만 보내요. 잘못 들어간 곡은 눌러서 옮길 수 있어요.${l.mine.finding ? ` 하나씩 찾는 중이고 ${l.mine.finding}곡 남았어요.` : ""}`}),
       el("ol", {class: "track-list"}, ...(l.mine.genres.length ? l.mine.genres.map((x) => groupRow(`genre|${x.name}`, title(x), `${x.count}곡`, x.songs[0], () => { S.openGenre = x.name; renderPick(); $("main").scrollTop = 0; }))
         : [el("li", {class: "muted", text: "아직 없어요. 링크 곡을 들으면 장르별로 나눠서 여기에 만들어 둬요."})])));
     const names = l.karly.genres || []; if (!names.length) return;
@@ -599,17 +611,81 @@ function renderNavNotes() {
 }
 function renderQueue() {
   renderNavNotes();
-  const s = S.snap, list = $("queue-list"), {next, past} = queueParts(s); list.replaceChildren(); renderQueueNow();
+  const s = S.snap, list = $("queue-list"), {next, past} = queueParts(s);
+  if (S.qd?.on) { if (S.qd.order === s.order) { S.qd.late = true; renderQueueNow(); renderNext(); return; } dragEnd(false); toast("그사이 대기열이 바뀌어서 끌던 곡은 그대로 뒀어요."); }      // 끄는 동안에는 줄을 새로 안 만듦. 차례가 바뀌었으면 그만둠
+  const f = document.activeElement, held = f && f.classList?.contains("q-grip") && list.contains(f) ? {id: f.dataset.id, n: S.qRow ?? [...list.querySelectorAll(".q-grip")].indexOf(f)} : null; S.qRow = null;
+  list.replaceChildren(); renderQueueNow();
   if (s.index >= 0 && next.length) list.append(el("li", {class: "list-head muted small", text: "다음 곡"}));
   if (!next.length) list.append(el("li", {class: "muted", text: s.index >= 0 ? "다음에 나올 곡이 없어요." : "대기열이 비어 있어요."}));
-  const add = (i, first) => { const t = s.queue[i]; list.append(trackRow(t, i, false, () => call("play_index", {i}),
+  const add = (i, first, at) => { const t = s.queue[i], li = trackRow(t, i, false, () => call("play_index", {i}),
     el("span", {class: "row-acts"}, t.auto && i > s.index ? el("span", {class: "badge", text: "연관"}) : null,
       first ? null : el("button", {class: "btn ghost small", text: "다음에", title: "지금 곡 바로 다음에 재생", onclick: () => call("play_next", {i}).then(() => toast("다음 곡으로 옮겼어요."))}),
-      el("button", {class: "icon-btn small", "aria-label": "빼기", title: "빼기", text: "✕", onclick: () => call("remove", {i})})))); };
-  next.forEach((i, n) => add(i, n === 0));
-  if (past.length) { list.append(el("li", {class: "list-head muted small", text: "지나간 곡"})); past.forEach((i) => add(i, false)); }
+      el("button", {class: "icon-btn small", "aria-label": "빼기", title: "빼기", text: "✕", onclick: () => call("remove", {i})})));
+    if (at >= 0) { li.dataset.at = at; li.prepend(gripOf(t, at, spots)); } list.append(li); };
+  const spots = nextSpots(s), at = spots.length > 1; next.forEach((i, n) => add(i, n === 0, at ? spots[n] : -1));
+  if (held) { const g = [...list.querySelectorAll(".q-grip")], own = g.map((b, n) => [b, Math.abs(n - held.n)]).filter(([b]) => b.dataset.id === held.id).sort((x, y) => x[1] - y[1])[0]; (own?.[0] || g[Math.min(held.n, g.length - 1)])?.focus({preventScroll: true}); }      // 그 곡의 손잡이를 따라감(두 번 나오면 가까운 쪽)
+  if (past.length) { list.append(el("li", {class: "list-head muted small", text: "지나간 곡"})); past.forEach((i) => add(i, false, -1)); }
   $("queue-clear").hidden = s.queue.length < (s.index >= 0 ? 2 : 1);
   renderNext();
+}
+// ---- 대기열 순서 바꾸기: 곡을 끌어서 놓거나, 왼쪽 손잡이에서 위아래 화살표. 자리는 '다음에 나올 순서'(s.next)의 몇 번째인지로 말함: 섞는 중에도 보이는 자리에 그대로 놓이게.
+// 보내는 말에는 보고 있던 차례의 이름(s.order)이 같이 가서, 그사이 곡이 바뀌었으면 앱이 옮기지 않음. 지금 곡과 지나간 곡은 못 옮김
+function nextSpots(s) { return nextUp(s).map((i, n) => (i === s.index ? -1 : n)).filter((n) => n >= 0); }
+// spots: 화면에 보이는 줄들의 자리. from번째 줄을 빼고 난 뒤 to번째 줄이 되게 하려면 앱에 말할 자리. 숨어 있는 지금 곡은 건너뜀
+function dropSpot(spots, from, to) { const a = spots[from], left = spots.filter((_, n) => n !== from).map((x) => (x > a ? x - 1 : x)); return to ? left[to - 1] + 1 : 0; }
+// 손을 놓을 줄. tops: 줄마다 [위, 아래], y: 마우스. 줄의 가운데를 넘으면 그 다음 자리
+function dropRow(rows, y, from) { let to = 0; for (const [n, [top, bottom]] of rows.entries()) if (n !== from && y > (top + bottom) / 2) to++; return to; }
+async function moveNext(spots, from, to) {
+  if (from === to || to < 0 || to >= spots.length) return true;
+  const r = await call("reorder", {a: spots[from], b: dropSpot(spots, from, to), order: S.snap.order}); if (!r.ok && r.message) toast(r.message); return !!r.ok;
+}
+const GRIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></svg>';
+function gripOf(t, at, spots) {
+  const n = spots.indexOf(at), b = el("button", {class: "q-grip", type: "button", "data-at": at, "data-id": t.id, title: "끌어서 순서 바꾸기 (위아래 화살표로도 돼요)", "aria-label": `${t.title}, 다음 곡 ${spots.length}곡 중 ${n + 1}번째. 위아래 화살표로 순서 바꾸기`});
+  b.innerHTML = GRIP; return b;
+}
+function dragStart(d) {
+  const list = $("queue-list"), at = list.getBoundingClientRect().top; d.on = true; d.order = S.snap.order; d.spots = nextSpots(S.snap); d.from = d.to = d.spots.indexOf(Number(d.li.dataset.at));
+  d.rows = [...list.querySelectorAll("li[data-at]")].map((li) => { const r = li.getBoundingClientRect(); return [r.top - at, r.bottom - at]; });
+  d.line = el("div", {class: "q-line", "aria-hidden": "true"}); list.append(d.line); d.li.classList.add("drag"); document.documentElement.classList.add("dragging-row");
+  try { list.setPointerCapture(d.id); } catch {}
+}
+function dragShow(d) {                                                           // 화면을 그릴 때마다 한 번. 위아래 끝에 가까우면 목록을 굴림
+  d.frame = 0; if (S.qd !== d || !d.on) return;
+  const main = $("main"), box = main.getBoundingClientRect(), edge = 56, over = d.y < box.top + edge ? d.y - box.top - edge : d.y > box.bottom - edge ? d.y - box.bottom + edge : 0, was = main.scrollTop;
+  if (over) main.scrollTop += Math.max(-18, Math.min(18, over / 3));
+  d.to = dropRow(d.rows, d.y - $("queue-list").getBoundingClientRect().top, d.from);
+  const n = d.to + (d.to > d.from ? 1 : 0), y = n < d.rows.length ? d.rows[n][0] - 1 : d.rows[n - 1][1] + 1; d.line.style.transform = `translateY(${y}px)`; d.line.hidden = d.to === d.from;
+  if (over && main.scrollTop !== was) d.frame = requestAnimationFrame(() => dragShow(d));
+}
+function dragEnd(drop) {
+  const d = S.qd; if (!d) return; S.qd = null; if (d.frame) cancelAnimationFrame(d.frame); if (!d.on) return;
+  d.line.remove(); document.documentElement.classList.remove("dragging-row"); S.qClick = performance.now();
+  const go = drop && d.to !== d.from; if (!go) d.li.classList.remove("drag"); else moveNext(d.spots, d.from, d.to).then((ok) => { if (!ok) renderQueue(); });      // 놓으면 새 차례가 올 때까지 흐린 채로
+  if (d.late && !go) renderQueue();
+}
+{ const list = $("queue-list"); let busy = "";
+  list.addEventListener("pointerdown", (e) => {
+    const li = e.target.closest("li[data-at]"), grip = e.target.closest(".q-grip"); if (e.button || !li || S.qd || (!grip && (e.pointerType !== "mouse" || e.target.closest("button")))) return;      // 손가락은 손잡이로만: 나머지는 화면을 굴리는 데 씀
+    S.qd = {li, id: e.pointerId, x: e.clientX, y0: e.clientY, y: e.clientY, on: false};
+  });
+  window.addEventListener("pointermove", (e) => {
+    const d = S.qd; if (!d || e.pointerId !== d.id) return; if (!e.buttons) return dragEnd(false); d.y = e.clientY;
+    if (!d.on) { if (Math.hypot(e.clientX - d.x, d.y - d.y0) < 6) return; if (!d.li.isConnected) { S.qd = null; return; } dragStart(d); }
+    if (!d.frame) d.frame = requestAnimationFrame(() => dragShow(d));
+  });
+  window.addEventListener("pointerup", (e) => { const d = S.qd; if (!d || e.pointerId !== d.id) return; if (d.on) { d.y = e.clientY; if (d.frame) cancelAnimationFrame(d.frame); d.frame = 0; const at = $("main").scrollTop; dragShow(d); $("main").scrollTop = at; } dragEnd(true); });
+  for (const ev of ["pointercancel", "blur"]) window.addEventListener(ev, () => dragEnd(false));
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.qd?.on) { e.preventDefault(); e.stopPropagation(); dragEnd(false); } }, true);
+  $("main").addEventListener("scroll", () => { const d = S.qd; if (d?.on && !d.frame) d.frame = requestAnimationFrame(() => dragShow(d)); }, {passive: true});
+  list.addEventListener("click", (e) => { if (S.qClick && performance.now() - S.qClick < 80) { e.preventDefault(); e.stopPropagation(); } S.qClick = 0; }, true);      // 끌고 놓은 것은 누른 것이 아님
+  list.addEventListener("dragstart", (e) => e.preventDefault());                 // 커버 그림이 따로 끌려 나가지 않게
+  list.addEventListener("keydown", async (e) => {
+    const b = e.target.closest(".q-grip"), step = {ArrowUp: -1, ArrowDown: 1}[e.key]; if (!b || !step) return; e.preventDefault();
+    if (busy === S.snap.order) return; const spots = nextSpots(S.snap), from = spots.indexOf(Number(b.dataset.at)), to = from + step; if (from < 0 || to < 0 || to >= spots.length) return;
+    busy = S.snap.order; S.qRow = to; if (!await moveNext(spots, from, to)) { busy = ""; S.qRow = null; }          // 누르고 있어도 한 칸씩: 새 차례가 온 다음에 또
+    document.activeElement?.closest?.(".q-grip")?.scrollIntoView({block: "nearest"});
+  });
 }
 // 반복과 섞기 버튼. 누르는 순서는 칼리 음악봇과 같게 끔, 한 곡, 전체
 const REPEAT = {off: ["반복 꺼짐", "one"], one: ["한 곡 반복 중", "all"], all: ["전체 반복 중", "off"]};
@@ -719,11 +795,13 @@ function renderLock() {
 }
 // 업데이트 버튼에 보일 것. on: 누를 수 있음, hot: 새 버전이 있음, why: 버튼 아래 한 줄, page: 직접 받기도 보여 줌
 const UPD_ICON = {down: "M12 4v11M7 10.5l5 5 5-5M5 20h14", check: "m5 12.5 4.5 4.5L19 7.5", again: "M20 11a8 8 0 1 0-2.3 6.2M20 5v6h-6"};
-function updateLook(u, version) {
+// ask: 방금 "업데이트 확인"을 누름. checking(묻는 중, 적어도 0.6초), newest(없다는 답, 3초)
+function updateLook(u, version, ask) {
   const v = u.latest ? ` ${u.latest}` : "", off = (text, icon = "again", x = {}) => ({text, icon, on: false, ...x}), on = (text, icon, x = {}) => ({text, icon, on: true, ...x});
+  if (ask === "checking" && !u.available) return off("확인하는 중");
   switch (u.state) {
     case "checking": return off("업데이트 확인 중");
-    case "newest": return off(`최신 버전 ${version}`, "check");
+    case "newest": return ask === "newest" ? off("최신 버전이에요", "check", {ver: version}) : on("업데이트 확인", "again", {ver: version});
     case "unknown": return on("업데이트 다시 확인", "again", {why: u.reason});
     case "new": return on(u.auto ? `업데이트${v}` : `새 버전${v} 받으러 가기`, "down", {hot: true});
     case "getting": return off(`받는 중 ${u.percent | 0}%`, "down", {hot: true, percent: u.percent | 0, why: "받는 동안 음악은 계속 나와요. 다 받으면 앱이 꺼졌다 켜져요."});
@@ -735,16 +813,26 @@ function updateLook(u, version) {
   }
 }
 function renderUpdate() {
-  const u = S.snap.update, l = updateLook(u, S.snap.app.version), b = $("upd-btn");
-  b.disabled = !l.on; b.classList.toggle("hot", !!l.hot); b.classList.toggle("bar", l.percent != null); b.style.setProperty("--p", `${l.percent ?? 0}%`);
-  $("upd-text").textContent = l.text; $("upd-icon").setAttribute("d", UPD_ICON[l.icon]);
-  $("upd").title = [l.text, l.why].filter(Boolean).join(". "); b.setAttribute("aria-label", l.text);
+  const u = S.snap.update, l = updateLook(u, S.snap.app.version, S.updAsk), b = $("upd-btn");
+  if (l.hot && S.updHot === false) { S.updHold = true; setTimeout(() => { S.updHold = false; renderUpdate(); }, 800); }      // 확인을 두 번 누른 사람이 모르고 업데이트를 시작하지 않게, 바뀐 버튼은 잠깐 안 눌림
+  S.updHot = !!l.hot; if (!l.hot) S.updHold = false; b.disabled = !l.on || !!S.updHold; b.classList.toggle("hot", !!l.hot); b.classList.toggle("bar", l.percent != null); b.style.setProperty("--p", `${l.percent ?? 0}%`);
+  $("upd-ver").textContent = l.ver || ""; $("upd-ver").hidden = !l.ver; $("upd-text").textContent = l.text; $("upd-icon").setAttribute("d", UPD_ICON[l.icon]);
+  $("upd").title = [l.text, l.ver && `지금 버전 ${l.ver}`, l.why].filter(Boolean).join(". "); b.setAttribute("aria-label", l.ver ? `${l.text}. 지금 버전 ${l.ver}` : l.text);
   $("upd-why").textContent = l.why || ""; $("upd-why").hidden = !l.why; $("upd-page").hidden = !l.page || !u.download;
   $("tk-get").textContent = $("required-go").textContent = u.state === "ready" ? "지금 다시 켜기" : u.auto ? "업데이트" : "받으러 가기"; $("tk-get").disabled = $("required-go").disabled = u.available && !l.on;
   const line = tickerLine(S.snap, S.updateDismissed);
   $("ticker").hidden = !line; $("ticker").classList.toggle("new", !!line?.update); $("tk-get").hidden = !line?.update;
   if (line) setTicker(line.items);
   if (u.required && !locked() && !S.requiredShown) { S.requiredShown = true; show("required-modal"); }
+}
+async function askUpdate() {
+  if (S.updAsk === "checking") return; clearTimeout(S.updT); S.updAsk = "checking"; renderUpdate();
+  const [r] = await Promise.all([call("update_now"), new Promise((ok) => setTimeout(ok, 600))]), u = S.snap.update, small = $("shell").classList.contains("side-rail"); S.updAsk = "";
+  if (r.message) toast(r.message);
+  else if (u.available) toast("새 버전이 있어요. 업데이트를 누르면 바꿔요.");
+  else if (r.said === "newest") { S.updAsk = "newest"; S.updT = setTimeout(() => { S.updAsk = ""; renderUpdate(); }, 3000); if (small) toast("최신 버전이에요."); }
+  else if (small && u.reason) toast(u.reason);
+  renderUpdate();
 }
 function renderGuilds() {
   const s = S.snap, sel = $("share-guild"); sel.replaceChildren();
@@ -863,9 +951,11 @@ function actBtn(k, name, go) {
   return el("button", {type: "button", tabindex: "-1", "data-k": k, title: name, "aria-label": name, onclick: go}, s);
 }
 async function markMsg(room, id, emoji, on) { const r = await call("room_react", {room, msg_id: id, emoji, on}); if (!r.ok && r.message) toast(r.message); }
-async function dropMsg(room, m) {
-  const t = plain(m.text); if (!confirm(`이 글을 지울까요? 모두의 화면에서 사라져요.\n\n${t.length > 80 ? t.slice(0, 80) + "…" : t}`)) return;
-  const r = await call("room_delete", {room, msg_id: m.id}); if (!r.ok && r.message) toast(r.message);
+function dropMsg(room, m) {
+  const t = plain(m.text);
+  ask({title: "이 글을 지울까요?", text: "모두의 화면에서 사라져요.", quote: t.length > 80 ? t.slice(0, 80) + "…" : t, yes: "지우기",
+    there: () => roomOf(room)?.messages.some((x) => x.id === m.id && !x.deleted), back: () => S.roomEls.get(room)?.at.row(m.id),
+    go: async () => { const r = await call("room_delete", {room, msg_id: m.id}); if (!r.ok && r.message) toast(r.message); }});
 }
 function quoteLine(m, r) {
   const q = m.reply; if (q.gone) return el("div", {class: "quote"}, el("span", {class: "wiped", text: GONE[q.gone] || GONE.old}));
@@ -901,7 +991,8 @@ function msgNode(m, report, r) {
     const acts = el("div", {class: "acts"}), txt = el("div", {class: "msg-text"});
     if (canMark(m, r) && !chatMuted()) acts.append(actBtn("emo", "이모지 남기기", (e) => openPop(m, r, e)), actBtn("reply", "답장", () => startReply(r.id, m.id)));
     if (canMark(m, r) && m.mine) acts.append(actBtn("drop", "지우기", () => dropMsg(r.id, m)));
-    if (!m.mine) acts.append(el("button", {type: "button", tabindex: "-1", "data-k": "report", text: "신고", onclick: () => { if (confirm("이 메시지를 관리자에게 신고할까요? 내 화면에서는 바로 가려져요.")) report(); }}));
+    if (!m.mine) acts.append(el("button", {type: "button", tabindex: "-1", "data-k": "report", text: "신고", onclick: () => ask({title: "이 메시지를 관리자에게 신고할까요?", text: "내 화면에서는 바로 가려져요.", yes: "신고",
+      there: () => (r ? roomOf(r.id)?.messages : S.snap.chat?.messages)?.some((x) => x.id === m.id), back: () => (r ? S.roomEls.get(r.id)?.at : oldChat)?.row(m.id), go: report})}));      // 그사이 지운 글도 신고는 됨
     if (m.deleted) { txt.className = "msg-text wiped"; txt.textContent = GONE.deleted; } else renderTextInto(txt, m);
     if (m.reply && r && !m.deleted) body.append(quoteLine(m, r));
     body.append(meta, txt);
@@ -1135,7 +1226,7 @@ function renderSettings() {
   if (s.bg_mode === "color") renderSwatches("bg-color-row", COLORS, s.bg_color, "배경 색", (c) => ({bg_mode: "color", bg_color: c}));
   renderTaste(s); const bar = S.snap.app?.bar ?? null; $("own-bar-row").hidden = bar === null; $("own-bar-why").hidden = !(bar === false && s.own_bar);
   const pressed = (row, now) => { for (const b of document.querySelectorAll(`${row} button`)) { const on = b.dataset.to === now; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } };
-  $("mini-row").hidden = !S.snap.app?.mini; pressed("#mini-row", s.mini_size || "small"); pressed("#close-row", s.close_to || "");
+  $("mini-row").hidden = !S.snap.app?.mini; pressed("#mini-row", s.mini_size || "small"); pressed("#close-row", s.close_to || ""); pressed("#route-row", ["2", "3"].includes(s.yt_route) ? s.yt_route : "1");
   $("close-row").hidden = !S.snap.app?.stay;
   if (document.activeElement !== $("lib-folder")) $("lib-folder").value = s.music_dir || "";
   const row = $("account-row"); row.replaceChildren();
@@ -1419,12 +1510,14 @@ async function keepSplit(v = S.up / S.auto.inner) {                             
 }
 
 // 커버 색 번짐: 64x40 그림에 한 번 그려 흐리고, 가장자리는 투명하게, 글씨가 읽히게 어둡게 눌러 둠
+// 52로 누르는 것만으로는 새빨간 커버가 덜 눌림(숫자는 작아도 눈에는 밝음). 눈이 보는 밝기가 GLOW_TOP을 넘는 곳만 더 눌러서, 가장 흐린 글(--muted)도 4.5 이상으로 읽히게
+const GLOW_TOP = 0.0437, lightOf = (r, g, b) => { const f = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return Math.max(1e-6, 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)); };
 function glowPixels(px, w, h) {
   let a = Float32Array.from(px); const at = (x, y) => (Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))) * 4;
   for (let pass = 0; pass < 3; pass++) for (const [dx, dy] of [[1, 0], [0, 1]]) { const b = new Float32Array(a.length);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) { let s = 0; for (let r = -6; r <= 6; r++) s += a[at(x + r * dx, y + r * dy) + c]; b[(y * w + x) * 4 + c] = s / 13; }
     a = b; }
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, l = 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], f = Math.min(1, 52 / Math.max(1, l));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, l = 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], k = Math.min(1, 52 / Math.max(1, l)), f = k * Math.min(1, Math.sqrt(GLOW_TOP / lightOf(a[i] * k, a[i + 1] * k, a[i + 2] * k)));
     const d = Math.hypot((x / (w - 1) - 0.42) / 0.62, (y / (h - 1) - 0.45) / 0.6);
     for (let c = 0; c < 3; c++) px[i + c] = a[i + c] * f; px[i + 3] = 255 * Math.max(0, 1 - d) ** 0.8; }
 }
@@ -1448,12 +1541,13 @@ function tickerLine(snap, dismissed) {
   return snap.settings?.ticker !== false && news.length ? {update: false, items: news.map((n, i) => i ? n : `${snap.app.version}에서 달라진 것 · ${n}`)} : null;
 }
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+const NEWS_PX = 22;                                                                 // 소식 줄이 1초에 지나가는 거리. 45는 읽기 전에 지나갔음
 function setTicker(items) {
   const key = items.join("|"); if (S.tickerKey !== key) { S.tickerKey = key; S.tickerI = 0; S.tickerItems = items; }
   const text = calm.matches ? items[S.tickerI % items.length] : items.join("   ·   ");
   if ($("tk-a").textContent !== text) { $("tk-a").textContent = $("tk-b").textContent = text; $("tk-view").title = calm.matches ? text : ""; }
   const mv = $("tk-move").style; mv.setProperty("--tk-w", `${$("tk-view").clientWidth}px`);
-  const wide = $("tk-a").offsetWidth; if (wide) mv.setProperty("--tk-s", `${Math.round(wide / 45)}s`);
+  const wide = $("tk-a").offsetWidth; if (wide) mv.setProperty("--tk-s", `${Math.round(wide / NEWS_PX)}s`);
 }
 setInterval(() => { if (calm.matches && S.tickerItems && !$("ticker").hidden) { S.tickerI++; setTicker(S.tickerItems); } }, 8000);   // 움직임을 줄인 PC에서는 한 줄씩 바꿔 보여 줌
 
@@ -1491,8 +1585,20 @@ function setAdv(on) {
 }
 const sizeText = (n) => n < 1e6 ? `${Math.round(n / 1e3)}KB` : n < 1e9 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)}MB` : `${(n / 1e9).toFixed(1)}GB`;
 async function showCache(r) { r = r || await call("cache_info"); if (r.ok) $("cache-size").textContent = `지금 ${sizeText(r.bytes)} 쓰는 중`; }
-function show(id) { $(id).hidden = false; }
+function show(id) { endAsk(); $(id).hidden = false; }
 function hide(id) { $(id).hidden = true; }
+// 지우거나 신고하기 전에 한 번 묻는 창. there: 아직 있는지, back: 누른 버튼이 다시 그려졌으면 키보드가 돌아갈 곳, go: 할 일
+function ask(q) {
+  if (S.ask) return; S.ask = {...q, from: document.activeElement};
+  $("ask-title").textContent = q.title; $("ask-text").textContent = q.text; $("ask-quote").textContent = q.quote || ""; $("ask-quote").hidden = !q.quote; $("ask-yes").textContent = q.yes;
+  $("ask-modal").hidden = false; $("ask-no").focus();
+}
+function endAsk(yes) {
+  const q = S.ask; if (!q) return; S.ask = null; $("ask-modal").hidden = true;
+  if (q.from !== document.body) (q.from?.isConnected ? q.from : q.back())?.focus({preventScroll: true});
+  if (yes && q.there()) q.go();
+}
+function checkAsk() { if (S.ask && !S.ask.there()) endAsk(); }
 async function loadLib() { const r = await call("library"); S.lib = r.files || []; $("lib-msg").textContent = r.message || `${S.lib.length}곡`; renderLib(); }
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch {}
@@ -1544,8 +1650,11 @@ const ACTIONS = {
   stop_together: () => call("stop_together"),
   leave: (a) => { const keep = $("leave-keep").checked; hide("leave-modal"); call("close_app", {mode: a.dataset.to, keep}); if (a.dataset.to === "quit") toast("앱을 끄는 중이에요."); },
   close_to: async (a) => { const r = await call("save_settings", {changes: {close_to: a.dataset.to}}); if (!r.ok) toast(r.message); },
+  yt_route: async (a) => { const r = await call("save_settings", {changes: {yt_route: a.dataset.to}}); if (!r.ok) toast(r.message); },
   mini_size: async (a) => { const r = await call("save_settings", {changes: {mini_size: a.dataset.to}}); if (!r.ok) toast(r.message); },
-  close_modal: () => { if (!$("leave-modal").hidden) call("close_app", {mode: "stay"}); document.querySelectorAll(".modal").forEach((m) => (m.hidden = true)); },
+  ask_no: (a, e) => { if (e.detail < 2) endAsk(); },      // 두 번 누르기의 둘째는 이 창을 보고 누른 것이 아님
+  ask_yes: (a, e) => { if (e.detail < 2) endAsk(true); },
+  close_modal: () => { endAsk(); if (!$("leave-modal").hidden) call("close_app", {mode: "stay"}); document.querySelectorAll(".modal").forEach((m) => (m.hidden = true)); },
   login: async () => { if (Date.now() - (S.loginAt || 0) < 3000) return; S.loginAt = Date.now();   // 빠르게 두 번 누른 건 한 번으로
     $("login-err").textContent = "브라우저에서 디스코드 승인 화면을 열었어요. 승인하고 돌아오세요. 안 보이면 다시 눌러 주세요."; const r = await call("login");
     if (r.reason === "replaced") return;                       // 새로 연 로그인 쪽이 결과를 알려 줌
@@ -1566,7 +1675,7 @@ const ACTIONS = {
   pick_bg: () => $("bg-file").click(), clear_bg: () => call("clear_background"),
   hide_ticker: () => { if (tickerLine(S.snap, S.updateDismissed)?.update) { S.updateDismissed = true; return renderUpdate(); } look({ticker: false}); toast("설정의 화면에서 다시 켤 수 있어요."); },
   check_gate: async () => { $("gate-check").textContent = "확인 중…"; const r = await call("check_gate"); $("gate-check").textContent = r.message; },
-  update_now: async () => { hide("required-modal"); const r = await call("update_now"); if (!r.ok) toast(r.message); },
+  update_now: async () => { hide("required-modal"); if (!S.snap.update.available && ["newest", "unknown", "failed"].includes(S.snap.update.state)) return askUpdate(); const r = await call("update_now"); if (!r.ok) toast(r.message); },
   update_go: async () => { hide("update-modal"); const r = await call("update_now", {confirmed: true}); if (!r.ok) toast(r.message); },
   open_download: async () => { const r = await call("open_download"); if (!r.ok) toast(r.message); },
   pick_files: async () => { const r = await call("pick", {what: "files"}); if (r.unsupported) return toast("이 창에서는 파일 고르기를 못 해요. 내 음악 폴더를 써 주세요.");
@@ -1587,7 +1696,8 @@ document.addEventListener("click", (e) => {
   if (S.boxOpen && e.target.isConnected && !e.target.closest("#live-box, #share-pill")) openShareBox(false);
   if (!e.composedPath?.().some((x) => ["out-panel", "out-btn", "more-out"].includes(x.id))) openOut(false);      // 누른 것이 그새 다시 그려져 사라졌어도
   if (!e.target.closest("#more-panel, #more-btn") && !S.moreDown) openMore(false);      // 배속 막대를 끌다 창 밖에서 놓은 것은 안 닫음
-  const a = e.target.closest("[data-act]"); if (a) { e.preventDefault(); ACTIONS[a.dataset.act]?.(a); return; }
+  const a = e.target.closest("[data-act]"); if (a) { e.preventDefault(); ACTIONS[a.dataset.act]?.(a, e); return; }
+  if (e.target === $("ask-modal")) { if (S.askDown && e.detail < 2) endAsk(); return; }      // 창 안에서 끌다 밖에서 놓은 것은 안 닫음
   const rail = e.target.closest("[data-rail]"); if (rail) { setTab(rail.dataset.rail); togglePanel("aside"); return; }
   if (S.peek && e.target === $("shell")) { S.peek = null; applyPanels(); return; }
   const v = e.target.closest("[data-view]"); if (v) { document.querySelectorAll(".modal").forEach((m) => (m.hidden = true)); setView(v.dataset.view); return; }
@@ -1603,7 +1713,7 @@ document.addEventListener("click", (e) => {
 $("seek").addEventListener("input", () => { S.seeking = true; clearTimeout(S.seekT); S.seekT = setTimeout(endSeek, 4000); const t = cur(); if (t) $("t-pos").textContent = fmt($("seek").value / 1000 * t.duration_ms); });
 for (const ev of ["pointerup", "pointercancel", "blur"]) (ev === "blur" ? $("seek") : document).addEventListener(ev, () => { if (S.seeking) setTimeout(endSeek, 150); });
 $("seek").addEventListener("change", () => { const t = cur(); endSeek(); if (t) call("seek", {pos_ms: Math.round($("seek").value / 1000 * t.duration_ms)}); });
-document.addEventListener("pointerdown", (e) => { S.moreDown = !!e.target.closest("#more-panel"); }, true);
+document.addEventListener("pointerdown", (e) => { S.moreDown = !!e.target.closest("#more-panel"); S.askDown = e.target === $("ask-modal"); }, true);
 $("speed").addEventListener("input", (e) => pickSpeed(Number(e.target.value), 600));
 $("speed").addEventListener("change", (e) => pickSpeed(Number(e.target.value), 250));
 $("volume").addEventListener("input", () => { S.volTouched = true; $("vol-num").textContent = `${$("volume").value}%`; call("set_volume", {v: $("volume").value / 100}); });
@@ -1628,7 +1738,13 @@ $("share-guild-id").addEventListener("change", refreshShareState);
 $("lib-filter").addEventListener("input", renderLib);
 $("room-bar").addEventListener("keydown", (e) => { const b = [...$("room-bar").children], i = b.indexOf(document.activeElement), d = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (d && i >= 0) { e.preventDefault(); b[(i + d + b.length) % b.length].focus(); } });
 $("room-bar").addEventListener("wheel", (e) => { const b = $("room-bar"); if (b.scrollWidth > b.clientWidth && e.deltaY) { b.scrollLeft += e.deltaY; e.preventDefault(); } }, {passive: false});
-document.addEventListener("keydown", (e) => { if (e.key === " " && (document.activeElement.type === "range" || !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) && !document.activeElement.closest(".chat-log button, .react-pop, .replying, .to-end")) { e.preventDefault(); call("toggle"); }
+document.addEventListener("keydown", (e) => {
+  if (S.ask) {
+    if (e.key === "Escape") { e.preventDefault(); return endAsk(); }
+    if (e.key === "Tab") { e.preventDefault(); return $(document.activeElement === $("ask-no") ? "ask-yes" : "ask-no").focus(); }
+    if (e.key === "Enter" && e.repeat) return e.preventDefault();      // 누르고 있던 Enter로 답이 되지 않게
+  }
+  if (e.key === " " && (document.activeElement.type === "range" || !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) && !document.activeElement.closest(".chat-log button, .react-pop, .replying, .to-end, #ask-modal")) { e.preventDefault(); call("toggle"); }
   if (e.key === "Escape" && S.pop) return closePop(true);
   if (!$("recent-menu").hidden && ["Escape", "Tab", "ArrowDown", "ArrowUp"].includes(e.key)) {
     if (e.key === "Tab") return recentLook(false);

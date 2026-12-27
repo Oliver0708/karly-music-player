@@ -1,5 +1,5 @@
 """새 버전 찾기와 받기. GitHub 대신 이 PC 안에 연 가짜 서버를 씀. 앱을 실제로 바꾸는 것은 test_swap.py. (인터넷 필요 없음)"""
-import asyncio, hashlib, os, sys, tempfile
+import asyncio, hashlib, os, sys, tempfile, time
 from pathlib import Path
 from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -33,13 +33,14 @@ class Fake:
     def __init__(self): self.reset()
 
     def reset(self):
-        self.status, self.tag, self.asset, self.data, self.go, self.slow = 200, "v9.9.9", {}, DATA, "https://release-assets.githubusercontent.com/file", 0
+        self.status, self.tag, self.asset, self.data, self.go, self.slow = 200, "v9.9.9", {}, DATA, "https://release-assets.githubusercontent.com/file", 0; self.headers, self.slow_answer = {}, 0
 
     async def api(self, r):
         a = {"name": NAME, "state": "uploaded", "size": len(DATA), "digest": "sha256:" + hashlib.sha256(DATA).hexdigest(),
              "browser_download_url": f"https://github.com/{REPO}/releases/download/{self.tag}/{NAME}", **self.asset}
         body = {"tag_name": self.tag, "html_url": f"https://github.com/{REPO}/releases/tag/{self.tag}", "assets": [{"name": "other.zip"}, {k: v for k, v in a.items() if v is not None}]}
-        return web.json_response(body if self.status == 200 else {}, status=self.status)
+        await asyncio.sleep(self.slow_answer)
+        return web.json_response(body if self.status == 200 else {}, status=self.status, headers=self.headers)
 
     async def move(self, r): return web.Response(status=302, headers={"Location": self.go})
 
@@ -95,6 +96,22 @@ async def main():
     sets["update_url"] = "https://api.github.com/repos/other/karly/releases/latest"; u = new(); u.s.update(available=True, state="new"); u.found = {"latest": "9.9.9"}
     check("설정에서 바꾼 저장소에서는 스스로 받지 않음", u._repo() is None); sets["update_url"] = URL
     u = new(); await u.check(); gh.tag = f"v{APP_VERSION}"; await u.check(); check("릴리스를 거둬들이면 다시 꺼짐", u.s["state"] == "newest" and not u.s["available"]); gh.reset()
+
+    # ---- 업데이트 확인을 누름
+    n = lambda: sum(x.endswith("/latest") for x in Web.asked)
+    gh.tag = f"v{APP_VERSION}"; updater.PRESS_S = 10; u = new(); await u.check(); k = n(); r = await u.press(); check("방금 확인했으면 또 묻지 않고 그 답", n() == k and r["said"] == "newest")
+    u._asked -= 60; r = await u.press(); check("최신일 때 누르면 바로 다시 확인", n() == k + 1 and r["said"] == "newest" and [x for x, _ in u.seen][-2:] == ["checking", "newest"])
+    u._asked -= 60; gh.reset(); r = await u.press(); check("새 버전이 나왔으면 버튼만 바뀌고 받지는 않음", r["said"] == "new" and u.s["state"] == "new" and u.s["latest"] == "9.9.9" and not u.working and not prepared and not any("download" in x for x in Web.asked[-1:]))
+    gh.tag = f"v{APP_VERSION}"; u = new(); await u.check(); k = n(); said = []
+    for _ in range(200): u._asked -= 60; said.append((await u.press())["said"])
+    check("한 시간에 200번 눌러도 20번만 물음", n() - k == 20 and said.count("later") == 180); r = await u.press(); u._asked -= 180; r = await u.press(); check("그러면 언제 확인했는지 말함", "3분 전" in r["message"] or "4분 전" in r["message"], r); u._presses = [t - 3600 for t in u._presses]; check("한 시간이 지나면 다시", (await u.press())["said"] == "newest" and n() - k == 21)
+    gh.slow_answer = .2; u._asked -= 60; k = n(); await asyncio.gather(*(u.press() for _ in range(5))); check("느릴 때 여러 번 눌러도 한 번", n() == k + 1); gh.slow_answer = 0
+    for head, left in (({"Retry-After": "120"}, 120), ({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(int(time.time()) + 600)}, 600), ({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(int(time.time()) + 10 ** 6)}, 3600), ({"Retry-After": "이상함"}, 0)):
+        gh.status, gh.headers = 403, head; u = new(); await u.press() if u.s["state"] == "newest" else await u.check(); check(f"GitHub이 쉬라고 하면 그때까지 쉼({left}초)", abs(max(0, u._held - time.time()) - left) < 3 and u.s["state"] == "unknown", u._held); k = n(); u._asked -= 60; r = await u.press(); await u.check(quiet=True); assert (n() == k and r["said"] == "later") == bool(left), (r, n() - k)
+    gh.reset(); gh.status = 500; u = new(); await u.check(quiet=True); check("저절로 한 확인이 안 되면 말없이 확인 버튼", u.s["state"] == "newest" and not u.s["reason"] and "unknown" not in [x for x, _ in u.seen]); r = await u.press(); check("그때 누르면 최신이라고 하지 않고 진짜로 물음", r["said"] == "unknown" and u.s["reason"]); await u.check(quiet=True); check("눌러서 들은 까닭은 그대로", u.s["state"] == "unknown" and u.s["reason"])
+    gh.reset(); gh.tag = f"v{APP_VERSION}"; u = new(); await u.check(); k = len(u.seen); await u.check(quiet=True); check("저절로 확인할 때 버튼이 깜박이지 않음", "checking" not in [x for x, _ in u.seen[k:]]); gh.reset(); updater.PRESS_S = 0
+    for a, b in (("0.1.10", "0.1.9"), ("0.1.11", "0.1.10"), ("0.2.0", "0.1.10"), ("0.2.0", "0.1.99"), ("v0.1.10", "0.1.9"), ("1.0.0", "0.99.9")): assert updater.newer(a, b) and not updater.newer(b, a) and not updater.newer(a, a), (a, b)
+    check("두 자리 숫자도 맞게 견줌(0.1.10이 0.1.9보다 새것)", True)
 
     # ---- 받을 파일 고르기
     async def refuse(what, word, **asset):
@@ -188,6 +205,14 @@ async def auto(gh, new, finish, sets, share, why, closed):
     room = S.need_space; S.need_space = lambda *a: (_ for _ in ()).throw(S.NoRoom("모자람")); u = await on(lambda u: "new" in [x for x, _ in u.seen]); await asyncio.sleep(.6); check("자리가 모자라면 말없이 버튼만", u.s["state"] == "new" and not mark.exists() and not hand, u.s); S.need_space = room; await off(u)
     why[0] = "권한이 없어요"; n = len(Web.asked); u = await on(lambda u: u.s["state"] == "new"); await asyncio.sleep(.4); check("바꿀 수 없는 자리면 안 받고 지금의 버튼", u.s["state"] == "new" and not any(x.endswith(NAME) for x in Web.asked[n:]) and not u.s["quiet"]); why[0] = ""; await off(u)
     gh.asset = {"state": "new"}; u = await on(lambda u: u.s["state"] == "new"); await asyncio.sleep(.2); check("파일을 올리는 중인 릴리스면 말없이 기다림", "failed" not in [x for x, _ in u.seen]); gh.asset = {}; await until(lambda: u.s["state"] == "ready"); await off(u)
+    # 눌러서 확인
+    gh.tag = f"v{APP_VERSION}"; u = await on(lambda u: u.s["state"] == "newest" and u._fine); gh.reset(); k = len(Web.asked); r = await u.press(); check("알아서 받기를 켰으면 눌러서 찾은 뒤 뒤에서 받음", r["said"] == "new"); await until(lambda: u.s["state"] == "ready"); check("방금의 답을 써서 또 묻지 않음", sum(x.endswith("/latest") for x in Web.asked[k:]) == 2 and "getting" not in [x for x, _ in u.seen], Web.asked[k:]); plan = u.plan; await u.check(); check("받아 둔 뒤에 확인해도 그대로", u.plan == plan and u.s["state"] == "ready"); await off(u)
+    # 한 시간마다. 잠들었다 깨면(시계만 건너뜀) 곧
+    gh.tag = f"v{APP_VERSION}"; ev, sp, U.EVERY_S, U.SPREAD_S = U.EVERY_S, U.SPREAD_S, .3, 0; k = len(Web.asked); u = await on(lambda u: u._fine); u._spread = 0; await asyncio.sleep(1.2); check("저절로 다시 확인함", 3 <= len(Web.asked) - k <= 6, len(Web.asked) - k); await off(u); U.EVERY_S, U.SPREAD_S = ev, sp; assert ev == 3600
+    u = new(); real = U.time.time; t0 = time.monotonic(); job = asyncio.create_task(u._rest(3600)); await asyncio.sleep(.05); jump = [0]; U.time.time = lambda: real() + jump[0]; wf = asyncio.wait_for
+    try:
+        jump[0] = 4000; U.asyncio.wait_for = lambda a, t: wf(a, min(t, .05)); job.cancel(); job = asyncio.create_task(u._rest(3600)); await asyncio.sleep(.12); assert not job.done(); jump[0] = 8000; await wf(asyncio.shield(job), 1); check("잠든 동안 한 시간이 넘었으면 깬 뒤 곧", True)
+    finally: U.time.time, U.asyncio.wait_for = real, wf
     # 뒤에서 받는 중에
     gh.slow = .05; u = await on(lambda u: u.hidden and u._behind.get("percent")); check("뒤에서 받는 중에는 버튼이 그대로", u.s["state"] == "new" and u.s["quiet"]); await u.press(); check("그때 버튼을 누르면 이어서 보여 줌", u.s["state"] == "getting" and u.s["percent"] > 0); await finish(u, "swapping"); check("그러면 다 받고 바로 바꿈", hand == [False]); await off(u)
     gh.slow = .05; u = await on(lambda u: u.hidden and u._behind.get("percent")); await u.stop(); check("뒤에서 받는 중에 끄면 받던 것을 남기지 않음", not S.home().exists() and not hand); await off(u)

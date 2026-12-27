@@ -57,6 +57,8 @@ class Track:
     ready_at: float = 0.0          # 유튜브가 음원 주소를 열어 주는 시각. 그 전에 열면 403
     found_at: float = 0.0          # 음원 주소를 찾은 시각
     checked_at: float = 0.0        # 그 주소가 정말 열리는지 본 시각
+    route: str = ""                # 그 주소를 찾은 루트(ROUTES)와 걸린 시간. 기록에만 씀
+    find_s: float = 0.0
     thumb: str = ""
     skips: list = field(default_factory=list)   # 건너뛸 구간 [(시작, 끝)] ms. 처음 틀 때 찾음(sponsor)
     cuts: list = field(default_factory=list)    # 음악이 아닌 구간을 아는 대로 전부. 건너뛰기를 꺼 두어도 가사 시간을 맞추는 데 씀
@@ -152,6 +154,21 @@ def _ydl_opts() -> dict:
 NOWAIT_CLIENTS = ("visionos", "ios_producer")     # 광고 대기가 없는 유튜브 방식(칼리 음악봇과 같은 목록)
 
 
+# 유튜브에 주소를 물어보는 길. 설정의 yt_route. 어느 것이든 거절당하면 _find_other가 두 방식으로 다시 찾음
+ROUTES = ("1", "2", "3")            # 1: yt-dlp의 기본 방식(visionos, Opus) 먼저 | 2: ios_producer(AAC) 먼저 | 3: 둘을 한꺼번에 물어 먼저 열리는 것
+_route = {"now": "1"}
+
+
+def set_route(value) -> str:
+    """모르는 값(다른 버전이 남긴 설정)은 루트 1."""
+    _route["now"] = str(value) if str(value) in ROUTES else "1"
+    return _route["now"]
+
+
+def _way(way: str) -> dict:
+    return {"extractor_args": {"youtube": {"player_client": [way]}}} if way else {}
+
+
 def _refusal(url: str, headers: dict) -> str:
     """음원 주소가 지금 정말 열리는지. 열리면 빈 글, 아니면 'HTTP 403' 같은 까닭.
     유튜브가 앞 1MB만 열어 주는 주소도 있어서, 앞부분만 물으면 열린 척함. ffmpeg처럼 전체를 청하고 바로 끊음."""
@@ -172,8 +189,7 @@ def _opens(url: str, headers: dict) -> bool:
 def _quick_info(page: str, abr: float, opts: dict, client: str) -> Optional[dict]:
     import yt_dlp
     try:
-        with yt_dlp.YoutubeDL({**opts, "socket_timeout": 10,
-                               "extractor_args": {"youtube": {"player_client": [client]}}}) as ydl:
+        with yt_dlp.YoutubeDL({**opts, "socket_timeout": 10, **_way(client)}) as ydl:
             info = ydl.extract_info(page, download=False)
         ok = (info.get("url") and float(info.get("available_at") or 0) <= time.time()
               and float(info.get("abr") or abr or 0) >= abr * 0.75          # 음질이 많이 떨어지면 안 씀
@@ -211,26 +227,104 @@ def video_id(url: str) -> str:
     return m[1] if m else ""
 
 
+def _tell(route: str, said: str, url: str, seconds: float) -> None:
+    """처음 찾은 주소가 열렸는지 한 곡에 한 줄(루트 3은 방식마다 한 줄). 루트끼리 견줄 수 있게 열린 것도 남김. 주소는 안 남김."""
+    log.info("유튜브 루트 %s: %s (%s), %.1f초", route, "열림" if not said else f"거절당함 {said}" if said in REFUSED else f"열어 보지 못함 {said}", _about(url), seconds)
+
+
+def _ask(query: str, way: str = "") -> dict:
+    import yt_dlp
+    with yt_dlp.YoutubeDL({**_ydl_opts(), **_way(way)}) as ydl:
+        info = ydl.extract_info(query, download=False)
+    if info.get("entries"):
+        info = next(iter(info["entries"]))
+    if way and not str(info.get("url") or "").startswith(("https://", "http://")):
+        raise ValueError("음원 주소를 안 줌")
+    return info
+
+
+# ios_producer가 주소를 주면서도 막힌 곡이라고 적어 준 것 → 기본 방식이 그런 곡에 하는 말. 비었거나 모르는 값은 보통 곡
+_CLOSED = {"private": "Private video", "premium_only": "Music Premium members only", "subscriber_only": "Join this channel to get access to members-only content",
+           "needs_auth": "Sign in to confirm your age"}
+
+
+def _closed(info: dict) -> str:
+    """나이, 로그인, 회원, 결제로 막힌 곡이면 그 까닭. yt-dlp가 영상 페이지에서 읽은 것이라 지역 때문에 막힌 것은 여기서 모름."""
+    age = info.get("age_limit")
+    if isinstance(age, (int, float)) and age >= 18:
+        return _CLOSED["needs_auth"]
+    return _CLOSED.get(str(info.get("availability") or ""), "")
+
+
+def _ask_both(page: str) -> tuple[dict, bool]:
+    """루트 3: 두 방식에 한꺼번에 묻고 먼저 열리는 것을 씀. (찾은 것, 열어 봤는지). 둘 다 안 열리면 기본 방식 것을 그대로(get_ready가 다시 찾음)."""
+    stop, began, spare = threading.Event(), time.monotonic(), None
+
+    def one(way: str) -> tuple[dict, str]:
+        info = _ask(page, way)
+        if way and _closed(info):                           # 여기 것은 안 쓰고, 같이 물은 기본 방식의 답을 따름
+            raise ValueError(_closed(info))
+        left = float(info.get("available_at") or 0) - time.time()
+        if stop.is_set() or (left > 0.2 and stop.wait(min(left, WAIT_MAX_S) + 0.3)):
+            return info, "늦음"
+        said = _refusal(info["url"], info.get("http_headers") or {}) if info.get("url") else "음원 주소를 안 줌"
+        if not stop.is_set():
+            _tell("3", said, info.get("url") or "", time.monotonic() - began)
+        return info, said
+    pool = ThreadPoolExecutor(2)
+    try:
+        jobs = [pool.submit(one, w) for w in ("", "ios_producer")]
+        for job in as_completed(jobs):
+            e = job.exception()
+            if e:
+                log.info("유튜브 루트 3: %s 방식은 안 됨: %s", "기본" if job is jobs[0] else "ios_producer", clean_error(e))
+                if job is jobs[0] and _is_shut(e):          # 유튜브가 안 보여 주는 곡: 다른 방식으로 돌아가지 않음
+                    raise e
+                continue
+            info, said = job.result()
+            if not said:
+                return info, True
+            if spare is None or job is jobs[0]:
+                spare = info
+        if spare is None:
+            raise jobs[0].exception()
+        return spare, False
+    finally:
+        stop.set()
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
 def from_web(query: str) -> Track:
     """유튜브 등 링크나 검색어 → 곡. 칼리처럼 yt-dlp로 음원 주소를 찾음. 검색어와 스포티파이 링크는 원곡을 골라서."""
-    import yt_dlp
     if not search.is_link(query) or search.SPOTIFY.match(query):
         query = (search.spotify_query(query) if search.is_link(query) else None) or query
         try:
             query = search.find_song(query) or query
         except Exception:
             pass                            # 고르지 못하면 유튜브의 첫 결과(default_search)
-    with yt_dlp.YoutubeDL(_ydl_opts()) as ydl:
-        info = ydl.extract_info(query, download=False)
-    if info.get("entries"):
-        info = next(iter(info["entries"]))
-    page = info.get("webpage_url") or info.get("original_url") or ""
-    quick = skip_wait(info, page, _ydl_opts())
-    opened = quick is not info              # 대기 없는 방식으로 찾은 것은 열어 본 것
-    if opened:                              # 제목·앨범은 처음 찾은 것, 음원 주소만 바꿈
-        info = {**info, **{k: quick.get(k) for k in ("url", "http_headers", "available_at", "abr", "acodec")}}
+    route, began = _route["now"], time.monotonic()
+    if route == "3" and video_id(query):
+        info, opened = _ask_both(query)
+    else:
+        info = None
+        if route == "2" and (video_id(query) or not search.is_link(query)):
+            try:
+                info = _ask(query, "ios_producer")
+            except Exception as e:          # 못 보는 곡인지도 기본 방식의 답으로 앎
+                log.info("유튜브 루트 2: ios_producer 방식은 안 됨: %s. 기본 방식으로", clean_error(e))
+            if info and _closed(info):      # 루트 1에서처럼 틀지 않음. 다시 묻지도 않음
+                log.info("유튜브 루트 2: 막힌 곡이라고 적혀 있어서 안 틂: %s", _closed(info))
+                raise AudioError(_closed(info), tried=True)
+        info = info or _ask(query)
+        page = info.get("webpage_url") or info.get("original_url") or ""
+        quick = skip_wait(info, page, _ydl_opts())
+        opened = quick is not info          # 대기 없는 방식으로 찾은 것은 열어 본 것
+        if opened:                          # 제목·앨범은 처음 찾은 것, 음원 주소만 바꿈
+            info = {**info, **{k: quick.get(k) for k in ("url", "http_headers", "available_at", "abr", "acodec")}}
+            _tell(route, "", info["url"], time.monotonic() - began)
     t = _track_from_info(info)
     t.checked_at = t.found_at if opened else 0.0
+    t.route, t.find_s = route, time.monotonic() - began
     return t
 
 
@@ -292,9 +386,10 @@ def refresh(track: Track) -> Track:
     track.src, track.headers = fresh.src, fresh.headers
     if not track.fmt:                       # 목록에서 온 곡: 이제야 자세한 정보를 앎
         track.page_url = fresh.page_url or track.page_url      # 스포티파이 링크로 담은 곡은 여기서 유튜브 주소를 앎
-        track.title, track.artist, track.album, track.fmt = fresh.title, fresh.artist, fresh.album, fresh.fmt
+        track.title, track.artist, track.album = fresh.title, fresh.artist, fresh.album
         track.duration_ms = fresh.duration_ms or track.duration_ms
         track.thumb = track.thumb or fresh.thumb
+    track.fmt, track.route, track.find_s = fresh.fmt, fresh.route, fresh.find_s      # 루트를 바꾸면 음질도 달라짐
     track.ready_at, track.found_at, track.checked_at = fresh.ready_at, fresh.found_at, fresh.checked_at
     return track
 
@@ -321,12 +416,15 @@ def get_ready(track: Track, on_wait=None) -> Track:
         if not track.src or time.time() - track.checked_at < CHECKED_S or time.time() < _trust["until"]:
             track.checked_at = max(track.checked_at, track.found_at)
             return track
+        first, began = track.checked_at < track.found_at, time.monotonic()
         said = _refusal(track.src, track.headers)
         for _ in range(2 if left > 0.2 else 0):                         # 광고 시간은 1~2초쯤 어긋나기도 함
             if said not in REFUSED:
                 break
             time.sleep(1.5)
             said = _refusal(track.src, track.headers)
+        if first and track.route in ("1", "2") and video_id(track.page_url):      # 루트 3은 찾으면서 남겼음
+            _tell(track.route, said, track.src, track.find_s + time.monotonic() - began)
         if said in REFUSED:
             if on_wait:
                 on_wait(0.0)
@@ -348,6 +446,11 @@ _SHUT = re.compile(r"\bcountr|\bregion|\bage\b|sign in|log ?in|join this|members
 _trust = {"until": 0.0}             # 미리 열어 보기가 틀렸을 때(거절이라는데 실제로는 틀림) 이때까지 안 봄
 
 
+def _is_shut(e) -> bool:
+    """지워졌거나 로그인, 나이, 지역 때문에 막힌 곡."""
+    return why(e) in ("gone", "refused") or bool(_SHUT.search(str(e)))
+
+
 class _NoWay(Exception):
     """이 방식으로 찾은 주소는 모두 거절당함."""
 
@@ -362,7 +465,7 @@ def _about(url: str) -> str:
 def _find_way(page: str, way: str, tries: int, stop: threading.Event) -> dict:
     """한 방식으로 주소를 찾아 정말 열리는 것만 돌려줌."""
     import yt_dlp
-    opts = {**_ydl_opts(), "socket_timeout": 10, **({"extractor_args": {"youtube": {"player_client": [way]}}} if way else {})}
+    opts = {**_ydl_opts(), "socket_timeout": 10, **_way(way)}
     for n in range(tries):
         if stop.is_set():
             break
@@ -384,10 +487,12 @@ def _find_way(page: str, way: str, tries: int, stop: threading.Event) -> dict:
 def _find_other(track: Track, said: str) -> None:
     """거절당한 주소 대신 정말 열리는 것을 여러 방식으로 한꺼번에 찾아 곡에 넣음."""
     import yt_dlp
-    log.warning("유튜브가 음원 주소를 거절함: %s (%s), 찾은 지 %d초, yt-dlp %s. 다른 방법으로 다시 찾음", said, _about(track.src),
-                time.time() - track.found_at, getattr(getattr(yt_dlp, "version", None), "__version__", "?"))
+    log.warning("유튜브가 음원 주소를 거절함: %s (%s), 찾은 지 %d초, yt-dlp %s, 루트 %s. 다른 방법으로 다시 찾음", said, _about(track.src),
+                time.time() - track.found_at, getattr(getattr(yt_dlp, "version", None), "__version__", "?"), track.route or "?")
     page, stop, began, got, errors = track.page_url, threading.Event(), time.monotonic(), None, []
     ways = OTHER_WAYS if video_id(page) else OTHER_WAYS[:1]
+    if _about(track.src).startswith("ios"):                        # 루트 2: 처음 것이 다른 방식이었으니 기본 방식은 한 번 더. 어느 루트든 기본 방식을 네 번까지
+        ways = tuple((w, n if w else n + 1) for w, n in ways)
     pool = ThreadPoolExecutor(len(ways)) if page else None
     try:
         jobs = [pool.submit(_find_way, page, *w, stop) for w in ways] if pool else []
@@ -395,7 +500,7 @@ def _find_other(track: Track, said: str) -> None:
             if job is not jobs[0] and not job.exception():
                 wait(jobs[:1], timeout=BETTER_S)
             bad = jobs[0].exception() if jobs[0].done() else None
-            if bad and (why(bad) in ("gone", "refused") or _SHUT.search(str(bad))):      # 지워졌거나 로그인, 나이, 지역 때문에 막힌 곡: 돌아가지 않음
+            if bad and _is_shut(bad):                # 돌아가지 않음
                 raise AudioError(str(bad), tried=True)
             good = next((j for j in jobs if j.done() and not j.exception()), None)
             if good:
@@ -413,13 +518,14 @@ def _find_other(track: Track, said: str) -> None:
     if got:
         track.src, track.headers, track.fmt = got["url"], dict(got.get("http_headers") or {}), _fmt(got)
         track.ready_at, track.found_at = float(got.get("available_at") or 0), time.time()
-        log.info("다시 찾은 주소로 틂: %s, %s, %.1f초 걸림", _about(track.src), track.fmt, time.monotonic() - began)
+        log.info("다시 찾은 주소로 틂: 루트 %s, %s, %s, %.1f초 걸림", track.route or "?", _about(track.src), track.fmt, time.monotonic() - began)
     elif not _refusal(track.src, track.headers):    # 처음 주소가 그새 열림(광고 시간이 알려진 것보다 길었음)
         log.info("처음 주소가 %.1f초 뒤에 열림", time.monotonic() - began)
     elif _really_opens(track):                      # 열어 보기가 틀렸음: 노래가 먼저라 한동안 그냥 틂
         _trust["until"] = time.time() + 6 * 3600
         log.warning("거절당했다던 주소가 실제로는 열림: 6시간 동안 미리 열어 보지 않음")
     else:
+        log.info("다시 찾아도 못 엶: 루트 %s, %.1f초 걸림", track.route or "?", time.monotonic() - began)
         net = next((e for e in errors if why(e) == "net"), None) if not any(isinstance(e, _NoWay) for e in errors) else None
         raise AudioError(str(net) if net else f"{said}, 다른 방법으로도 못 찾음", tried=True)
 

@@ -9,18 +9,23 @@ import ctypes
 import logging
 import threading
 import time
-from typing import Callable
+from typing import Callable, Optional
 
 from . import frame
 
 log = logging.getLogger("karly.tray")
 PLAYER = True                          # False면 아이콘을 누를 때 큰 창이 바로 열리고, 메뉴의 색만 남음
 FIRST_S, LATER_S = 6.0, 2.5            # 이 안에 안 뜨면 큰 창을 엶(처음에는 창을 만드느라 더 걸림)
+LID_S = 0.3                            # 숨은 아이콘 창이 닫히기를 기다리는 시간. 그래도 있으면 비켜서 엶
 WIDTHS = (290, 340)                    # 작게, 크게(mini.html의 body 너비와 같음)
 
 
-def place(bounds: tuple, work: tuple, at: tuple, size: tuple, s: float) -> tuple[int, int]:
-    """작은 플레이어의 왼쪽 위 자리. bounds는 화면, work는 작업표시줄을 뺀 자리, at은 누른 곳(왼쪽, 위, 오른쪽, 아래)."""
+OVERFLOW = ("TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow")      # ^를 누르면 나오는 숨은 아이콘 창: 윈도우 11, 10
+
+
+def place(bounds: tuple, work: tuple, at: tuple, size: tuple, s: float, lid: Optional[tuple] = None) -> tuple[int, int]:
+    """작은 플레이어의 왼쪽 위 자리: 시계나 소리 조절 창처럼 작업표시줄에 붙은 구석. bounds는 화면, work는 작업표시줄을 뺀 자리, at은 누른 곳,
+    lid는 아직 열려 있는 숨은 아이콘 창(왼쪽, 위, 오른쪽, 아래). 그 창은 늘 앱보다 앞에 있어서, 겹치면 그 위나 옆으로 비킴."""
     (l, t, r, b), (wl, wt, wr, wb), (x, y), (w, h) = bounds, work, at, size
     gap = round(8 * s)
     if work == bounds:                                     # 작업표시줄이 숨는 설정: 누른 곳에서 가까운 쪽에 있다고 봄
@@ -29,12 +34,30 @@ def place(bounds: tuple, work: tuple, at: tuple, size: tuple, s: float) -> tuple
         wl, wt, wr, wb = wl + bar * (near == "l"), wt + bar * (near == "t"), wr - bar * (near == "r"), wb - bar * (near == "b")
     else:
         near = "b" if wb < b else "t" if wt > t else "l" if wl > l else "r"
-    left, top = x - w // 2, y - h // 2
-    if near in "bt":
-        top = wb - gap - h if near == "b" else wt + gap
-    else:
-        left = wl + gap if near == "l" else wr - gap - w
-    return max(wl + gap, min(left, wr - gap - w)), max(wt + gap, min(top, wb - gap - h))
+    x0, y0, x1, y1 = wl + gap, wt + gap, wr - gap - w, wb - gap - h                      # 놓을 수 있는 자리의 끝
+    left, top = x0 if near == "l" else x1, y0 if near == "t" else y1                     # 시계가 있는 구석
+
+    def clear(px: int, py: int) -> bool:
+        return px >= x0 and py >= y0 and px <= x1 and py <= y1 and (px + w <= lid[0] or px >= lid[2] or py + h <= lid[1] or py >= lid[3])
+    if lid and not clear(left, top):
+        over, beside = (left, lid[3] + gap if near == "t" else lid[1] - gap - h), (lid[2] + gap if near == "l" else lid[0] - gap - w, top)
+        left, top = next((p for p in (over, beside) if clear(*p)), (left, top))
+    return max(x0, left), max(y0, top)
+
+
+def overflow() -> Optional[tuple]:
+    """지금 보이는 숨은 아이콘 창의 자리. 없으면 None."""
+    u = ctypes.windll.user32
+    u.FindWindowW.restype, u.FindWindowW.argtypes = ctypes.c_void_p, (ctypes.c_wchar_p, ctypes.c_wchar_p)
+    for name in OVERFLOW:
+        h = u.FindWindowW(name, None)
+        if not h or not u.IsWindowVisible(ctypes.c_void_p(h)):
+            continue
+        gone, box = ctypes.c_int(0), (ctypes.c_long * 4)()
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(ctypes.c_void_p(h), 14, ctypes.byref(gone), 4)      # 윈도우가 안 보이게 가려 둔 창
+        if not gone.value and u.GetWindowRect(ctypes.c_void_p(h), box) and box[2] > box[0] and box[3] > box[1]:
+            return tuple(box)
+    return None
 
 
 class Mini:
@@ -44,6 +67,8 @@ class Mini:
         self.up = self.ending = self.focused = False
         self.asked = self.hid = 0.0                        # 열어 달라고 한 때, 숨긴 때
         self.bad, self.drawn = 0, False
+        self.lid = None                                    # 열 때 비켜야 했던 숨은 아이콘 창
+        self.anchor = None                                 # 보이지 않는 창(_front)
         self.at, self.size, self.timer = (0, 0), (WIDTHS[0], 241), None
 
     # ---- 아이콘을 누름(창과 같은 스레드)
@@ -61,6 +86,7 @@ class Mini:
             import System.Windows.Forms as Forms
             p = Forms.Cursor.Position
             self.at, self.asked = (p.X, p.Y), now
+            self._front()
             first = self.form is None
             if first:
                 self.drawn = False
@@ -72,6 +98,26 @@ class Mini:
             t.start()
         except Exception as e:
             self._fail(e)
+
+    def _front(self) -> None:
+        """누른 바로 그때 보이지 않는 창으로 앞을 차지해 둠(윈도우의 아이콘 메뉴가 하는 것과 같음). 숨은 아이콘 창이 닫히고,
+        화면을 다 그린 뒤에 여는 작은 플레이어도 앞으로 나올 수 있음(윈도우는 뒤에 있던 앱이 늦게 앞으로 나오는 것을 막음)."""
+        try:
+            if self.anchor is None:
+                import System.Windows.Forms as Forms
+                a = Forms.NativeWindow()
+                a.CreateHandle(Forms.CreateParams())
+                self.anchor = a
+            ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(int(self.anchor.Handle.ToInt64())))
+        except Exception as e:                             # 안 돼도 비켜서 여는 것이 남아 있음
+            log.warning("작은 플레이어를 미리 앞으로: %s %s", type(e).__name__, e)
+
+    def _lid(self) -> Optional[tuple]:
+        try:
+            return overflow()
+        except Exception as e:
+            log.warning("숨은 아이콘 창을 못 봄: %s %s", type(e).__name__, e)
+            return None
 
     def big(self) -> None:
         """큰 창 열기."""
@@ -167,6 +213,13 @@ class Mini:
         form = self.form
         if form is None or not (self.asked or self.up):
             return
+        lid = self._lid() if not self.up else None
+        if lid and time.monotonic() - self.asked < LID_S:                # 닫히는 중일 수 있음. 조금 있다 다시
+            again = threading.Timer(0.03, self._ui, (self._reveal,))
+            again.daemon = True
+            return again.start()
+        if not self.up:
+            self.lid = lid                                 # 열려 있는 동안 크기가 바뀌어도 같은 자리에서
         import System.Windows.Forms as Forms
         from System.Drawing import Point, Rectangle
         u, h = ctypes.windll.user32, int(form.Handle.ToInt64())
@@ -175,7 +228,7 @@ class Mini:
         s = u.GetDpiForWindow(ctypes.c_void_p(h)) / 96 or 1.0
         work = box(screen.WorkingArea)
         size = round(self.size[0] * s), min(round(self.size[1] * s), work[3] - work[1] - round(16 * s))
-        form.Bounds = Rectangle(*place(box(screen.Bounds), work, self.at, size, s), *size)
+        form.Bounds = Rectangle(*place(box(screen.Bounds), work, self.at, size, s, self.lid), *size)
         if not self.up:
             self.asked, self.up, self.bad = 0.0, True, 0
             u.GetAsyncKeyState(1), u.GetAsyncKeyState(2)   # 아이콘을 누른 것은 잊음

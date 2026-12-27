@@ -26,7 +26,7 @@
     <button class="nav-item" data-view="settings" title="설정"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>설정</span></button>
     <div class="grow"></div>
     <div class="upd" id="upd">
-      <button class="upd-btn" id="upd-btn" data-act="update_now" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path id="upd-icon" d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><span id="upd-text">업데이트 확인 중</span></button>
+      <button class="upd-btn" id="upd-btn" data-act="update_now" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path id="upd-icon" d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><span id="upd-text">업데이트 확인 중</span><small id="upd-ver" hidden></small></button>
       <p class="upd-why" id="upd-why" role="status" hidden></p>
       <button class="link-btn upd-page" id="upd-page" data-act="open_download" hidden>받는 곳 열기</button>
     </div>
@@ -217,6 +217,14 @@
         <h3>소리</h3>
         <label>곡이 저절로 넘어갈 때 겹치기<span class="field fade"><input id="s-fade_s" type="range" min="0" max="15" step="1" value="5"><output id="fade-num" for="s-fade_s">5초</output></span></label>
         <p class="muted small" id="fade-note"></p>
+        <div class="set-group" id="route-row"><div class="set-label">유튜브에서 곡을 받는 길</div>
+          <div class="seg" role="group" aria-label="유튜브에서 곡을 받는 길" aria-describedby="route-note"><button data-act="yt_route" data-to="1">루트 1</button><button data-act="yt_route" data-to="2">루트 2</button><button data-act="yt_route" data-to="3">루트 3</button></div>
+          <ul class="muted small routes" id="route-note">
+            <li><b>루트 1</b> 음질이 조금 더 좋아요. 가끔 막혀서 1~3초 늦게 나와요. 지금까지 쓰던 길이에요.</li>
+            <li><b>루트 2</b> 다른 길을 먼저 써요. 음질이 조금 낮고, 정말 덜 막히는지는 써 봐야 알아요.</li>
+            <li><b>루트 3</b> 두 길에 같이 물어서 먼저 열리는 걸로 틀어요. 곡마다 음질이 조금 다르고, 두 배로 물어서 오히려 더 막힐 수도 있어요.</li>
+          </ul>
+          <p class="muted small">어느 길이든 막히면 다른 길로 다시 찾아요. 지금 곡과 이미 준비한 다음 곡은 그대로이고, 그 뒤부터 바뀌어요.</p></div>
         <label class="check" id="mp3-row"><input type="checkbox" id="s-mp3"> 곡 메뉴에 'MP3로 저장' 보이기 (내 음악 폴더에 저장하고, 안 골랐으면 다운로드 폴더에 둬요. 저장한 파일은 앱을 지워도 남아요)</label>
       </div>
       <div class="card">
@@ -351,6 +359,16 @@
 </div>
 
 <!-- 공유 창 -->
+<!-- 지우기, 신고 전에 한 번 묻기 -->
+<div class="modal" id="ask-modal" hidden role="alertdialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-text ask-quote">
+  <div class="dialog small">
+    <h2 id="ask-title"></h2>
+    <p class="muted" id="ask-text"></p>
+    <p class="ask-quote" id="ask-quote" hidden></p>
+    <div class="dialog-actions"><button class="btn ghost" data-act="ask_no" id="ask-no">취소</button><button class="btn danger" data-act="ask_yes" id="ask-yes">지우기</button></div>
+  </div>
+</div>
+
 <div class="modal" id="share-modal" hidden role="dialog" aria-label="음악 공유">
   <div class="dialog">
     <h2>음악 공유</h2>
@@ -382,6 +400,18 @@
     <pre class="copied" id="copied-text"></pre>
     <p class="muted small" id="copied-note">디스코드 채팅창에 붙여넣으면 돼요.</p>
     <div class="dialog-actions"><button class="btn ghost" data-act="copy_link">다시 복사</button><button class="btn" data-act="close_modal">닫기</button></div>
+  </div>
+</div>
+
+<!-- 장르 옮기기 -->
+<div class="modal" id="genre-modal" hidden role="dialog" aria-modal="true" aria-labelledby="genre-title">
+  <div class="dialog small">
+    <h2 id="genre-title">어느 장르로 옮길까요?</h2>
+    <div class="share-track" id="genre-song"></div>
+    <div class="row"><button class="btn ghost small" id="genre-back">알아서 나누기로 되돌리기</button></div>
+    <div class="pl-choices genre-choices" id="genre-choices"></div>
+    <p class="muted small">이 곡만 옮기고, 앱을 껐다 켜도 그대로예요.</p>
+    <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">닫기</button></div>
   </div>
 </div>
 

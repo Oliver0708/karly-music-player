@@ -6,13 +6,16 @@
 from __future__ import annotations
 
 import logging
+import re
+import unicodedata
 import urllib.error
 import urllib.parse
 from collections import Counter
+from functools import lru_cache
 from typing import Optional
 
 from .net import get_json
-from .titles import channel_artist, guesses, key, outside
+from .titles import _BRACKET, channel_artist, guesses, key, outside
 
 log = logging.getLogger("karly.genres")
 API = "https://itunes.apple.com/search?"
@@ -31,6 +34,7 @@ GROUPS = (
     ("애니", ("anime", "애니")),
     ("OST", ("soundtrack", "original score", "musicals", "disney", "사운드트랙")),
     ("캐럴", ("holiday", "christmas", "캐럴", "크리스마스")),
+    ("코미디", ("comedy", "novelty", "코미디")),
     ("트로트", ("trot", "트로트")),
     ("발라드", ("ballad", "발라드")),
     ("댄스·전자음악", ("dance", "electronic", "house", "techno", "trance", "dubstep", "ambient", "댄스", "일렉트로")),
@@ -40,6 +44,26 @@ GROUPS = (
     ("연주곡", ("instrumental", "new age", "easy listening", "뉴에이지")),
     ("팝", ("pop", "vocal", "adult contemporary", "팝")),
 )
+
+
+COVER = "커버"
+NAMES = (*(name for name, _ in GROUPS), COVER)      # 직접 옮길 수 있는 목록
+
+# 제목에 또렷하게 적힌 것. 애플은 한국 곡을 거의 다 K-Pop으로 돌려줘서 이것이 먼저임.
+# 보통 제목에 든 낱말(Run for Cover, Cover Girl, Lost)과 헷갈리지 않게, 괄호 안이거나 "Cover by"처럼 뜻이 하나인 모양만 봄
+_COVER_IN = re.compile(r"^(?:.*[\s\-/|:·])?cover(?:ed)?(?:\s+by\b.*|\s+ver(?:sion)?\.?|\s*곡)?$|커버\s*(?:곡|송|버전|ver(?:sion)?\.?|by\b.*)?$|불러\s?(?:보았|봤)다", re.I)
+_COVER_ANY = re.compile(r"\bcover\s+by\s|[|/]\s*covered\s+by\s|(?<=\S)\s커버(?:곡|송)?\s*$|歌ってみた", re.I)
+_NOT_COVER = re.compile(r"\b(?:album|book|magazine|single|front|back|under|no|for|and|take|the|a|dance|choreo\w*)\s+cover|(?:앨범|북|책|표지|이불|댄스|안무)\s*커버|커버\s*댄스", re.I)      # 춤 커버는 소리가 원곡임
+_OST = re.compile(r"(?<![A-Za-z])(?:OST|O\.S\.T\.?)(?![A-Za-z])|(?i:\boriginal\s+sound\s?track\b|\bost\s*(?:part|pt|vol)\b|오리지널\s*사운드\s?트랙)")
+
+
+@lru_cache(2000)
+def marked(title: str) -> str:
+    """제목만 보고 아는 목록: 커버, OST. 아니면 빈 글. 둘 다 적혀 있으면 부른 사람이 다른 것이라 커버."""
+    t = unicodedata.normalize("NFKC", title or "")
+    if not _NOT_COVER.search(t) and (any(_COVER_IN.search(b[1:-1].strip()) for b in _BRACKET.findall(t)) or _COVER_ANY.search(_BRACKET.sub(" ", t))):
+        return COVER
+    return "OST" if _OST.search(t) else ""
 
 
 def group(genre: str) -> str:
@@ -55,7 +79,7 @@ def terms(song: dict) -> list[tuple[str, str]]:
 
 
 def choose(rows, song: dict, artist: str, title: str) -> str:
-    """답 가운데 이 곡의 장르. 곡이 없으면 같은 가수의 다른 곡에서 가장 흔한 장르. 둘 다 아니면 빈 글(엉뚱한 장르보다 나음)."""
+    """답 가운데 이 곡의 장르. 곡이 없으면 같은 가수의 다른 곡이 둘 이상이고 절반 넘게 같은 장르일 때 그것. 아니면 빈 글(엉뚱한 장르보다 나음)."""
     whole, want = key(song.get("title", "") + song.get("artist", "")), key(title)
     who_all = [w for w in (key(artist), key(channel_artist(song.get("artist", "")))) if w]
     best, others = None, Counter()
@@ -65,11 +89,11 @@ def choose(rows, song: dict, artist: str, title: str) -> str:
         genre, who = r["primaryGenreName"].strip(), key(str(r.get("artistName") or ""))
         full = str(r.get("trackName") or "")
         names = {key(full), key(outside(full))} - {""}
-        mine = bool(who) and (who in whole or any(w in who or who in w for w in who_all))
-        if mine:
+        mine = who in who_all or (len(who) > 1 and (who in whole or any(len(w) > 1 and (w in who or who in w) for w in who_all)))      # 한 글자 이름(비, U)은 똑같을 때만
+        if who in who_all:
             others[genre] += 1
         same = want in names
-        if not names or not (same or any((len(n) > 1 and n in whole) or want in n for n in names)):
+        if not names or not (same or any((len(n) > 1 and n in whole) or (len(want) > 1 and want in n) for n in names)):
             continue
         ms, dur = r.get("trackTimeMillis"), song.get("duration_ms", 0)
         diff = abs(ms - dur) if isinstance(ms, (int, float)) and dur else FAR_MS
@@ -79,7 +103,10 @@ def choose(rows, song: dict, artist: str, title: str) -> str:
         rank = (mine, same, -min(diff, FAR_MS), -i)
         if best is None or rank > best[0]:
             best = (rank, genre)
-    return best[1] if best else others.most_common(1)[0][0] if others else ""
+    if best:
+        return best[1]
+    genre, n = others.most_common(1)[0] if others else ("", 0)
+    return genre if n >= 2 and n * 2 > sum(others.values()) else ""
 
 
 def ask(song: dict, artist: str, title: str) -> str:

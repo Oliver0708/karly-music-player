@@ -50,7 +50,7 @@ body{display:flex;flex-direction:column}
 /* 업데이트 버튼: 최신이면 흐리게 꺼져 있고, 새 버전이 있으면 색이 켜짐 */
 .upd{flex:none;display:flex;flex-direction:column;gap:4px;margin:8px 0 4px}
 .upd-btn{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--card);color:var(--sub);font-size:12px;text-align:left}
-.upd-btn svg{width:16px;height:16px;flex:none}.upd-btn span{min-width:0;overflow-wrap:anywhere}
+.upd-btn small{margin-left:auto;flex:none;font-size:11px;font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums}.upd-btn svg{width:16px;height:16px;flex:none}.upd-btn span{min-width:0;overflow-wrap:anywhere}
 .upd-btn:disabled{cursor:default;color:var(--muted)}.upd-btn:not(:disabled):hover{background:var(--hover)}
 .upd-btn.hot:not(:disabled){background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}.upd-btn.hot:not(:disabled):hover{filter:brightness(1.08)}
 .upd-btn.bar{position:relative;overflow:hidden;color:var(--text);border-color:var(--accent-text)}.upd-btn.bar>*{position:relative}
@@ -194,6 +194,8 @@ input:focus,select:focus{outline:2px solid var(--pt-focus,#5b4b99);outline-offse
 @media (prefers-reduced-motion:reduce){.queue-now.on .eq i{animation:none}}
 .track-list li.list-head{min-height:0;padding:14px 10px 4px}.track-list li.list-head:hover{background:none}
 .track-list li:hover{background:var(--hover)}.track-list li.current{background:var(--card2)}
+#queue-list{position:relative}.q-grip{flex:none;width:22px;height:36px;margin:0 -6px 0 -6px;padding:0;border:0;border-radius:6px;background:none;color:var(--muted);cursor:grab;touch-action:none;display:grid;place-items:center}.q-grip svg{width:18px;height:18px;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}.q-grip:hover,.track-list li.drag .q-grip{color:var(--text)}.q-grip:focus-visible{outline:2px solid var(--accent-text);outline-offset:-1px;color:var(--text)}
+.track-list li.drag{opacity:.45}.q-line{position:absolute;left:6px;right:6px;top:-1px;height:2px;border-radius:1px;background:var(--accent-text);pointer-events:none}html.dragging-row,html.dragging-row *{cursor:grabbing!important;user-select:none;-webkit-user-select:none}
 .tl-main{flex:1;min-width:0;display:flex;flex-direction:column;cursor:pointer}
 .tl-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tl-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -266,6 +268,7 @@ input:focus,select:focus{outline:2px solid var(--pt-focus,#5b4b99);outline-offse
 .dialog{width:520px;max-width:calc(100vw - 40px);background:#15151B;border:1px solid #2b2b35;border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:12px;max-height:90vh;overflow:auto}
 .dialog.small{width:420px}
 .dialog h2{margin:0;font-size:18px}
+.ask-quote{margin:0;padding:10px 12px;border-radius:8px;background:#1B1B23}#ask-title,.ask-quote{overflow-wrap:anywhere}
 .dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
 .share-track{color:var(--sub)}
 .share-opt{display:flex;flex-direction:column;gap:6px;text-align:left;background:#1B1B23;border:1px solid #2a2a35;border-radius:10px;padding:14px;color:var(--text)}
@@ -339,6 +342,7 @@ body:has(.sel-bar:not([hidden])) .toasts{bottom:calc(112px + var(--bar))}
 .genres{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .genre{height:72px;border:1px solid var(--line2);border-radius:12px;background:var(--card);color:var(--text);font-size:16px;font-weight:700}.genre:hover:not(:disabled){background:var(--card2)}.genre:disabled{opacity:.45;cursor:default}
 .pl-choices{display:flex;flex-direction:column;gap:6px;max-height:240px;overflow:auto}
+.genre-choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));max-height:min(340px,46vh)}.pl-choice.on{border-color:var(--accent-text)}#genre-modal .row:has(#genre-back[hidden]){display:none}
 .pl-choice{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:42px;flex:none;padding:6px 12px;border:1px solid #2a2a35;border-radius:10px;background:#1B1B23;color:var(--text);text-align:left}
 .pl-choice:hover{background:#262531}.pl-choice span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pl-choice small{flex:none;color:var(--muted)}
 .view-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}.view-head h2{margin:0}
@@ -354,7 +358,7 @@ body:has(.sel-bar:not([hidden])) .toasts{bottom:calc(112px + var(--bar))}
 .side-rail .brand-name,.side-rail .nav-item :is(span,small,.nav-bars),.side-rail .nav-head,.shell.sharing .nav-head,.side-rail .conn-title,.side-rail .conn-me>span:not(.av),.side-rail .conn-presence{display:none}
 .side-rail #side-fold svg{transform:rotate(180deg)}
 .side-rail .nav-item{width:40px;padding:0;justify-content:center;flex:none}
-.side-rail .upd-btn{width:40px;height:40px;padding:0;justify-content:center}.side-rail .upd-btn span,.side-rail .upd-why,.side-rail .upd-page{display:none}
+.side-rail .upd-btn{width:40px;height:40px;padding:0;justify-content:center}.side-rail .upd-btn :is(span,small),.side-rail .upd-why,.side-rail .upd-page{display:none}
 .side-rail .conn-card{padding:6px;background:none;border:0;align-items:center}
 .side-rail .conn-line{font-size:0}.side-rail .conn-line .dot{margin:0}
 @media (max-height:540px){.side-rail:not(.sharing) .conn-card,.side-rail .brand>:not(button){display:none}.side-rail .brand{padding:0}.side-rail .upd-btn{height:32px}}
@@ -439,7 +443,7 @@ body:has(.sel-bar:not([hidden])) .toasts{bottom:calc(112px + var(--bar))}
 .swatches button.on{outline:2px solid var(--accent-text);outline-offset:2px}
 .swatches label{flex-direction:row;align-items:center;gap:8px}
 .swatches input[type=color]{width:46px;height:34px;padding:2px;border:1px solid var(--field-line);border-radius:8px;background:var(--field);cursor:pointer}
-.set-group{display:flex;flex-direction:column;gap:6px}.set-group p{margin:0}.set-pair{display:flex;flex-wrap:wrap;gap:12px 24px}.main.narrow .set-group .seg button{padding:0 11px}
+.set-group{display:flex;flex-direction:column;gap:6px}.set-group p,.routes{margin:0}.routes{padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}.routes b{color:var(--sub);margin-right:4px}.set-pair{display:flex;flex-wrap:wrap;gap:12px 24px}.main.narrow .set-group .seg button{padding:0 11px}
 .ic-defs{position:absolute;width:0;height:0}.icons{display:flex;flex-wrap:wrap;gap:8px}.icons button{display:flex;flex-direction:column;align-items:center;gap:6px;width:92px;padding:10px 4px 8px;border:1px solid var(--field-line);border-radius:12px;background:var(--field);color:var(--sub);font-size:12px}
 .icons svg{width:48px;height:48px;stroke:none}.icons button:hover{color:var(--strong)}.icons button.on{border-color:var(--accent-text);box-shadow:inset 0 0 0 1px var(--accent-text);color:var(--text);font-weight:700}.icons button:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
 .seg button:focus-visible{outline:2px solid var(--accent-text);outline-offset:-2px}
@@ -452,7 +456,7 @@ details.card{display:block}
 
 /* ---- 서버별 채팅방: 맨 위에 서버 아이콘 줄, 그 아래 한 줄(이름, 얼굴, 몇 명), 나머지는 모두 고른 서버의 채팅 */
 .rooms-top{display:flex;align-items:flex-start;gap:4px;flex:none;padding:9px 4px 9px 12px;border-bottom:1px solid var(--line)}.rooms-top .fold-btn{flex:none;margin-top:2px}
-.room-bar{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:7px;max-height:92px;padding:3px;margin:-3px;overflow:auto;scrollbar-width:thin}
+.room-bar{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:7px;max-height:95px;padding:6px 6px 3px 3px;margin:-6px -6px -3px -3px;overflow:auto;scrollbar-width:thin}
 .room-tab{position:relative;flex:none;width:34px;height:34px;padding:0;border:0;border-radius:11px;background:none;color:var(--text)}.room-tab.on{box-shadow:0 0 0 2px var(--accent-text)}.room-tab:not(.on) .room-icon{opacity:.72}.room-tab:hover .room-icon,.room-tab:focus-visible .room-icon{opacity:1}
 .room-tab:focus-visible{outline:2px solid var(--strong);outline-offset:2px}
 .room-icon{display:block}.room-icon .av{width:34px;height:34px;border-radius:11px;background:var(--field-line);display:grid;place-items:center;overflow:hidden;font-weight:700;font-size:14px}.room-icon img{width:100%;height:100%;object-fit:cover}

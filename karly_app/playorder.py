@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import random
+import zlib
 from typing import Optional
 
 from .media import Track
@@ -41,6 +42,7 @@ class PlayOrder:
         self.index = -1
         self._plain: list[Track] = []            # 섞기 전 순서
         self._again: list[Track] = []            # 섞기 + 전체 반복: 다음 바퀴 순서
+        self._by_hand = False                    # 다음 바퀴의 차례를 사람이 고쳤음: 끝 곡이 바로 또 나와도 놓은 자리 그대로
         self._history: list[Track] = []          # 들은 곡(오래된 것부터). 지금 곡은 안 들어감
         self._last: Optional[Track] = None       # 마지막으로 튼 곡
         self._slid = False                       # 틀던 곡을 대기열에서 빼서 다음 곡이 그 자리로 당겨진 상태
@@ -67,7 +69,8 @@ class PlayOrder:
         random.shuffle(new)
         for t in new:
             again.insert(random.randint(0, len(again)), t)
-        if len(again) > 1 and again[0] is self.queue[-1]:
+        self._by_hand = self._by_hand and bool(again) and not new
+        if len(again) > 1 and again[0] is self.queue[-1] and not self._by_hand:
             again.append(again.pop(0))
         self._again = again
         return again
@@ -170,10 +173,49 @@ class PlayOrder:
             self.index -= 1
         self.index = min(self.index, len(self.queue) - 1)
 
-    def move(self, i: int, j: int) -> None:
-        cur = self.current
-        self.queue.insert(j, self.queue.pop(i))
+    def key(self) -> str:
+        """지금 차례의 이름. 곡이 끝나거나 늘거나 자리가 바뀌면 달라짐: 화면이 옛 차례를 보고 옮기려 한 것을 알아봄."""
+        return f"{zlib.crc32('|'.join([*(t.id for t in self.queue), str(self.index), *map(str, self.upcoming())]).encode()):08x}"
+
+    def reorder(self, a: int, b: int) -> Optional[Track]:
+        """'다음 곡' 목록(upcoming)의 a번째 곡을 옮김. b는 그 곡을 뺀 목록에서 놓을 자리라, 놓은 곳에 그대로 보임.
+        옮긴 곡을 돌려주고, 못 옮기면 None(지금 곡, 없는 자리)."""
+        up, cur = self.upcoming(), self.current
+        if not (0 <= a < len(up) and 0 <= b < len(up)) or up[a] == self.index:
+            return None
+        rest, t = len(self.queue) - self.index - 1, self.queue[up[a]]
+        if self.shuffle and self.repeat != "off":          # 이번 바퀴의 남은 곡 뒤에 다음 바퀴(모든 곡)가 이어져서, 한 곡이 두 번 있을 수 있음
+            if cur is None and a < rest <= b:              # 아직 아무것도 안 틀었으면 '이번에는 안 나옴'으로 둘 자리가 없음
+                return None
+            self._mix_round(t, a, b, rest)
+        else:                                              # 전체 반복이면 목록은 대기열을 지금 곡 뒤부터 한 바퀴 돈 것
+            left = [self.queue[i] for i in up[:a] + up[a + 1:]]
+            if b and left[b - 1] is cur:                   # 한 바퀴의 끝은 늘 지금 곡: 그 앞까지만
+                b -= 1
+            before = left[b - 1] if b else cur
+            self.queue = _without(self.queue, [t])
+            self.queue.insert(_at(self.queue, before) + 1 if before is not None else 0, t)
         self.index = _at(self.queue, cur) if cur is not None else -1
+        return t
+
+    def _mix_round(self, t: Track, a: int, b: int, rest: int) -> None:
+        head, now, again = self.queue[:self.index + 1], self.queue[self.index + 1:], list(self._again)
+        here = a < rest
+        if b < rest:                                       # 이번 바퀴 안에 놓음. 다음 바퀴의 자리는 그대로
+            if not here:
+                b -= any(x is t for x in now[:b])          # 같은 곡이 이번 바퀴에도 있으면 그것이 이리로 옴
+            now = _without(now, [t])
+            now.insert(b, t)
+            head = _without(head, [t])
+        else:                                              # 다음 바퀴 안에 놓음. 이번 바퀴에 있던 곡이면 이번에는 안 나옴
+            to = b - (rest - here)
+            if here:
+                to -= any(x is t for x in again[:to])
+                now, head = _without(now, [t]), [t] + head
+            again = _without(again, [t])
+            again.insert(to, t)
+            self._by_hand = True
+        self.queue, self._again = head + now, again
 
     def play_next(self, i: int) -> bool:
         """i번을 지금 곡 바로 뒤로. 지금 곡이면 그대로."""

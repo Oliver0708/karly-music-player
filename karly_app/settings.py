@@ -36,6 +36,7 @@ DEFAULTS: dict[str, Any] = {
     "lyrics": True,            # 가사 보이기(LRCLIB에 곡 이름과 가수를 물어봄)
     "skip_sponsors": False,    # 유튜브 영상의 광고, 음악 아닌 부분 건너뛰기(SponsorBlock). 원하는 사람만 켬
     "skips_chosen": True,      # 위 값이 0.1.8부터의 것인지. 0.1.7까지는 처음부터 켜져 있어서, 저장된 켜짐이 고른 것인지 알 수 없음
+    "yt_route": "1",           # 유튜브에서 곡을 받는 길: 1 | 2 | 3 (media.ROUTES). 모르는 값은 1
     "keep_pitch": True,        # 배속에도 음정 그대로. 끄면 빠를수록 높아짐(테이프처럼)
     "mp3": False,              # 지금 듣는 링크 곡을 MP3로 저장하는 버튼 보이기(mp3.py)
     "party_asks": True,        # 내가 같이 듣기를 열었을 때 같은 서버 사람에게 보이고 입장 요청을 받음

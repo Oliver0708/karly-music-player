@@ -53,6 +53,29 @@ def other_store():
     p = Plays(); p.path.write_text(json.dumps({"songs": [row(1, "")]}), encoding="utf-8"); Plays(); check("켜기만 하고 꺼도 적혀 있음", json.loads(path.read_text(encoding="utf-8"))["store"] == "US" and Plays().unknown()["title"] == "곡 1"); path.unlink()
 
 
+def marks():
+    """제목에 적힌 것과 직접 옮긴 것."""
+    m = genres.marked
+    for t in ("(Not by AI) 별빛소녀 - RUN (Cover by Mochi) | 게임 이야기", "밤하늘 (Cover)", "[Cover] 밤하늘 - 하늘", "밤하늘 / cover by 하늘", "밤하늘 | Covered by 하늘", "Fix Me (Coldwater cover)", "밤하늘 (Piano Cover)", "밤하늘 (cover ver.)", "밤하늘 커버", "【커버곡】 밤하늘", "밤하늘 (하늘 커버)", "밤하늘 (불러보았다)", "夜空 歌ってみた", "[OST] 어느 게임 (Cover by 하늘)", "（Ｃｏｖｅｒ） 밤하늘"):
+        check(f"커버: {t}", m(t) == "커버", m(t))
+    for t in ("[OST] 2주년 잔치 : (04) Moka - 끝까지 ft. 하늘", "하늘 - 첫눈 (어느 드라마 OST Part.9)", "[MV] 하늘(Sky) - 첫눈 / 어느 드라마 OST", "어느 드라마 OST 하늘 - 첫눈", "첫눈 (Original Soundtrack)", "첫눈 (O.S.T)", "첫눈 [Drama Ost Part 2]", "첫눈 (오리지널 사운드트랙)"):
+        check(f"OST: {t}", m(t) == "OST", m(t))
+    for t in ("Run for Cover", "Take Cover", "Under Cover", "Cover Girl", "Cover Me Up", "하늘 - Cover Me", "Lover (Cover Story)", "Covered By Your Grace", "Artist - Covered By Love", "Recover", "Discover (Official Video)", "밤하늘 (Album Cover Ver.)", "밤하늘 (Dance Cover by 하늘)", "밤하늘 커버댄스", "이불 커버", "Lost", "The Lost Song", "Ghost (Official MV)", "Post", "Ostwind", "Most Wanted", "Soundtrack of My Life", "사운드트랙", "밤하늘 (드라마 '어느 날' 삽입곡)", "하늘 '밤하늘' MV", "커버 챌린지", "밤하늘 (커버 챌린지)", "", None):
+        check(f"보통 제목: {t}", m(t) == "", m(t))
+    path = paths.data_dir() / "plays.json"; now = int(time.time()); row = lambda i, g, title="", n=0, **k: {"url": Y(i), "title": title or f"곡 {i}", "artist": "가수", "n": n, "last": now, "g": g, "g_at": now, **k}
+    path.write_text(json.dumps({"store": "US", "songs": [row(1, "K-Pop", "[OST] 잔치", 3), row(2, "K-Pop", "밤 (Cover by 하늘)", 2), row(3, "K-Pop", "", 1), row(4, None, "[OST] 새 곡"), row(5, None), row(6, "")]}), encoding="utf-8")
+    p = Plays(); lists = lambda p: {g["name"]: names(g["songs"]) for g in p.public()["genres"]}
+    check("이미 나눈 곡도 다시 묻지 않고 바로잡힘", lists(p) == {"케이팝": ["곡 3"], "OST": ["[OST] 잔치", "[OST] 새 곡"], "커버": ["밤 (Cover by 하늘)"], "": ["곡 5", "곡 6"]}, lists(p)); check("제목으로 아는 곡은 안 물어봄", p.public()["finding"] == 1 and p.unknown()["title"] == "곡 5")
+    check("직접 옮김: 제목보다도 먼저", p.move(Y(3), "힙합") and p.move(Y(1), "록") and p.move(Y(5), "코미디") and p.move(Y(6), "발라드") and lists(p) == {"힙합": ["곡 3"], "록": ["[OST] 잔치"], "OST": ["[OST] 새 곡"], "커버": ["밤 (Cover by 하늘)"], "코미디": ["곡 5"], "발라드": ["곡 6"]}, lists(p))
+    check("직접 옮긴 곡은 안 물어봄, 화면에 표시", p.unknown() is None and p.public()["finding"] == 0 and [s.get("own") for g in p.public()["genres"] if g["name"] in ("힙합", "OST") for s in g["songs"]] in ([True, None], [None, True])); check("고를 수 있는 이름", {"커버", "OST", "코미디", "힙합", "발라드"} <= set(p.public()["names"]) and len(set(p.public()["names"])) == len(p.public()["names"]))
+    q = Plays(); check("껐다 켜도 그대로", lists(q) == lists(p)); q.learned(Y(3), "Rock"); listen(q, Track("곡 3", kind="web", page_url=Y(3), duration_ms=200_000), 40); check("다시 듣거나 답이 와도 그대로", "곡 3" in lists(Plays())["힙합"])
+    check("되돌리면 알아서 나눈 곳으로", q.move(Y(1), "") and "[OST] 잔치" in lists(q)["OST"] and q.move(Y(5), "") and q.unknown()["title"] == "곡 5" and "own" not in q.rows[plays.song_id(Y(1))])
+    was = q.save; q.save = lambda: False; check("저장이 안 되면 그대로", not q.move(Y(3), "팝") and "곡 3" in lists(q)["힙합"] and not q.move(Y(3), "") and "곡 3" in lists(q)["힙합"]); q.save = was
+    keep = plays.KEEP, plays.FRESH; plays.KEEP, plays.FRESH = 8, 1; q.rows[plays.song_id(Y(6))]["last"] = 1; [listen(q, T(200 + i), 40) for i in range(12)]; check("많아져도 직접 옮긴 곡은 나중에 버림", {plays.song_id(Y(3)), plays.song_id(Y(6))} <= set(q.rows) and len(q.rows) == 8); plays.KEEP, plays.FRESH = keep
+    for bad in (5, None, [], {}, ""): path.write_text(json.dumps({"store": "US", "songs": [row(1, "K-Pop", own=bad)]}), encoding="utf-8"); check(f"이상한 값 {bad!r}은 없는 것", list(lists(Plays())) == ["케이팝"])
+    path.unlink()
+
+
 def finding():
     R = lambda t, a, g, ms=200_000: {"trackName": t, "artistName": a, "primaryGenreName": g, "trackTimeMillis": ms}
     S = {"title": "아이유(IU) - 밤편지 [Official MV]", "artist": "1theK", "duration_ms": 253_000}
@@ -60,6 +83,9 @@ def finding():
     check("곡과 가수가 맞는 것", c([R("다른 노래", "아이유", "팝"), R("밤편지", "아이유", "K-Pop")]) == "K-Pop")
     check("가수 이름이 영어여도 곡 이름이 같고 길이가 비슷하면", c([R("밤편지 (Through the Night)", "IU", "K-Pop", 252_000)]) == "K-Pop" and c([R("밤편지", "EUN", "Jazz", 100_000)]) == "")
     check("곡이 없으면 그 가수의 흔한 장르", c([R("봄", "아이유", "K-Pop"), R("꽃", "아이유", "K-Pop"), R("잎", "아이유", "Soundtrack")]) == "K-Pop")
+    check("한 곡만 맞거나 장르가 갈리면 그 가수의 장르로 안 정함", c([R("봄", "아이유", "K-Pop")]) == "" and c([R("봄", "아이유", "K-Pop"), R("꽃", "아이유", "Rock")]) == "" and c([R("봄", "아이유", "K-Pop"), R("꽃", "아이유", "Rock"), R("잎", "아이유", "Pop"), R("눈", "아이유", "Pop")]) == "")
+    check("이름이 비슷하기만 한 가수의 곡으로 안 정함", c([R("봄", "아이유와 친구들", "K-Pop"), R("꽃", "아이유와 친구들", "K-Pop")]) == "")
+    B = {"title": "나비 이야기", "artist": "웃긴방송", "duration_ms": 200_000}; check("한 글자 가수 이름이 제목에 섞여 있어도 그 가수로 안 봄", c([R("이야기", "비", "K-Pop", 90_000), R("나비", "비", "K-Pop", 90_000)], B, "", "나비 이야기") == "" and c([R("나비 이야기", "비", "K-Pop", 100_000)], {**B, "artist": "비"}, "비", "나비 이야기") == "K-Pop")
     check("엉뚱한 답과 이상한 답은 모름", c([R("Night", "Someone", "Rock")]) == "" and c(None) == "" and c([5, {}, {"primaryGenreName": 3}, {"primaryGenreName": "Rock"}]) == "")
     g = genres.group; check("장르 이름", [g(x) for x in ("K-Pop", "Korean Hip-Hop", "Hip-Hop/Rap", "R&B/Soul", "Korean Indie", "Indie Pop", "J-Pop", "Rock", "Pop", "Holiday", "발라드", "Worldbeat", "")] == ["케이팝", "힙합", "힙합", "알앤비·소울", "인디", "인디", "제이팝", "록", "팝", "캐럴", "발라드", "Worldbeat", ""])
     check("한 시간짜리 모음은 안 물어봄", genres.terms({"title": "겨울 노래 모음", "duration_ms": 3_600_000}) == [] and genres.terms(S)[0][1] == "밤편지", genres.terms(S))
@@ -92,6 +118,8 @@ async def app():
     for op, left in (("recent_remove", lambda l: l["recent"]), ("top_remove", lambda l: l["mine"]["top"]), ("genre_remove", lambda l: l["mine"]["genres"][0]["songs"] if l["mine"]["genres"] else [])):
         n = len(left(core.library_public())); r = await core.lib_act(op, song={"url": Y(1), "title": "곡 1"}); check(f"빼기 {op}: 그 목록에서만", r["ok"] and len(left(core.library_public())) == n - 1 and Y(1) not in [s["url"] for s in left(core.library_public())])
     check("저장된 최근 목록에서도 빠짐", Y(1) not in (paths.data_dir() / "recent.json").read_text(encoding="utf-8")); check("다시 들으면 1번부터", core.plays.rows["v0000000001"]["n"] == 0)
+    listen(core.plays, T(2), 40); r = await core.lib_act("genre_move", song={"url": Y(2), "title": "곡 2"}, genre="재즈"); check("앱에서 옮기기", r["ok"] and [g["name"] for g in mine()["genres"]] == ["재즈"] and json.loads((paths.data_dir() / "plays.json").read_text(encoding="utf-8"))["songs"][-1].get("own") == "재즈", r); core._genre_more.clear()
+    r = await core.lib_act("genre_move", song={"url": Y(2), "title": "곡 2"}, genre=""); check("되돌리면 안 물어본 곡은 물어봄", r["ok"] and core._genre_more.is_set() and [g["name"] for g in mine()["genres"]] == [""]); check("없는 곡과 긴 이름은 안 됨", not (await core.lib_act("genre_move", song={"url": Y(77), "title": "x"}, genre="팝"))["ok"] and not (await core.lib_act("genre_move", song={"url": Y(2), "title": "x"}, genre="가" * 41))["ok"])
     # 장르 찾기: 하나씩, 안 되면 쉬었다 다시, 아는 곡은 다시 안 물어봄
     asked = []; down = [True]
     def ask(song, artist, title):
@@ -106,4 +134,4 @@ async def app():
     kcore.time = time; core.presence.shutdown(); cleanup.wipe(remote_logout=False); check("모두 지우면 아무것도 안 남음", not paths.data_dir().exists())
 
 
-counting(); other_store(); finding(); asyncio.run(app()); print("모두 통과")
+counting(); other_store(); marks(); finding(); asyncio.run(app()); print("모두 통과")

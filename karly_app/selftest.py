@@ -228,7 +228,7 @@ def tray(w, mini, icon, core) -> bool:
         form, s = mini.form, ui(lambda: u.GetDpiForWindow(ctypes.c_void_p(int(mini.form.Handle.ToInt64())))) / 96
         box = lambda: ui(lambda: (form.Left, form.Top, form.Right, form.Bottom))
         a, b = screen.WorkingArea, box()
-        step("자리", b[0] >= a.Left and b[1] >= a.Top and b[2] <= a.Right and a.Bottom - 12 * s <= b[3] <= a.Bottom and b[2] - b[0] == round(290 * s), f"{b} {a.Right}x{a.Bottom} 배율 {s}")
+        step("자리", b[0] >= a.Left and b[1] >= a.Top and b[2] <= a.Right and a.Bottom - 12 * s <= b[3] <= a.Bottom and a.Right - 12 * s <= b[2] and b[2] - b[0] == round(290 * s), f"{b} {a.Right}x{a.Bottom} 배율 {s}")
         step("앞에 나옴", u.GetForegroundWindow() == ui(lambda: int(form.Handle.ToInt64())), must=False)
         step("작업표시줄과 Alt+Tab에는 없음", ui(lambda: u.GetWindowLongW(ctypes.c_void_p(int(form.Handle.ToInt64())), -20)) & 0x40080 == 0x80)
         step("화면", js("return innerWidth+' '+$('title').textContent+' '+!!M.ws") == "290 곡을 골라 주세요 true", js("return innerWidth+' '+$('title').textContent+' '+!!M.ws"))
@@ -258,6 +258,12 @@ def tray(w, mini, icon, core) -> bool:
             u.SetCursorPos(screen.Bounds.Right - 270, screen.Bounds.Bottom - 185)
             step(f"메뉴 {name}", ui(lambda: menu.Visible) and [str(i.Text) for i in menu.Items] == ["Karly 열기", "끝내기"] and menu.BackColor.R == (10 if name == "dark" else 246), str(menu.BackColor))
             shot(f"tray-menu-{name}"); ui(menu.Close)
+        # 숨은 아이콘 창이 안 닫히는 척: 오른쪽 아래에 있다고 하면 그 위로 비켜야 함
+        from . import tray as here
+        cover = lambda q, z: q[0] < z[2] and z[0] < q[2] and q[1] < z[3] and z[1] < q[3]
+        lid, real = (a.Right - round(230 * s), a.Bottom - round(140 * s), a.Right - round(20 * s), a.Bottom - round(12 * s)), here.overflow
+        here.overflow = lambda: lid; time.sleep(0.6); ui(mini.click); ok = wait(lambda: mini.up); b = box(); here.overflow = real
+        step("숨은 아이콘 창 위로 비킴", ok and not cover(b, lid) and b[2] <= a.Right and b[1] >= a.Top and lid[1] - 12 * s <= b[3], f"{b} {lid}"); ui(mini.hide); time.sleep(0.6)
         # 진짜 아이콘을 마우스로. 아이콘이 ^ 안에 접혀 있거나 자리를 못 찾으면 적기만
         try:
             from System.Reflection import BindingFlags
@@ -271,8 +277,10 @@ def tray(w, mini, icon, core) -> bool:
             u.SetCursorPos((r[0] + r[2]) // 2, (r[1] + r[3]) // 2); time.sleep(0.5); press(2, 4); seen = [list(r)]
             if not wait(lambda: mini.up, 3):        # 접혀 있으면 받은 자리가 ^ 버튼이라, 그것이 펼쳐진 뒤에 다시 물음
                 got = ctypes.windll.shell32.Shell_NotifyIconGetRect(ctypes.byref(d), r); seen.append(list(r))
-                shot("tray-hidden"); u.SetCursorPos((r[0] + r[2]) // 2, (r[1] + r[3]) // 2); time.sleep(0.5); press(2, 4)
+                shot("tray-hidden"); lid = ui(here.overflow); step("숨은 아이콘 창을 알아봄", bool(lid), str(lid)); u.SetCursorPos((r[0] + r[2]) // 2, (r[1] + r[3]) // 2); time.sleep(0.5); press(2, 4)
             step("진짜 아이콘을 누름", got == 0 and wait(lambda: mini.up, 4), f"{got} {seen}", must=False)
+            b, left = box(), ui(here.overflow)
+            step("진짜 숨은 아이콘 창에 안 가림", not mini.up or not left or not cover(b, left), f"{b} 남은 창 {left} 비킴 {mini.lid} 앞 {mini.focused}")
             shot("tray-icon"); ui(mini.hide)
         except Exception as e:
             step("진짜 아이콘을 누름", False, f"{type(e).__name__} {e}", must=False)

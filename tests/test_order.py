@@ -24,6 +24,42 @@ def order(n, repeat="off", at=0):
     return o
 
 
+def shown(o): return [o.queue[i].title for i in o.upcoming()]
+
+
+def test_reorder():
+    """끌어서 놓은 자리에 그대로 보이고, 지금 곡과 곡의 수는 그대로. 모든 반복, 섞기, 자리에서."""
+    R = random.Random(3); random.seed(3); done = 0
+    for _ in range(6000):
+        n = R.randint(1, 8); o = order(n, R.choice(("off", "all", "one")), R.randrange(n))
+        if R.random() < .5: o.set_shuffle(True)
+        if R.random() < .1: o.index = -1
+        for _ in range(R.randint(1, 4)):
+            if R.random() < .3 and o.after(False) is not None: o.go(o.after(False))
+            up = o.upcoming()
+            if not up: break
+            a, b, cur, was, key = R.randrange(len(up)), R.randrange(len(up)), o.current, shown(o), o.key()
+            ids, rest = sorted(names(o)), len(o.queue) - o.index - 1; t = o.queue[up[a]]
+            got = o.reorder(a, b); now = shown(o)
+            assert o.current is cur and sorted(names(o)) == ids
+            if t is cur or (cur is None and o.shuffle and o.repeat != "off" and a < rest <= b): assert got is None and now == was and o.key() == key; continue
+            assert got is t; want = was[:a] + was[a + 1:]; want.insert(b, t.title)
+            if not (o.shuffle and o.repeat != "off"):
+                if want[-1] != was[-1] and cur is not None and was[-1] == cur.title: want = [x for x in want if x != cur.title] + [cur.title]      # 한 바퀴의 끝은 늘 지금 곡
+                assert now == want, (was, a, b, now, want)
+            else:                                           # 다음 바퀴까지 이어진 목록: 같은 곡이 두 번 있으면 옮긴 것 말고 하나가 합쳐질 수 있음
+                left = len(o.queue) - o.index - 1
+                if a < rest and b < rest: assert now[:left] == want[:left]
+                elif a < rest: assert left == rest - 1 and now[left:] == [x for k, x in enumerate(want[left:]) if x != t.title or k == b - left] and t.title not in now[:left]
+                elif b >= rest: assert now == want
+                else: assert now[:left] == [x for k, x in enumerate(want[:rest + 1]) if x != t.title or k == b]
+            assert o.key() == o.key(); done += 1
+    o = order(4); assert o.reorder(3, 0) is None and o.reorder(0, 3) is None and o.reorder(-1, 0) is None and names(o) == list("0123")
+    k = o.key(); o.reorder(0, 2); assert o.key() != k and names(o) == list("0231")
+    k = o.key(); o.go(1); assert o.key() != k
+    check("대기열 순서 바꾸기: 놓은 자리에 그대로", done > 5000, done)
+
+
 def names(o): return [t.title for t in o.queue]
 
 
@@ -122,10 +158,28 @@ async def app():
     check("앱: 다 들은 뒤 다시 누르면 처음부터", played[-1][1] == 0 and core.player.playing and not core.player.error, core.player.error)
     check("반복과 섞기를 기억함", Settings().get("shuffle") is True and Settings().get("repeat") == "off")
     check("이상한 반복 값은 거절", not core.set_mode(repeat="x")["ok"] and core.order.repeat == "off")
+    # 순서 바꾸기: 화면이 본 차례와 다르면 아무것도 안 옮김, 연관 곡은 사람이 고른 곡이 됨, 나오던 곡은 안 끊김
+    core.player.stop(); core.queue = [Track(title=f"곡{i}", src=files[0], auto=i > 2) for i in range(5)]; core.index = 0; core.set_mode(shuffle=False); n = len(ev); k = core.order.key()
+    r = core.reorder(3, 0, k); await asyncio.sleep(.1); q = [m for m in ev[n:] if m["kind"] == "queue"][-1]["data"]
+    check("순서 바꾸기: 화면에 알림", r["ok"] and [t["title"] for t in q["queue"]] == ["곡0", "곡4", "곡1", "곡2", "곡3"] and q["order"] == core.order.key() != k, q)
+    check("옮긴 연관 곡은 내가 고른 곡", not core.queue[1].auto and core.queue[4].auto)
+    was = list(core.queue); r = core.reorder(0, 3, k); check("그사이 바뀐 차례면 안 옮김", not r["ok"] and r["changed"] and core.queue == was, r)
+    core.order.go(1); r = core.reorder(0, 2, q["order"]); check("곡이 넘어간 뒤 놓아도 안 옮김", not r["ok"] and core.queue == was)
+    check("없는 자리는 거절", not core.reorder(0, 9, core.order.key())["ok"] and not core.reorder(-1, 0, core.order.key())["ok"] and core.queue == was)
+    # 틀던 중에 다음 곡을 바꾸면 미리 준비한 곡 대신 놓은 곡이 나옴. 겹치기를 켜도
+    for fade in (0, 1):
+        core.player.stop(); await core.save_settings({"fade_s": fade}); core.queue = [probe_file(f) for f in files]; core.index = -1; core.order._history = []; n = len(played)
+        seen = []; look = lambda: (core.current and core.current.title not in seen and seen.append(core.current.title), len(seen) == 3)[1]
+        await core.play_index(0); await asyncio.sleep(.15); core.reorder(1, 0, core.order.key()); await until(look, 8)      # 겹칠 때는 플레이어가 스스로 넘어가서 지금 곡으로 봄
+        check(f"앱: 바꾼 차례대로 나옴(겹치기 {fade}초)", seen == ["0", "2", "1"], (seen, played[n:]))
+    core.player.stop(); await core.save_settings({"fade_s": 0})
+    # 남의 곡을 같이 듣는 동안의 대기열은 내 것: 고쳐도 되고, 듣던 소리는 그대로
+    core.queue = [Track(title=f"곡{i}", src=files[0]) for i in range(4)]; core.index = 0; core.party.role = "guest"; n = len(played); r = core.reorder(2, 0, core.order.key())
+    check("같이 듣는 중에 내 대기열 고치기", core.party.guest and r["ok"] and [t.title for t in core.queue] == ["곡0", "곡3", "곡1", "곡2"] and len(played) == n); core.party.role = None
     # 0.05초짜리 파일을 반복해도 쉬지 않고 돌지 않음
     f = os.path.join(H, "tiny.wav"); subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=0.05", f], check=True)
     core.player.stop(); core.set_mode(shuffle=False, repeat="one"); await core.add_files([f], play=True); n = len(played); await asyncio.sleep(2.5)
     check("아주 짧은 곡 반복은 쉬어 가며", 1 <= len(played) - n <= 3, len(played) - n)
     core.player.quit()
 
-rules(); asyncio.run(app()); print("모두 통과")
+rules(); test_reorder(); asyncio.run(app()); print("모두 통과")

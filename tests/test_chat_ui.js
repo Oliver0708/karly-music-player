@@ -25,7 +25,7 @@ class El {
   querySelectorAll(s) { return this.children.flatMap((c) => [...(match(c, s) ? [c] : []), ...c.querySelectorAll(s)]); } querySelector(s) { return this.querySelectorAll(s)[0] || null; }
   addEventListener(k, f) { (this.on[k] ||= []).push(f); }
   fire(k, x = {}) { let stop = false; const e = {target: this, key: "", detail: 1, preventDefault() { e.no = true; }, stopPropagation() { stop = true; }, ...x}; if (k === "click" && this.disabled) return e; for (const f of doc.capture[k] || []) f(e); let at = this; while (at && !stop) { e.currentTarget = at; for (const f of at.on[k] || []) f(e); at = at.parentElement; } if (!stop) for (const f of doc.on[k] || []) f(e); return e; }
-  matches(s) { return match(this, s); }
+  matches(s) { return match(this, s); } get isConnected() { return doc.body.contains(this); }
   focus() { if (!this.disabled) doc.activeElement = this; } setSelectionRange() {} scrollTo() {} getBoundingClientRect() { return {left: 900, right: 930, top: 300, bottom: 324}; }
   // 자리: 글은 글자 수만큼, 이모지가 있으면 더 높음. 다른 것은 0
   get offsetHeight() { return this._cls.has("msg") ? 40 + Math.floor(this.querySelector(".msg-text").textContent.length / 20) * 20 + (this.querySelector(".marks") ? 28 : 0) : this._cls.has("react-pop") ? 120 : 0; } get offsetWidth() { return 252; }
@@ -38,8 +38,8 @@ doc = {on: {}, capture: {}, activeElement: null, body: new El("body"), documentE
   getElementById: (id) => ids[id] ??= (() => { const e = new El((html.match(new RegExp(`<(\\w+)[^>]*\\bid="${id}"`)) || [])[1] || "div"); e.id = id; doc.body.append(e); return e; })(),
   addEventListener: (k, f, cap) => ((cap ? doc.capture : doc.on)[k] ||= []).push(f), querySelectorAll: (s) => doc.body.querySelectorAll(s), querySelector: (s) => doc.body.querySelector(s) || new El("i")};
 doc.activeElement = doc.body; doc.getElementById("chat-log").className = "chat-log"; doc.getElementById("react-pop").className = "react-pop"; for (const id of ["react-pop", "chat-end", "emoji-tray"]) doc.getElementById(id).hidden = true;
-const calls = [], ctx = {document: doc, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, clearInterval() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, innerHeight: 800, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}, confirm: (t) => { ctx.asked = t; return ctx.yes; }, yes: true};
-vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.js"), "utf8") + "\n;globalThis.T={S,handle,popAt,plain,oldChat,setRoom,renderPartyPick,pickList,splitDeco,initial};", ctx);
+const calls = [], ctx = {document: doc, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, clearInterval() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, innerHeight: 800, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
+vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.js"), "utf8") + "\n;globalThis.T={S,handle,checkAsk,endAsk,popAt,plain,oldChat,setRoom,renderPartyPick,pickList,splitDeco,initial};", ctx);
 let answer = {ok: true}; const toasts = []; ctx.call = async (m, a) => { calls.push([m, a]); return answer; }; ctx.toast = (t) => toasts.push(t); vm.runInContext("call = globalThis.call; toast = globalThis.toast", ctx);
 { const at = Date.now(); vm.runInContext("Date", ctx).now = () => at; }                 // 시계를 멈춰 둠: 느린 컴퓨터에서는 글 사이가 벌어져 앞 시험의 글이 올라오는 중으로 남음(움직임은 아래에서 시계를 돌려 가며 봄)
 const {S, handle, popAt, setRoom, renderPartyPick, splitDeco, initial} = ctx.T, settle = () => new Promise((f) => setImmediate(f)), took = () => JSON.parse(JSON.stringify(calls.splice(0)));
@@ -81,7 +81,23 @@ const pop = doc.getElementById("react-pop"), marks = (id) => row(id).querySelect
   ok("없어진 글은 까닭을 말함", row(201).textContent.includes("오래된 메시지예요") && row(202).textContent.includes("지운 메시지예요") && row(204).textContent.includes("가린 메시지예요") && row(201).querySelector(".quote").tagName === "DIV"); press(200, "quote"); ok("답장 위를 누르면 그 글로 감", log().scrollTop === 0 && row(1).classList.contains("flash")); press(203, "quote"); ok("화면에 없는 글이면 말해 줌", toasts.pop().includes("화면에 없어요"));
 
   // ---- 지우기
-  rooms([msg(1, {mine: true, text: "지울 <:wow:11111> 글"})]); took(); ctx.yes = false; press(1, "drop"); await settle(); ok("먼저 묻고, 아니라고 하면 그대로", ctx.asked.includes("지울 :wow: 글") && !took().length); ctx.yes = true; press(1, "drop"); await settle(); ok("지우기", JSON.stringify(took()) === JSON.stringify([["room_delete", {room: "7", msg_id: 1}]]));
+  rooms([msg(1, {mine: true, text: "지울 <:wow:11111> 글"})]); took(); 
+  // ---- 지우거나 신고하기 전에 묻는 창
+  { const A = (k) => doc.getElementById("ask-" + k), box = A("modal"), {checkAsk, endAsk} = ctx.T; box.className = "modal"; box.hidden = true; for (const k of ["title", "text", "quote", "no", "yes"]) box.append(A(k)); A("no").setAttribute("data-act", "ask_no"); A("yes").setAttribute("data-act", "ask_yes");
+  const drop = (x) => { const b = row(1).querySelectorAll("button").find((q) => q.dataset.k === "drop"); b.focus(); b.fire("click", x); return b; }, sentDrop = JSON.stringify([["room_delete", {room: "7", msg_id: 1}]]), on = () => doc.activeElement;
+  let b = drop(); ok("먼저 묻고, 취소에 키보드가 있음", !box.hidden && A("title").textContent === "이 글을 지울까요?" && A("text").textContent === "모두의 화면에서 사라져요." && A("quote").textContent === "지울 :wow: 글" && !A("quote").hidden && on() === A("no") && !took().length);
+  drop(); ok("이미 물었으면 또 안 물음", on() !== A("yes") && !box.hidden); A("no").focus(); A("no").fire("click"); await settle(); ok("취소하면 그대로, 누른 버튼으로 돌아감", box.hidden && !took().length && on() === b);
+  drop(); box.fire("pointerdown"); box.fire("click", {detail: 2}); ok("두 번 누르기의 둘째는 안 셈(밖)", !box.hidden); A("yes").fire("click", {detail: 2}); await settle(); ok("두 번 누르기의 둘째는 안 셈(지우기)", !box.hidden && !took().length);
+  A("text").fire("pointerdown"); box.fire("click"); ok("안에서 끌다 밖에서 놓으면 그대로", !box.hidden); box.fire("pointerdown"); box.fire("click"); ok("밖을 누르면 취소", box.hidden && !took().length && on() === b);
+  drop(); S.peek = "aside"; doc.body.fire("keydown", {key: "Escape"}); ok("Esc는 이 창만 닫음", box.hidden && !took().length && S.peek === "aside" && on() === b); S.peek = null;
+  drop({detail: 0}); ok("누르고 있던 Enter로 답이 안 됨", A("no").fire("keydown", {key: "Enter", repeat: true}).no === true && !A("no").fire("keydown", {key: "Enter"}).no); const tab = () => { on().fire("keydown", {key: "Tab"}); return on(); }; ok("Tab은 두 버튼 사이만", tab() === A("yes") && tab() === A("no"));
+  A("no").fire("keydown", {key: " "}); ok("창의 버튼에서 띄어쓰기는 재생을 안 건드림", !took().length); A("yes").fire("click"); A("yes").fire("click"); await settle(); ok("지우기는 한 번만", box.hidden && JSON.stringify(took()) === sentDrop);
+  drop(); rooms([msg(1, {mine: true, text: "지울 <:wow:11111> 글"}), msg(2)]); checkAsk(); ok("다른 글이 와도 창은 그대로", !box.hidden); endAsk(); ok("그새 다시 그려졌으면 그 글로 돌아감", on() !== doc.body && row(1).contains(on()));
+  drop(); handle({kind: "room_set", data: {room: "7", messages: [msg(1, {mine: true, deleted: true, text: ""})]}}); checkAsk(); await settle(); ok("묻는 사이 글이 없어지면 조용히 닫힘", box.hidden && !took().length && !toasts.length);
+  rooms([msg(1, {mine: true, text: "<b>" + "가".repeat(100)})]); drop(); ok("글은 글자 그대로, 길면 80자까지", A("quote").textContent === "<b>" + "가".repeat(77) + "…"); handle({kind: "rooms", data: {on: true, marks: true, muted_until: null, rooms: []}}); checkAsk(); ok("방이 없어져도 닫힘", box.hidden && !took().length);
+  rooms([msg(1)]); press(1, "report"); ok("신고도 같은 창으로", !box.hidden && A("yes").textContent === "신고" && A("quote").hidden && A("text").textContent === "내 화면에서는 바로 가려져요."); handle({kind: "room_set", data: {room: "7", messages: [msg(1, {deleted: true, text: ""})]}}); checkAsk(); ok("그사이 지운 글도 신고는 됨", !box.hidden);
+  A("yes").fire("click"); await settle(); ok("신고", JSON.stringify(took()) === JSON.stringify([["report", {msg_id: 1, room: "7"}]]));
+  ok("브라우저의 묻는 창은 안 씀", !/\b(alert|confirm|prompt)\(/.test(fs.readdirSync(path.join(__dirname, "../karly_app/ui")).filter((f) => /\.(js|html)$/.test(f)).map((f) => fs.readFileSync(path.join(__dirname, "../karly_app/ui", f), "utf8")).join("\n"))); }
 
   // ---- 최근 대화로
   S.roomEls.get("7").root.remove(); S.roomEls.delete("7"); const many = Array.from({length: 199}, (_, i) => msg(i + 1)); rooms(many.slice()); const L = log(), bottom = () => L.scrollHeight - L.view;

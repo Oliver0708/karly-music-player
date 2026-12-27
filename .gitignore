@@ -22,3 +22,4 @@ tests/test_reopen.py
 tests/test_lyric_time.py
 tests/test_back.py
 tests/test_refused.py
+tests/test_route.py

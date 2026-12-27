@@ -30,7 +30,7 @@ from .player import LocalPlayer, late_ms
 from .presence import Presence
 from .net import host_of, same_gate
 from .playorder import REPEATS, PlayOrder
-from .plays import Plays
+from .plays import Plays, song_id
 from .previews import Previewer, first_link
 from .rooms import Rooms
 from .settings import Settings
@@ -87,6 +87,7 @@ class Core:
                  browser: Callable[[str], object] = webbrowser.open):
         self.loop = loop or asyncio.get_event_loop()
         self.settings = Settings()
+        media.set_route(self.settings.get("yt_route"))
         self.vault = Vault()
         self.browser = browser
         self.subscribers: set[Callable[[dict], Awaitable[None]]] = set()
@@ -309,7 +310,7 @@ class Core:
         return self.party.guest
 
     def _queue_public(self) -> dict:
-        return {"queue": [t.public() for t in self.queue], "index": self.index, "next": self.order.upcoming(),
+        return {"queue": [t.public() for t in self.queue], "index": self.index, "next": self.order.upcoming(), "order": self.order.key(),
                 "repeat": self.order.repeat, "shuffle": self.order.shuffle}
 
     def _queue_changed(self) -> None:
@@ -1145,10 +1146,16 @@ class Core:
                 self._rel_tried = self._rel_at()            # 싫어서 뺀 자리를 바로 또 채우지 않음
             self._queue_changed()
 
-    async def move(self, i: int, j: int) -> None:
-        if 0 <= i < len(self.queue) and 0 <= j < len(self.queue):
-            self.order.move(i, j)
-            self._queue_changed()
+    def reorder(self, a: int, b: int, order: str = "") -> dict:
+        """'다음 곡'의 차례를 손으로 바꿈. order: 화면이 보고 있던 차례의 이름. 그사이 바뀌었으면 엉뚱한 곡을 옮기지 않게 그만둠."""
+        if order != self.order.key():
+            return {"ok": False, "changed": True, "message": "그사이 대기열이 바뀌어서 그대로 뒀어요. 다시 옮겨 주세요."}
+        t = self.order.reorder(int(a), int(b))
+        if t is None:
+            return {"ok": False, "message": "그 자리로는 옮길 수 없어요."}
+        t.auto = False                                      # 사람이 고른 곡이 됨: 연관 재생을 꺼도 남음
+        self._queue_changed()
+        return {"ok": True}
 
     def play_next(self, i: int) -> dict:
         """대기열의 곡을 지금 곡 바로 다음으로."""
@@ -1220,6 +1227,15 @@ class Core:
         if op in ("recent_remove", "top_remove", "genre_remove", "days_remove"):         # 이 PC가 적어 둔 들은 곡
             url = (song or {}).get("url", "")
             ok = self.recent.remove(url) if op == "recent_remove" else self.days.remove(url) if op == "days_remove" else self.plays.remove(op, url)
+            self._lib_changed()
+            return {"ok": ok, "where": "pc", "message": "" if ok else "저장하지 못했어요. 디스크 공간을 확인해 주세요."}
+        if op == "genre_move":
+            url, name = (song or {}).get("url", ""), str(d.get("genre") or "").strip()
+            if song_id(url) not in self.plays.rows or len(name) > 40:
+                return {"ok": False, "message": "이 곡은 이제 장르 목록에 없어요."}
+            ok = self.plays.move(url, name)
+            if ok and not name:
+                self._genre_more.set()                      # 아직 안 물어본 곡이면 이제 물어봄
             self._lib_changed()
             return {"ok": ok, "where": "pc", "message": "" if ok else "저장하지 못했어요. 디스크 공간을 확인해 주세요."}
         local = song is not None and "path" in song
@@ -1978,7 +1994,8 @@ class Core:
             changes["pin"] = pin.lower()
         if "now_shown" in changes:
             changes["now_asked"] = True                      # 본인이 고름
-        if changes.get("close_to") not in (None, "", "tray", "quit") or changes.get("mini_size") not in (None, "small", "big"):
+        if changes.get("close_to") not in (None, "", "tray", "quit") or changes.get("mini_size") not in (None, "small", "big") \
+                or changes.get("yt_route") not in (None, *media.ROUTES):
             return {"ok": False, "message": "고를 수 없는 값이에요."}
         self.settings.update(changes)
         self.player.set_volume(self.settings.get("volume"))
@@ -1999,6 +2016,8 @@ class Core:
             asyncio.create_task(self.updater.check())
         if "auto_update" in changes:
             await self.updater.auto_changed()
+        if "yt_route" in changes:
+            self._route_changed()
         if "skip_sponsors" in changes:
             await self._skips_changed()
         if "discord_start" in changes:
@@ -2011,6 +2030,17 @@ class Core:
             self.gate.start()
         self.emit("settings", self.public_settings())
         return {"ok": True}
+
+    def _route_changed(self) -> None:
+        """유튜브 루트를 바꿈: 나오는 곡과 이미 준비가 끝난 다음 곡은 그대로 두고, 그 뒤의 곡은 틀 때 새 루트로 찾게 주소를 버림."""
+        log.info("유튜브 루트 %s 고름", media.set_route(self.settings.get("yt_route")))
+        nxt = self.order.peek()
+        for t in self.queue:
+            busy = t.__dict__.get("_finding")
+            if t is self.current or t is self._readying or (t is nxt and media.is_sure(t)) or (busy and busy.locked()):
+                continue
+            if media.video_id(t.page_url):
+                media.forget_address(t)
 
     def _autostart_public(self) -> Optional[dict]:
         """디스코드가 켜지면 열기: 쓸 수 없는 앱(소스로 켬)이면 None, 자리 때문에 못 넣으면 까닭."""

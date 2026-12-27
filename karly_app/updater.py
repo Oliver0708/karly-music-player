@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import platform
+import random
 import re
 import subprocess
 import sys
@@ -33,9 +34,12 @@ from .settings import _builtin
 
 log = logging.getLogger("karly.update")
 
-EVERY_S = 6 * 3600                 # 저절로 확인하는 사이. GitHub은 로그인 없이 한 시간에 60번까지 답함
+EVERY_S = 3600                     # 저절로 확인하는 사이. GitHub은 로그인 없이 한 인터넷 주소에 한 시간 60번까지 답함(같은 집의 PC끼리 나눠 씀)
+SPREAD_S = 300                     # 앱마다 이 안에서 조금씩 늦게 물음(한꺼번에 몰리지 않게)
+SLOW_S = 6 * 3600                  # 뒤에서 받다가 자꾸 끊기면 다시 받기까지 가장 길게
 AGAIN_S = 15 * 60                  # 확인하지 못했으면(인터넷이 끊김 등) 이만큼 뒤에 다시
-PRESS_S = 5                        # 눌러서 확인하기는 이보다 자주 묻지 않음
+PRESS_S = 10                       # 눌러서 확인한 지 이만큼 안 됐으면 묻지 않고 방금의 답을 씀
+PRESS_MAX = 20                     # 눌러서 묻는 것은 한 시간에 이만큼까지
 SHARE_BPS = 2_000_000              # 송출 중에는 이보다 빨리 받지 않음(통화방 소리가 끊기지 않게)
 FIRST_S = 20                       # 알아서 받기는 앱이 켜지고 이만큼 뒤부터
 WRONG_S = 10 * 60                  # 받은 파일이 이상하면 이만큼 뒤에 다시(GitHub의 답이 1분쯤 옛것일 때가 있음)
@@ -52,6 +56,7 @@ class Stop(Exception):
 
 class Net(Stop):
     """인터넷이나 GitHub이 잠깐 안 됨. 나중에 다시 하면 될 수 있음."""
+    until = 0.0                    # GitHub이 이때까지 쉬라고 함
 
 
 class Gone(Stop):
@@ -77,6 +82,19 @@ def _session(**kw) -> aiohttp.ClientSession:
     return aiohttp.ClientSession(headers=HEADERS, **kw)
 
 
+def _rest_until(h) -> float:
+    """너무 자주 물었을 때 GitHub이 알려 주는 다시 물어도 되는 때. 길어도 한 시간."""
+    try:
+        now = time.time()
+        if h.get("Retry-After"):
+            return now + max(0, min(3600, int(h["Retry-After"])))
+        if h.get("X-RateLimit-Remaining") == "0":
+            return min(now + 3600, float(h.get("X-RateLimit-Reset") or 0))
+    except ValueError:
+        pass
+    return 0.0
+
+
 async def look(url: str) -> dict:
     """update_url을 읽음: {latest, download, files}. 못 읽으면 까닭을 적은 Stop."""
     if not url.startswith("https://"):
@@ -87,7 +105,9 @@ async def look(url: str) -> dict:
                 if r.status == 404:
                     raise Gone("아직 공개된 새 버전이 없어요.")
                 if r.status in (403, 429):
-                    raise Net("GitHub이 지금은 답하지 않아요. 조금 뒤에 다시 해 주세요.")
+                    e = Net("GitHub이 지금은 답하지 않아요. 조금 뒤에 다시 해 주세요.")
+                    e.until = _rest_until(r.headers)
+                    raise e
                 if r.status != 200:
                     raise Net("새 버전을 알려 주는 곳이 지금 안 돼요.")
                 data = await r.json(content_type=None)
@@ -238,7 +258,14 @@ class Updater:
         self._net_fails = 0
         self._told = ""
         self.start_args: list[str] = []          # 배포 전 검사에서만 씀
-        self._asked = 0.0
+        self._asked = -1e9                       # 마지막으로 물은 때, 그 답을 들었는지
+        self._fine = False
+        self._presses: list[float] = []          # 한 시간 안에 눌러서 물은 때
+        self._held = 0.0                         # GitHub이 쉬라고 한 때까지
+        self._looking = False
+        self._just = False                       # 방금 눌러서 확인했음: 뒤의 일은 그 답으로
+        self._later = 0.0                        # 알아서 받기를 이때까지 미룸
+        self._spread = random.uniform(0, SPREAD_S)
         self._lock = asyncio.Lock()
 
     def set(self, **kw) -> None:
@@ -281,23 +308,34 @@ class Updater:
     async def _every(self) -> None:
         began = time.monotonic()
         while True:
+            now, just, self._just = self._wake.is_set(), self._just, False      # now: 새로 알게 된 것이 있어서 미뤄 둔 것도 바로
             self._wake.clear()
             self.s["quiet"] = self.auto() and not self.plan  # 곧 알아서 받을 것이라 '새 버전이 나왔어요'는 말하지 않음
-            ok = await self.check()
-            wait = EVERY_S if ok or not self.setting("update_url") else AGAIN_S
+            ok = just or await self.check(quiet=True)
+            wait = EVERY_S + self._spread if ok or not self.setting("update_url") else max(AGAIN_S, self._held - time.time())
             if self.auto() and self.s["available"]:
                 await asyncio.sleep(max(0, began + FIRST_S - time.monotonic()))
                 await asyncio.wait({self.loops[1]})          # 지난 업데이트의 뒷정리가 끝난 다음에
-                self._pause = None
-                await self._quietly()
-                wait = min(wait, self._pause or wait)
+                if now or time.monotonic() >= self._later:
+                    self._pause = None
+                    await self._quietly()
+                    self._later = time.monotonic() + (self._pause or 0)
+                if self._later > time.monotonic():
+                    wait = min(wait, self._later - time.monotonic())
             if self.s["quiet"] and not self.hidden:
                 self.s["quiet"] = False
                 self._tell()
+            await self._rest(wait)
+
+    async def _rest(self, wait: float) -> None:
+        """wait초 쉼. 컴퓨터가 잠든 동안도 쳐서, 깨어나면 1분 안에 이어 감(Mac의 시계는 잠든 동안 멈춤)."""
+        end = time.time() + wait
+        while wait > 0 and time.time() < end:
+            t = min(60, wait, end - time.time())
             try:
-                await asyncio.wait_for(self._wake.wait(), wait)
+                return await asyncio.wait_for(self._wake.wait(), max(0.01, t)) and None
             except asyncio.TimeoutError:
-                pass
+                wait -= max(0.01, t)
 
     # ---------------------------------------------------------------- 알아서 받아 두기
     def auto(self) -> bool:
@@ -347,7 +385,7 @@ class Updater:
         self._show()
         if isinstance(e, Net):
             self._net_fails += 1
-            self._pause = min(EVERY_S, AGAIN_S * 2 ** (self._net_fails - 1))
+            self._pause = min(SLOW_S, AGAIN_S * 2 ** (self._net_fails - 1))
         elif self.key and not isinstance(e, swap.NoRoom) and (isinstance(e, (Wrong, swap.Problem)) or not isinstance(e, Stop)):
             n = self._bad(self.key) + 1
             self._mark(self.key, n)
@@ -381,31 +419,39 @@ class Updater:
         m = API.fullmatch(_builtin().get("update_url", ""))
         return m[1] if m and self.setting("update_url") == m[0] else None
 
-    async def check(self) -> bool:
+    async def check(self, quiet: bool = False) -> bool:
+        """quiet: 저절로 하는 확인. 화면에 '확인하는 중'을 안 띄우고, 안 돼도 말하지 않음."""
         async with self._lock:
-            return await self._check()
+            return await self._check(quiet)
 
-    async def _check(self) -> bool:
+    async def _check(self, quiet: bool) -> bool:
         url = self.setting("update_url")
         idle = lambda: not self.working and not self.plan and self.s["state"] != "failed"      # noqa: E731  받는 중이거나 멈춘 까닭을 보여 주는 중이면 안 덮음
         if not url:
             if idle():
                 self.set(state="new" if self.s["available"] else "off", reason="", auto=False)
             return True
-        if idle() and self.s["state"] in ("off", "unknown", "newest"):
+        if quiet and time.time() < self._held:
+            return False
+        was = self.s["state"]
+        if idle() and not quiet and was in ("off", "unknown", "newest"):
             self.set(state="checking", reason="")
-        self._asked = time.monotonic()
+        self._asked, self._fine = time.monotonic(), False
         try:
             found = await look(url)
         except Stop as e:
+            self._held = getattr(e, "until", 0.0)
             if isinstance(e, Gone) and self.key and not self.working:      # 냈던 릴리스를 거둬들임
                 await self._forget()
             if idle():
                 if self.s["available"]:                      # 새 버전이 있는 건 이미 앎(칼리가 알려 줬거나 앞서 찾음)
                     self.set(state="new")
-                else:
+                elif not quiet:
                     self.set(state="unknown", reason=str(e))
+                elif was != "unknown":                       # 눌러서 들은 까닭은 그대로 두고, 아니면 말없이 '업데이트 확인'으로
+                    self.set(state="newest", reason="")
             return False
+        self._fine = True
         if newer(found["latest"]):
             self.found = found
             self.s.update(available=True, latest=found["latest"], auto=bool(self._repo()), later=self.auto(),
@@ -443,7 +489,7 @@ class Updater:
             self.s["latest"] = latest
         if not self.working and not self.plan and self.s["state"] not in ("failed", "checking"):
             self.s["state"] = "new"
-        if self.auto() and not self.found and str(latest) != self._told:      # 여섯 시간을 기다리지 않고 바로 확인
+        if self.auto() and not self.found and str(latest) != self._told:      # 다음 차례를 기다리지 않고 바로 확인
             self._told = str(latest)
             self._wake.set()
         self._tell()
@@ -462,10 +508,7 @@ class Updater:
             return {"ok": True}
         st = self.s["state"]
         if not self.s["available"]:
-            if st in ("unknown", "failed") and time.monotonic() - self._asked > PRESS_S:
-                self.s["state"] = "unknown"
-                await self.check()
-            return {"ok": True}
+            return await self._ask_now() if st in ("newest", "unknown", "failed") else {"ok": True}
         if not self.s["auto"]:
             if self.setting("update_url") and time.monotonic() - self._asked > PRESS_S:      # 칼리에게 먼저 들었을 때: 받을 파일이 있는지 한 번 봄
                 self.set(state="checking")
@@ -474,6 +517,30 @@ class Updater:
                 return {"ok": True, "open": True}
         self.job = asyncio.create_task(self._guarded(self._install()))
         return {"ok": True}
+
+    async def _ask_now(self) -> dict:
+        """'업데이트 확인'을 누름. 확인만 하고 바꾸지는 않음. said: newest(새 버전 없음) new unknown later(너무 자주 눌러서 안 물음)."""
+        now, st = time.monotonic(), self.s["state"]
+        if self._looking:
+            return {"ok": True}
+        if now - self._asked < PRESS_S and (self._fine or st == "unknown"):
+            return {"ok": True, "said": st}
+        self._presses = [t for t in self._presses if now - t < 3600]
+        if len(self._presses) >= PRESS_MAX or time.time() < self._held:
+            ago = int(now - self._asked) // 60
+            return {"ok": True, "said": "later", "message": "조금 뒤에 다시 확인할 수 있어요." + (f" 마지막 확인: {f'{ago}분 전' if ago else '방금'}" if self._fine else "")}
+        self._presses.append(now)
+        self._looking = True
+        try:
+            if st == "failed":                               # 멈춘 까닭은 다시 확인하는 동안 덮어도 됨
+                self.s["state"] = "unknown"
+            await self.check()
+        finally:
+            self._looking = False
+        if self.s["available"] and self.auto():              # 알아서 받아 두기가 켜져 있으면 뒤에서 받기 시작
+            self._just = True
+            self._wake.set()
+        return {"ok": True, "said": self.s["state"]}
 
     async def _guarded(self, work) -> None:
         try:
