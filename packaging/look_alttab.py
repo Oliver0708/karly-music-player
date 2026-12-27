@@ -70,32 +70,35 @@ def keys(*codes):
     time.sleep(1.2)
 
 
-def go(tag, h, more=True):
+def slot(im):
+    """Alt+Tab 창의 첫 칸(흰 바탕의 어두운 네모)이 아니라 그림으로 봄."""
+
+
+def go(tag, h):
     def say(step):
         print(f"{tag} {step}: {numbers(h)}", flush=True); alttab(f"{tag}-{step}")
     def front(): u.ShowWindow(h, 9); u.SetForegroundWindow(h); time.sleep(.5)
     R = lambda: rect(u.GetWindowRect, h)
-    u.SetWindowPos(h, None, 80, 60, 700, 620, 0x14); time.sleep(.8); front(); say("01-네모")
-    r = R(); drag(r[2] - 4, r[1] + 300, 260, 0); say("02-오른쪽을 끌어 넓게")
-    r = R(); drag(r[0] + 400, r[3] - 4, 0, -85); say("03-아래를 끌어 납작하게")
-    r = R(); drag(r[2] - 4, r[3] - 4, -300, 120); say("04-구석을 끌어 좁게")
-    r = R(); drag(r[0] + 200, r[1] + 1 if tag == "own" else r[1] + 2, 0, 60); say("05-위를 끌어")
-    u.ShowWindow(h, 3); time.sleep(1); u.ShowWindow(h, 9); time.sleep(1); say("06-최대화했다 돌아옴")
-    r = R(); drag(r[2] - 4, r[1] + 300, 350, 0); say("07-또 넓게")
-    u.ShowWindow(h, 6); time.sleep(1.2); say("08-최소화한 채"); front(); say("09-펴고")
-    keys(0x5B, 0x25); keys(0x1B); say("10-왼쪽 반에 붙임"); r = R(); drag(r[2] - 4, r[1] + 300, 200, 0); say("11-붙인 채로 넓게"); front()
-    u.SetWindowPos(h, None, 300, 200, 948, 535, 0x14); time.sleep(.8); say("12-붙였다 948x535로")
-    u.ShowWindow(h, 0); time.sleep(1); u.SetWindowPos(h, None, 300, 200, 640, 560, 0x14); u.ShowWindow(h, 5); u.SetForegroundWindow(h); time.sleep(1); say("13-숨겼다 다른 크기로")
-    u.ShowWindow(h, 6); time.sleep(1); u.SetWindowPos(h, None, 300, 200, 948, 535, 0x14); time.sleep(.5); front(); say("14-최소화한 채 바꾸고 펴기")
-    r = R(); drag(r[2] - 4, r[3] - 4, -200, 200); u.ShowWindow(h, 6); time.sleep(.3); say("15-끌고 바로 최소화"); front(); say("16-펴기")
+    front(); u.SetWindowPos(h, None, 120, 80, 1200, 780, 0x14); time.sleep(1); say("01-처음")
+    r = R(); drag(r[2] - 4, r[3] - 4, -1000, -600); say("02-끝까지 작게")
+    r = R(); drag(r[2] - 4, r[3] - 4, 468, 115); say("03-거기서 넓게")
+    r = R(); drag(r[2] - 4, r[3] - 4, -800, -300); r = R(); drag(r[2] - 4, r[1] + 200, 468, 0); say("04-작게 했다 옆만 넓게")
+    r = R(); drag(r[2] - 4, r[3] - 4, -800, -300); drag(r[0] + 200, r[1] + 12, 60, 60); u.ShowWindow(h, 6); time.sleep(1); front(); r = R(); drag(r[2] - 4, r[3] - 4, 468, 115); say("05-작게, 최소화, 펴고 넓게")
+    r = R(); drag(r[2] - 4, r[3] - 4, -800, -300); u.ShowWindow(h, 3); time.sleep(1); say("06-작은 창을 최대화"); u.ShowWindow(h, 9); time.sleep(1); r = R(); drag(r[2] - 4, r[3] - 4, 468, 115); say("07-돌아와 넓게")
+    r = R(); drag(r[2] - 4, r[3] - 4, -800, -300); keys(0x5B, 0x25); keys(0x1B); say("08-작은 창을 왼쪽에 붙임"); r = R(); drag(r[0] + 200, r[1] + 12, 300, 200); say("09-떼어 냄"); r = R(); drag(r[2] - 4, r[3] - 4, 468, 115); say("10-떼어서 넓게")
+    e = find(None, "Edge") or find(None, "GitHub")
+    u.SetForegroundWindow(h); r = R(); drag(r[2] - 4, r[3] - 4, -800, -300); r = R(); drag(r[2] - 4, r[3] - 4, 468, 115); u.ShowWindow(h, 6); time.sleep(1); say("11-넓게 하고 최소화"); front()
+    u.keybd_event(0x5B, 0, 1, 0); u.keybd_event(9, 0, 0, 0); u.keybd_event(9, 0, 2, 0); u.keybd_event(0x5B, 0, 3, 0); time.sleep(2); keys(0x1B); say("12-작업 보기 다녀와서")
+    time.sleep(20); say("13-스무 초 뒤")
 
 
-for tag, own in (("own", True),):
+exe = Path(sys.argv[2]).absolute()                 # 나온 판의 진짜 앱
+for tag, own in (("own", True), ("plain", False)):
     H = Path(tempfile.mkdtemp()); (H / "data").mkdir()
     (H / "data/settings.json").write_text(json.dumps({"discord_start": False, "auto_update": False, "close_to": "quit", "own_bar": own}), encoding="utf-8")
-    p = subprocess.Popen([sys.executable, "-m", "karly_app"], cwd=ROOT, env={**os.environ, "KARLY_HOME": str(H), "KARLY_TOKEN_FILE": str(H / "tok")}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    p = subprocess.Popen([str(exe)], cwd=exe.parent, env={**os.environ, "KARLY_HOME": str(H), "KARLY_TOKEN_FILE": str(H / "tok")}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     h = None
-    for _ in range(400):
+    for _ in range(600):
         h = find(None, "Karly Music Player")
         if h and "화면이 떴어요" in ((H / "logs/karly.log").read_text(encoding="utf-8", errors="replace") if (H / "logs/karly.log").exists() else ""):
             break
@@ -103,6 +106,3 @@ for tag, own in (("own", True),):
     time.sleep(2); go(tag, h); u.PostMessageW(h, 0x10, 0, 0)
     try: p.wait(20)
     except subprocess.TimeoutExpired: p.kill()
-n = subprocess.Popen(["notepad.exe"]); time.sleep(3); h = find(None, "Notepad")
-if h: go("notepad", h)
-n.kill()

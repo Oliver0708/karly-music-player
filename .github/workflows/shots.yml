@@ -11,12 +11,13 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13"}
-      - run: choco install ffmpeg -y --no-progress
       - shell: pwsh
         run: |
           python -m pip install -q -r requirements.txt pillow
           powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }"
-          python packaging/look_alttab.py shots
+          Invoke-WebRequest https://github.com/Oliver0708/karly-music-player/releases/download/v0.1.10/Karly-Music-Player-windows.zip -OutFile old.zip; Expand-Archive old.zip oldapp
+          $exe = Get-ChildItem oldapp -Recurse -Filter *.exe | Where-Object { $_.Name -like "Karly*" } | Select-Object -First 1; Write-Host $exe.FullName
+          python packaging/look_alttab.py shots $exe.FullName
           Write-Host "끝난 값 $LASTEXITCODE"
           Get-Content "$env:TEMP\*\logs\karly.log" -Encoding UTF8 -ErrorAction SilentlyContinue | Select-String "ERROR|Traceback|WARNING" | Select-Object -First 30
       - shell: bash
