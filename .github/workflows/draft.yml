@@ -1,0 +1,46 @@
+name: draft      # 이미 모든 검사를 통과한 묶음의 세 파일로 릴리스 '초안'을 만듦. 다시 묶지 않아서 검사한 파일 그대로 나감. 공개(태그)는 사람이 GitHub에서 Publish를 눌러야 됨
+on:
+  workflow_dispatch:
+    inputs:
+      run: {description: "모두 통과한 build의 run 번호(주소 끝의 숫자)", required: true, default: "51999414714"}
+      make: {description: "초안 만들기(끄면 파일만 확인)", type: boolean, default: true}
+permissions: {}
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {contents: read, actions: read}
+    env: {GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", RUN: "${{ inputs.run }}"}
+    outputs: {sha: "${{ steps.run.outputs.sha }}", tag: "${{ steps.tag.outputs.tag }}"}
+    steps:
+      - id: run
+        run: |
+          [[ "$RUN" =~ ^[0-9]+$ ]] || { echo "run 번호가 숫자가 아님"; exit 1; }
+          gh api "repos/$GH_REPO/actions/runs/$RUN" --jq '[.path, .event, .head_branch, .status, .conclusion, .head_repository.full_name] | join(" ")' | tee is
+          [ "$(cat is)" = ".github/workflows/build.yml workflow_dispatch main completed success $GH_REPO" ] || { echo "main에서 모두 통과한 build가 아님"; exit 1; }
+          echo "sha=$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq .head_sha)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with: {ref: "${{ steps.run.outputs.sha }}", persist-credentials: false}
+      - uses: actions/download-artifact@v8
+        with: {pattern: "Karly-*", path: out, merge-multiple: true, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}"}
+      - id: tag
+        run: |
+          TAG="v$(sed -n 's/^APP_VERSION = "\(.*\)"$/\1/p' karly_app/__init__.py)"; [[ "$TAG" =~ ^v[0-9.]+$ ]]
+          [ "$(cd out && ls *.zip | sort | xargs)" = "Karly-Music-Player-mac-apple.zip Karly-Music-Player-mac-intel.zip Karly-Music-Player-windows.zip" ] || { ls -l out; exit 1; }
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG already has a release"; exit 1; fi
+          ls -l out; (cd out && sha256sum *.zip); echo "tag=$TAG" >> "$GITHUB_OUTPUT"; echo "$TAG ok"
+  make:
+    if: inputs.make
+    needs: look
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {contents: write, actions: read}
+    env: {GH_TOKEN: "${{ github.token }}", TAG: "${{ needs.look.outputs.tag }}", SHA: "${{ needs.look.outputs.sha }}"}
+    steps:
+      - uses: actions/checkout@v7
+        with: {ref: "${{ needs.look.outputs.sha }}", persist-credentials: false}
+      - uses: actions/download-artifact@v8
+        with: {pattern: "Karly-*", path: out, merge-multiple: true, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}"}
+      - run: |
+          gh release create "$TAG" out/*.zip --draft --target "$SHA" --title "Karly Music Player $TAG" --notes-file packaging/FRIENDS.md
+          gh release view "$TAG" --json isDraft,tagName,assets,targetCommitish --jq '"draft=\(.isDraft) \(.tagName) \(.targetCommitish)", (.assets[] | "\(.name) \(.size) \(.digest // "")")'

@@ -117,6 +117,9 @@ async def main():
     gh.go = "http://release-assets.githubusercontent.com/file"; await bad("https가 아니면 멈춤", "GitHub 밖")
     for x in ("https://github.com.evil.com/a", "https://githubusercontent.com.evil/a", "https://a@github.com/x", "https://github.com:8443/x", "ftp://github.com/x"): assert not updater.allowed(x), x
     u = new(); await u.check(); r = await u.press(); await finish(u, "swapping")
+    for _ in range(200):          # 바꾸는 중이 된 다음에 앱을 닫으므로, 느린 컴퓨터에서는 조금 뒤에 옴
+        if closed: break
+        await asyncio.sleep(.02)
     n = [p for st, p in u.seen if st == "getting"]
     check("누르면 받고, 확인하고, 앱을 닫음", prepared == [(True, "9.9.9")] and len(handed) == 1 and closed == [1] and n[-1] == 100 and n == sorted(n) and len(set(n)) > 3, (prepared, handed, closed, n))
     await u.press(); check("바꾸는 중에 또 눌러도 한 번만", len(handed) == 1); await u.stop(); swap._drop(swap.home())
