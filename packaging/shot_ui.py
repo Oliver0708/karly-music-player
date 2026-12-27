@@ -105,6 +105,7 @@ def go():
             return said.get(name)
         js("window.shotBad = []; addEventListener('error', (e) => shotBad.push(String(e.message))); addEventListener('unhandledrejection', (e) => shotBad.push(String(e.reason)))")
         beat = "new Promise((ok) => {let n = 0, late = 0, last = 0, t0 = performance.now(); const f = (t) => {if (last && t - last > 50) late++; last = t; n++; t - t0 < 3000 ? requestAnimationFrame(f) : ok({그림: n, '50ms 넘게 늦음': late});}; requestAnimationFrame(f);})"
+        core.loop.call_soon_threadsafe(core.settings.update, {"close_to": "quit"})      # 끝날 때 묻지 않게
         w.move(0, 30)
         time.sleep(3)
         shot("0-setup")
