@@ -161,9 +161,11 @@ button{font:inherit;font-weight:600;color:#fff;background:#3a3750;border:0;borde
 <div id="out"><ul id="list"></ul><button class="main" id="copy">결과 복사</button><span class="small" id="copied">이 화면을 사진으로 찍어 보내 주셔도 돼요. 창을 닫으면 끝이고, 이 컴퓨터에 남는 것은 없어요.</span><pre id="raw"></pre></div>
 <script>"use strict";
 const $=i=>document.getElementById(i),wait=t=>new Promise(r=>setTimeout(r,t)),PORT=location.port,KEY=new URLSearchParams(location.search).get("k"),WHERE=new URLSearchParams(location.search).get("os")||"";
+const AUTO=new URLSearchParams(location.search).has("auto");       // 우리 시험용: 묻는 말에 저절로 답함
 const R=[],RAW=[],T0=performance.now();                       // R: 사람이 읽는 줄 [y|n|u, 글], RAW: 만드는 사람이 볼 것
 const add=(m,t)=>R.push([m,t]),raw=t=>RAW.push(t),sec=x=>(Math.round(x*10)/10)+"초";
 const MV=[["9bZkp7q19f0","PSY"],["gdZLi9oWNZg","HYBE"],["4TWR90KJl84","SM"],["6ZUIwj3FgUY","스타쉽"],["yXQViqx6GMY","소니"],["ArmDp-zijuc","HYBE 2"]];
+const BASE=["M7lc1UVf-VE","aqz-KE-bpKQ","jNQXAC9IVRw"];
 const step=(n,t)=>{$("bar").firstElementChild.style.width=n+"%";$("now").textContent=t};
 const WHY={2:"번호가 이상함",5:"플레이어 오류",100:"없는 영상",101:"다른 곳에서 틀기를 막음",150:"다른 곳에서 틀기를 막음",153:"플레이어 설정 오류"};
 class View{                                                    // 영상 칸 하나. 늘 하나만 있음
@@ -188,16 +190,19 @@ async function start(v,sound){                                 // 틀고 자리�
 let HUSH=false;                                                // 소리를 끈 채로만 저절로 시작하는 창
 async function first(){
   step(8,"유튜브 영상을 열어 보는 중이에요. 소리가 조금 나와요");
-  let v=await open1("M7lc1UVf-VE"),h=v.h.here||{};
-  raw(`칸: 앱 화면 엿보기 ${h.peek}, 앱에 부탁 ${(v.h.api_try||{}).api}, 앞 주소 ${h.ref}, RTC ${h.rtc}, 화면 고르기 ${h.cap}, 전체 화면 ${h.full}, 안전 ${h.secure}`);
-  const iso=h.peek==="막힘"&&(v.h.api_try||{}).api==="막힘"&&!/k=/.test(h.ref||"");
-  let ways=[["",{}]];
-  if(!v.h.ready||v.err!==null||await start(v,true)===null&&v.err!==null){   // 안 되면 다른 길 둘을 더 봄
-    raw(`첫 영상(localhost): ${v.h.noapi?"유튜브 스크립트를 못 받음":"오류 "+v.err} ${v.short()}`);
-    const bad=v.h.noapi?"유튜브에 닿지 않았어요":v.err!==null?`오류 ${v.err} ${WHY[v.err]||""}`:"15초 안에 안 열렸어요";v.end();let other=null;
-    for(const [n,o] of [["127.0.0.1에서",{at:"127.0.0.1"}],["쿠키 없는 주소로",{host:"https://www.youtube-nocookie.com"}]]){
-      const w=await open1("M7lc1UVf-VE",o),t=w.h.ready&&w.err===null?await start(w,true):null;raw(`${n}: ${t===null?"안 됨 오류 "+w.err:"됨 "+sec(t)} ${w.short()}`);if(t!==null&&!other)other=n;w.end()}
-    add("n",`유튜브 공식 플레이어: 안 나와요 (${bad})`+(other?`. ${other}는 나와요`:""));add(iso?"y":"n",`영상 칸이 앱을 못 엿보는지: ${iso?"막혀 있어요":"안 막혔어요"}`);return false}
+  let v,h,iso=true,tried=[];
+  for(const id of BASE){                                        // 그 영상만 막혔을 수 있어서 셋까지
+    v=await open1(id);if(!h){h=v.h.here||{};iso=h.peek==="막힘"&&(v.h.api_try||{}).api==="막힘"&&!/k=/.test(h.ref||"");
+      raw(`칸: 앱 화면 엿보기 ${h.peek}, 앱에 부탁 ${(v.h.api_try||{}).api}, 앞 주소 ${h.ref}, RTC ${h.rtc}, 화면 고르기 ${h.cap}, 전체 화면 ${h.full}, 안전 ${h.secure}`)}
+    if(v.h.ready&&v.err===null)await start(v,true);
+    if(v.h.ready&&v.err===null)break;
+    if(AUTO)await wait(4000);
+    tried.push(v.err);raw(`첫 영상 ${id}: ${v.h.noapi?"유튜브 스크립트를 못 받음":"오류 "+v.err} ${v.short()}`);const why=v.h.noapi?"유튜브에 닿지 않았어요":v.err!==null?`오류 ${v.err} ${WHY[v.err]||""}`:"15초 안에 안 열렸어요",own=[100,101,150].includes(v.err);v.end();v=null;
+    if(own&&id!==BASE[BASE.length-1])continue;
+    let other=null;
+    if(!own)for(const [n,o] of [["127.0.0.1에서",{at:"127.0.0.1"}],["쿠키 없는 주소로",{host:"https://www.youtube-nocookie.com"}]]){
+      const w=await open1(id,o),t=w.h.ready&&w.err===null?await start(w,true):null;raw(`${n}: ${t===null?"안 됨 오류 "+w.err:"됨 "+sec(t)} ${w.short()}`);if(t!==null&&!other)other=n;w.end()}
+    add("n",`유튜브 공식 플레이어: ${own?"뜨는데 영상 셋이 다 막혔어요":"안 나와요"} (${why})`+(other?`. ${other}는 나와요`:""));add(iso?"y":"n",`영상 칸이 앱을 못 엿보는지: ${iso?"막혀 있어요":"안 막혔어요"}`);return own?"막힘":false}
   // 여기까지 오면 플레이어는 떴음. start가 한 번 불렸음
   let ok=v.moving(0)||!v.h.blocked&&await v.until(x=>x.moving(0),1),quiet=false;
   if(!ok){v.do("mute");ok=await start(v)!==null;HUSH=quiet=ok}
@@ -205,7 +210,7 @@ async function first(){
   add(ok&&!quiet&&v.last&&!v.last.m?"y":"n",ok&&!quiet?"저절로 시작: 소리까지 돼요":ok?"저절로 시작: 소리를 끈 채로만 돼요":"저절로 시작: 눌러야 시작해요");
   add(iso?"y":"n",`영상 칸이 앱을 못 엿보는지: ${iso?"막혀 있어요":"안 막혔어요"}`);
   if(ok){step(18,"자리 옮기기와 배속을 보는 중이에요");
-    const lag=[];for(const at of [60,150,90]){const a=v.now();v.do("seek",at);const g=await v.until(x=>x.last&&x.last.s===1&&x.last.p>at+.15&&x.last.p<at+15,8);lag.push(g?Math.max(0,v.now()-a-(v.last.p-at)):null)}
+    const lag=[];for(const at of v.last.d>200?[60,150,90]:[5,14,9]){const a=v.now();v.do("seek",at);const g=await v.until(x=>x.last&&x.last.s===1&&x.last.p>at+.15&&x.last.p<at+15,8);lag.push(g?Math.max(0,v.now()-a-(v.last.p-at)):null)}
     const fine=lag.every(x=>x!==null);add(fine?"y":"n",fine?`자리 옮기기: 돼요. 다시 나오기까지 ${lag.map(sec).join(", ")}`:"자리 옮기기: 안 될 때가 있어요");
     v.do("rate",1.25);await wait(700);const p=v.last.p,t=v.now();await wait(4000);const speed=(v.last.p-p)/(v.now()-t);add(speed>1.15&&speed<1.35?"y":"n",`조금 빠르게 따라가기(1.25배): ${speed>1.15&&speed<1.35?"돼요":"안 돼요"}`);raw(`1.25배로 잰 빠르기 ${speed.toFixed(3)}`);v.do("rate",1);
     v.do("pause");await wait(600);const q=v.last;await wait(700);add(q.s===2&&Math.abs(v.last.p-q.p)<.15?"y":"n",`멈추기: ${q.s===2?"돼요":"안 돼요"}`)}
@@ -224,7 +229,6 @@ function have(){
   if(r)try{const p=new RTCPeerConnection();p.createDataChannel("x");ch=", 자료 통로 있음";p.close()}catch(e){ch=", 자료 통로 안 됨 "+String(e).slice(0,60)}
   add(r?"y":"n",`다음 버전에 쓸 것, PC끼리 바로 잇기: ${r?"있어요":"없어요"}`);add(d?"y":"n",`다음 버전에 쓸 것, 화면 공유: ${d?"있어요":"없어요"}`);
   const x=document.createElement("video");raw(`RTC ${r}${ch}, 화면 고르기 ${d}, mp4 ${x.canPlayType('video/mp4; codecs="avc1.640028, mp4a.40.2"')}, hevc ${x.canPlayType('video/mp4; codecs="hvc1.1.6.L120.90"')}, MSE ${typeof MediaSource}/${typeof ManagedMediaSource}`)}
-const AUTO=new URLSearchParams(location.search).has("auto");       // 우리 시험용: 묻는 말에 저절로 답함
 const ask=(q,a,s="")=>new Promise(r=>{if(AUTO)setTimeout(()=>$("a").firstElementChild.click(),300);document.body.className="ask";$("q").textContent=q;$("qs").textContent=s;$("a").replaceChildren(...a.map(([t,v,f])=>{const b=document.createElement("button");b.textContent=t;b.onclick=()=>r(f?f():v);return b}))});
 function big(){                                               // 누른 바로 그때 불러야 함
   const s=$("stage"),f=s.requestFullscreen||s.webkitRequestFullscreen,a=[innerWidth,innerHeight],E=()=>document.fullscreenElement||document.webkitFullscreenElement;
@@ -240,7 +244,7 @@ async function main(){
   step(3,"인기차트를 열어 보는 중이에요");await safe("애플 인기차트",apple);
   const ok=await safe("유튜브",first);if(ok)await safe("뮤직비디오",music);await safe("다음 버전에 쓸 것",have);
   step(94,"거의 끝났어요");
-  if(ok){new View("M7lc1UVf-VE");const s=await ask("방금 영상 소리가 들렸나요?",[["들렸어요","들림"],["안 들렸어요","안 들림"]]);
+  if(ok&&ok!=="막힘"){new View("M7lc1UVf-VE");const s=await ask("방금 영상 소리가 들렸나요?",[["들렸어요","들림"],["안 들렸어요","안 들림"]]);
     let f=null;const go=v=>()=>{f=big();return v},a=await ask("영상 앞에 광고가 나온 적이 있나요?",[["나왔어요","나옴",go("나옴")],["안 나왔어요","안 나옴",go("안 나옴")]],"누르면 화면이 2초쯤 커졌다가 돌아와요. 크게 보기도 같이 보는 거예요.");
     f=await f;add(s==="들림"?"y":"n",`소리: 귀로 ${s==="들림"?"들렸어요":"안 들렸어요"}`);add(f.ok?"y":"n",`크게 보기: ${f.ok?"돼요":"안 돼요 ("+f.why+")"}`);raw(`광고 ${a}, 크게 보기 ${JSON.stringify(f)}`);add("u",`광고: ${a==="나옴"?"나왔어요":"이번에는 안 나왔어요"}`)}
   raw(`걸린 시간 ${sec((performance.now()-T0)/1000)}`);show();fetch("/done?k="+KEY,{method:"POST",body:text()}).catch(()=>{})}
