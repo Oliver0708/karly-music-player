@@ -53,11 +53,11 @@ public static class KarlyCheck
         form.Text = "Karly 확인 창"; form.ClientSize = new Size(980, 680); form.StartPosition = FormStartPosition.CenterScreen; form.BackColor = Color.FromArgb(14, 14, 18);
         WebView2 v = new WebView2();                                   // 앱 창(pywebview)과 같은 부품, 같은 설정
         CoreWebView2CreationProperties o = new CoreWebView2CreationProperties();
-        o.UserDataFolder = dir; o.IsInPrivateModeEnabled = true; o.AdditionalBrowserArguments = "--disable-features=ElasticOverscroll --allow-file-access-from-files";
+        o.UserDataFolder = dir; o.IsInPrivateModeEnabled = true; o.AdditionalBrowserArguments = "--disable-features=ElasticOverscroll --allow-file-access-from-files" + Environment.GetEnvironmentVariable("KARLY_CHECK_ARGS");
         v.CreationProperties = o; v.Dock = DockStyle.Fill; v.DefaultBackgroundColor = Color.FromArgb(255, 14, 14, 18);
         form.Controls.Add(v);
         int pid = 0;
-        string url = "http://127.0.0.1:" + port + "/?k=" + key + "&os=" + Uri.EscapeDataString("Windows " + Environment.OSVersion.Version) + (result == "" ? "" : "&auto");
+        string url = "http://127.0.0.1:" + port + "/?k=" + key + "&os=" + Uri.EscapeDataString("Windows " + Environment.OSVersion.Version) + (result == "" ? "" : "&auto") + (Environment.GetEnvironmentVariable("KARLY_CHECK_CLICK") == null ? "" : "&click");
         v.CoreWebView2InitializationCompleted += delegate(object s, CoreWebView2InitializationCompletedEventArgs e)
         {
             if (!e.IsSuccess) { Fail = "WebView2: " + (e.InitializationException == null ? "?" : e.InitializationException.Message); form.Close(); return; }
@@ -102,7 +102,7 @@ public static class KarlyCheck
                     if (result != "") { File.WriteAllText(result + ".part", Encoding.UTF8.GetString(m.GetBuffer(), cut + 4, (int)m.Length - cut - 4)); File.Move(result + ".part", result); }
                     Send(s, "200 OK", "text/plain", "ok", ""); return;
                 }
-                if (path == "/watch") Send(s, "200 OK", "text/html", watch, "default-src 'none'; script-src 'unsafe-inline' https://www.youtube.com https://s.ytimg.com; style-src 'unsafe-inline'; frame-src https://www.youtube.com https://www.youtube-nocookie.com; connect-src http://127.0.0.1:*");
+                if (path == "/watch") Send(s, "200 OK", "text/html", watch, "default-src 'none'; script-src 'unsafe-inline' https://www.youtube.com https://s.ytimg.com; style-src 'unsafe-inline'; media-src blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; connect-src http://127.0.0.1:*");
                 else if (!ok) Send(s, "403 Forbidden", "text/plain", "no", "");
                 else if (path == "/") Send(s, "200 OK", "text/html", page, "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src http://localhost:* http://127.0.0.1:*; frame-ancestors 'none'");
                 else if (path == "/apple") Send(s, "200 OK", "application/json", Apple(first[1].Contains("c=us") ? "us" : "kr"), "");
@@ -192,7 +192,7 @@ async function first(){
   step(8,"유튜브 영상을 열어 보는 중이에요. 소리가 조금 나와요");
   let v,h,iso=true,tried=[];
   for(const id of BASE){                                        // 그 영상만 막혔을 수 있어서 셋까지
-    v=await open1(id);if(!h){h=v.h.here||{};iso=h.peek==="막힘"&&(v.h.api_try||{}).api==="막힘"&&!/k=/.test(h.ref||"");
+    v=await open1(id);if(!h){h=v.h.here||{};if(!v.h.tone)await v.until(x=>x.h.tone,2);const tn=v.h.tone||{};add(tn.ok?"y":"n",`소리를 켠 채 저절로 시작(우리 소리): ${tn.ok?"돼요":"막혀요"}`);raw(`우리 소리: ${tn.ok?"됨":tn.why||"답이 없음"}${CLICK?", 누른 뒤":""}`);iso=h.peek==="막힘"&&(v.h.api_try||{}).api==="막힘"&&!/k=/.test(h.ref||"");
       raw(`칸: 앱 화면 엿보기 ${h.peek}, 앱에 부탁 ${(v.h.api_try||{}).api}, 앞 주소 ${h.ref}, RTC ${h.rtc}, 화면 고르기 ${h.cap}, 전체 화면 ${h.full}, 안전 ${h.secure}`)}
     if(v.h.ready&&v.err===null)await start(v,true);
     if(v.h.ready&&v.err===null)break;
@@ -202,7 +202,7 @@ async function first(){
     let other=null;
     if(!own)for(const [n,o] of [["127.0.0.1에서",{at:"127.0.0.1"}],["쿠키 없는 주소로",{host:"https://www.youtube-nocookie.com"}]]){
       const w=await open1(id,o),t=w.h.ready&&w.err===null?await start(w,true):null;raw(`${n}: ${t===null?"안 됨 오류 "+w.err:"됨 "+sec(t)} ${w.short()}`);if(t!==null&&!other)other=n;w.end()}
-    add("n",`유튜브 공식 플레이어: ${own?"뜨는데 영상 셋이 다 막혔어요":"안 나와요"} (${why})`+(other?`. ${other}는 나와요`:""));add(iso?"y":"n",`영상 칸이 앱을 못 엿보는지: ${iso?"막혀 있어요":"안 막혔어요"}`);return own?"막힘":false}
+    add("n",`유튜브 공식 플레이어: ${own?"뜨는데, 유튜브가 이 인터넷에서는 영상을 안 틀어 줘요":"안 나와요"} (${why})`+(other?`. ${other}는 나와요`:""));add(iso?"y":"n",`영상 칸이 앱을 못 엿보는지: ${iso?"막혀 있어요":"안 막혔어요"}`);return own?"막힘":false}
   // 여기까지 오면 플레이어는 떴음. start가 한 번 불렸음
   let ok=v.moving(0)||!v.h.blocked&&await v.until(x=>x.moving(0),1),quiet=false;
   if(!ok){v.do("mute");ok=await start(v)!==null;HUSH=quiet=ok}
@@ -238,7 +238,9 @@ function text(){return ["Karly 확인 결과",...R.map(([m,t])=>`${{y:"[됨]",n:
 function show(){step(100,"다 봤어요. 아래를 사진으로 찍거나 복사해서 보내 주세요");document.body.className="out";
   $("list").replaceChildren(...R.map(([m,t])=>{const l=document.createElement("li"),b=document.createElement("b"),s=document.createElement("span");b.className=m;b.textContent={y:"됨",n:"안 됨",u:"반반"}[m];s.textContent=t;l.append(b,s);return l}));$("raw").textContent="자세한 기록\n"+RAW.join("\n");
   $("copy").onclick=async()=>{let ok=false;try{await navigator.clipboard.writeText(text());ok=true}catch(e){const a=document.createElement("textarea");a.value=text();document.body.append(a);a.select();try{ok=document.execCommand("copy")}catch(x){}a.remove()}$("copied").textContent=ok?"복사했어요. 채팅에 붙여넣어 주세요. 창을 닫으면 끝이에요.":"복사가 안 돼요. 사진으로 찍어 보내 주세요."}}
+const CLICK=new URLSearchParams(location.search).has("click");      // 우리 시험용: 한 번 누른 뒤에 시작함
 async function main(){
+  if(CLICK){$("now").textContent="아무 데나 눌러 주세요";await new Promise(r=>addEventListener("pointerup",r,{once:true}))}
   raw(`${WHERE} | ${navigator.userAgent}`);raw(`창 ${innerWidth}x${innerHeight}, 화면 ${screen.width}x${screen.height} x${devicePixelRatio}`);
   const safe=async(n,f)=>{try{return await f()}catch(e){add("n",`${n}: 확인하다 멈췄어요`);raw(`${n} 멈춤: ${String(e&&e.stack||e).slice(0,300)}`);return false}};
   step(3,"인기차트를 열어 보는 중이에요");await safe("애플 인기차트",apple);
@@ -261,6 +263,9 @@ const g=(f,d=null)=>{try{return P&&P[f]?P[f]():d}catch(e){return d}};
 let peek="막힘";try{peek=parent.location.href?"보임":"막힘"}catch(e){}
 say("here",{peek,ref:document.referrer,rtc:typeof RTCPeerConnection,cap:!!(navigator.mediaDevices&&navigator.mediaDevices.getDisplayMedia),full:!!(document.fullscreenEnabled||document.webkitFullscreenEnabled),secure:isSecureContext});
 fetch(APP+"/api/x",{method:"POST"}).then(r=>"답이 옴 "+r.status,()=>"막힘").then(api=>say("api_try",{api}));
+// 우리가 만든 0.4초 소리로: 누른 적 없는 칸에서 소리가 저절로 나는지
+{const n=8000*.4|0,b=new DataView(new ArrayBuffer(44+n*2)),w=(o,t)=>[...t].forEach((c,i)=>b.setUint8(o+i,c.charCodeAt(0)));w(0,"RIFF");b.setUint32(4,36+n*2,true);w(8,"WAVEfmt ");b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,1,true);b.setUint32(24,8000,true);b.setUint32(28,16000,true);b.setUint16(32,2,true);b.setUint16(34,16,true);w(36,"data");b.setUint32(40,n*2,true);
+for(let i=0;i<n;i++)b.setInt16(44+i*2,600*Math.sin(i*330*2*Math.PI/8000),true);const a=new Audio(URL.createObjectURL(new Blob([b.buffer],{type:"audio/wav"})));a.play().then(()=>say("tone",{ok:true}),e=>say("tone",{ok:false,why:e.name}))}
 addEventListener("message",e=>{if(e.origin!==APP||e.source!==parent||!P)return;const m=e.data||{};
   try{({play:()=>P.playVideo(),pause:()=>P.pauseVideo(),seek:()=>P.seekTo(m.v,true),rate:()=>P.setPlaybackRate(m.v),mute:()=>P.mute(),stop:()=>P.stopVideo()})[m.c]()}catch(x){say("bad",{c:m.c,m:String(x).slice(0,80)})}});
 window.onYouTubeIframeAPIReady=()=>{say("api");
