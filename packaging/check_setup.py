@@ -1,6 +1,6 @@
-"""윈도우 설치 파일(Karly-Music-Player.exe)을 친구들처럼 눌러 가며 봄. 빌드 컴퓨터에서만(설치 폴더, Karly 설정, 레지스트리를 건드림). pythonnet이 있어야 함.
+"""다 들어 있는 윈도우 설치 파일(Karly-Music-Player-full.exe)을 친구들처럼 눌러 가며 봄. 빌드 컴퓨터에서만(설치 폴더, Karly 설정, 레지스트리를 건드림). pythonnet이 있어야 함.
   python packaging/check_setup.py "exe" [--shots 폴더] [이름…]        이름을 주면 그 검사만 (fresh over old cut full korean remove view2, 깔기만 하는 put)
-창의 단추는 화면을 읽는 프로그램(UI Automation)이 누르는 방법으로 누름."""
+받아서 까는 작은 설치 파일은 check_small.py가 봄. 창의 단추는 화면을 읽는 프로그램(UI Automation)이 누르는 방법으로 누름."""
 import json
 import os
 import shutil
@@ -114,14 +114,14 @@ class Win:
         return self.p.poll()
 
 
-def install(exe, place=HERE, agree="동의하고 설치", end="나중에 켜기"):
+def install(exe, place=HERE, agree="동의하고 설치", end="나중에"):
     w = Win([exe], place)
     if "다시 깔기" in w.buttons():
         w.press("다시 깔기")
     if not w.press(agree):
         w.close()
         return False
-    ok = w.see("다 됐어요", 240)
+    ok = w.see("설치 완료", 240)
     w.press(end) if ok else print("  단추:", w.buttons(), flush=True)
     until(lambda: w.p.poll() is not None, 15)
     return ok
@@ -180,13 +180,13 @@ def fresh(exe):
     w.press("마음이 바뀌었어요"); w.press("동의하고 설치")
     if w.see("FFmpeg를 놓고 있어요", 60):
         w.shot("05-설치-중")
-    if not check("설치가 끝남", w.see("다 됐어요", 240)):
+    if not check("설치가 끝남", w.see("설치 완료", 240)):
         return print("  단추:", w.buttons())
     print(f"  처음부터 {time.time() - t:.0f}초", flush=True)
     w.shot("06-끝")
-    w.press("지금 켜기")
+    w.press("Karly 시작하기")
     log = LOCAL / "Karly/Logs/karly.log"
-    check("지금 켜기로 앱이 뜸", until(lambda: log.exists() and "화면이 떴어요" in log.read_text(encoding="utf-8", errors="replace"), 90))
+    check("시작하기로 앱이 뜸", until(lambda: log.exists() and "화면이 떴어요" in log.read_text(encoding="utf-8", errors="replace"), 90))
     check("설치 창은 닫힘", until(lambda: w.p.poll() is not None, 10))
     time.sleep(3)
     app = El.RootElement.FindFirst(TreeScope.Children, PropertyCondition(El.NameProperty, FILE))
@@ -242,7 +242,7 @@ def over(exe):
 
 def cut(exe):
     """도중에 그만두기, 도중에 꺼짐, 파일이 잠김."""
-    w = Win([exe]); w.press("동의하고 설치"); w.see("놓고 있어요", 60); w.press("그만두기")
+    w = Win([exe]); w.press("동의하고 설치"); w.see("놓고 있어요", 60); w.press("설치 취소"); w.press("취소하고 지우기")
     check("그만두면 멈춤", w.see("그만뒀어요", 60)); w.shot("20-그만둠")
     check("그만두면 남는 것이 없음", not HERE.left(), HERE.left()); w.close()
     w = Win([exe]); w.press("동의하고 설치"); w.see("FFmpeg를 놓고 있어요", 60); w.p.kill(); w.p.wait()
@@ -252,7 +252,7 @@ def cut(exe):
     check("다시 열면 이어서 깔리고 남은 것도 치움", install(exe) and not HERE.left(False), HERE.left(False))
     HERE.app.rename(HERE.app.with_name(f"{FILE}.karly-old"))                       # 이름을 바꾸는 순간에 꺼진 것처럼
     w = Win([exe]); w.press("동의하고 설치")
-    check("이름을 바꾸다 꺼진 뒤에도 깔림", w.see("다 됐어요", 240) and not HERE.left(False), HERE.left(False)); w.press("나중에 켜기")
+    check("이름을 바꾸다 꺼진 뒤에도 깔림", w.see("설치 완료", 240) and not HERE.left(False), HERE.left(False)); w.press("나중에")
     import ctypes
     k = ctypes.windll.kernel32; k.CreateFileW.restype = ctypes.c_void_p
     h = k.CreateFileW(str(HERE.app / "_internal/python313.dll"), 0x80000000, 1, None, 3, 0, None)      # 지우기를 허락하지 않고 붙잡음
@@ -345,7 +345,7 @@ def old(exe):
         w.press("동의 안 해요"); w.see("그대로예요"); browsers_off()
         check(f"{v} 위: 거절하면 앱도 감시도 그대로", app.poll() is None and watch.poll() is None and (HERE.app / "Install.cmd").exists() and "0.33" in (ROAM / "Karly/settings.json").read_text(encoding="utf-8"), [app.poll(), watch.poll(), value(RUN, FILE)])
         w.press("마음이 바뀌었어요"); w.press("동의하고 바꾸기")
-        check(f"{v} 위: 바뀜", w.see("다 됐어요", 240)); w.press("나중에 켜기")
+        check(f"{v} 위: 바뀜", w.see("설치 완료", 240)); w.press("나중에")
         check(f"{v} 위: 켜져 있던 앱과 감시가 끝남", until(lambda: app.poll() is not None and watch.poll() is not None, 5) and not pids(), pids())
         check(f"{v} 위: 옛 설치 파일은 없고 설정과 디스코드 감시 설정은 남음", not (HERE.app / "Install.cmd").exists() and "0.33" in (ROAM / "Karly/settings.json").read_text(encoding="utf-8") and value(RUN, FILE) and (ROAM / "Karly/access.json").exists() and not HERE.left(False), [HERE.left(False), value(RUN, FILE)])
         opens(f"{v} 위: 새 앱이 켜짐")
@@ -369,7 +369,7 @@ def view2(exe):
     w.press("마음이 바뀌었어요"); w.press("동의하고 설치")
     if w.see("WebView2를 받아", 60):
         w.shot("41-웹뷰-받는-중")
-    check("받아서 깔고 끝남", w.see("다 됐어요", 400), w.text()); w.press("나중에 켜기")
+    check("받아서 깔고 끝남", w.see("설치 완료", 400), w.text()); w.press("나중에")
     print("   받은 WebView2:", has(), flush=True)
     opens("앱이 켜짐")
     check("지워짐", not clean(), HERE.left())

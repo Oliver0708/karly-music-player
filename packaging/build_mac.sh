@@ -27,6 +27,7 @@ if [ -n "$FF" ]; then
 fi
 cd "$HERE"
 export PYINSTALLER_CONFIG_DIR="$HERE/build/cache"      # 묶기 도구가 ~/Library에 캐시를 남기지 않게
+export PYTHONHASHSEED=1                                # 같은 소스면 같은 순서로 묶이게: 업데이트가 덜 받음
 "$HERE/.buildenv/bin/pyinstaller" --noconfirm --windowed --name "Karly Music Player" --icon "$HERE/icon.icns" \
   --osx-bundle-identifier com.karly.player --distpath "$HERE/dist" --workpath "$HERE/build/pyi" --specpath "$HERE/build" \
   --paths "$ROOT" --collect-submodules yt_dlp "${ADD[@]}" "$HERE/launch.py"
@@ -35,5 +36,6 @@ rm -rf "$HERE/dist/$OUT" "$HERE/dist/$OUT.zip"; mkdir "$HERE/dist/$OUT"
 ditto "$HERE/dist/Karly Music Player.app" "$HERE/dist/$OUT/Karly Music Player.app"
 cp "$ROOT/uninstall/uninstall_mac.sh" "$ROOT/THIRD_PARTY.md" "$HERE/dist/$OUT/"
 (cd "$HERE/dist" && ditto -c -k --keepParent "$OUT" "$OUT.zip")
+"$HERE/.buildenv/bin/python" "$HERE/parts_table.py" mac "$HERE/dist/$OUT.zip"      # 업데이트가 바뀐 부분만 받을 때 보는 부품표(.json)
 echo "만들었어요: $HERE/dist/Karly Music Player.app 와 $OUT.zip"
 echo "서명하지 않은 앱이라 처음 열 때 Mac이 막아요: 시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기."

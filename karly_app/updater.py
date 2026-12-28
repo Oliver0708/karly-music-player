@@ -748,6 +748,7 @@ class Updater:
                     self.key = swap._read("plan.json").get("key")
                     self._mark(self.key, WRONG_MAX)
                 self.set(state="failed", reason=str(res.get("reason") or "")[:200])
+        await asyncio.to_thread(swap._drop, paths.cache_dir() / "setup")      # 작은 설치 파일이 받다가 컴퓨터가 꺼져서 남은 것
         if not self.working and not self.plan and not await asyncio.to_thread(swap.sweep, 60 if res else 5):
             left = [p.name for p in swap.leftovers() if p != swap.home()]
             log.info("아직 못 지운 것: %s", left)

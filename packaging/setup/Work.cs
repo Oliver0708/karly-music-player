@@ -303,12 +303,14 @@ namespace Karly
 
         public void Go()
         {
-            string tmp = Files.Temp();
+            string tmp = null;
             bool made = false;
             try
             {
+                foreach (string d in Directory.GetDirectories(Path.GetTempPath(), "KarlySetup-*")) Files.Delete(d, 0);      // 전에 도중에 꺼져서 남은 것
                 using (Stream load = Info.Small ? Download() : Load())
                 {
+                    tmp = Files.Temp();
                     List<Item> list = Contents(load);
                     Room(list.Sum(i => i.Size));
                     Check();
@@ -347,7 +349,7 @@ namespace Karly
             finally
             {
                 if (made) Files.Delete(Where.New, 10);
-                Files.Delete(tmp, 5);
+                if (tmp != null) Files.Delete(tmp, 5);
             }
         }
 

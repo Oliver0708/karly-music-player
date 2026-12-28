@@ -51,7 +51,9 @@ bash uninstall_dev.sh             # .venv와 앱이 남긴 것 지우기
 
 ## 설치 파일 (윈도우)
 
-`Karly-Music-Player.exe` 하나로 깝니다. 무엇이 깔리는지 보여 주고 동의를 받은 다음, 안에 든 앱을 내 계정 폴더에 풀고 한 번 돌려 본 뒤 자리에 놓습니다. 동의하기 전에는 아무것도 쓰지 않습니다. 관리자 권한은 필요 없고, WebView2가 없는 윈도우 10에서만 Microsoft에서 그것을 받습니다. 소스는 `packaging/setup/`이고, 윈도우에 들어 있는 .NET Framework로 묶습니다. 같이 올라가는 `Karly-Music-Player-windows.zip`은 앱의 업데이트가 받는 파일이라 지우면 안 됩니다.
+친구들은 `Karly-Music-Player.exe`(0.3MB쯤) 하나만 받습니다. 켜면 무엇이 깔리는지 보여 주고, 동의하면 이 저장소의 가장 새 릴리스에서 나머지(`….pack`)를 받아 sha256을 본 다음, 내 계정 폴더에 풀고 한 번 돌려 본 뒤 자리에 놓습니다. 끊기면 받던 곳부터 이어 받습니다. 동의하기 전에는 아무것도 쓰지 않고, 취소하면 받은 것까지 지웁니다. 관리자 권한은 필요 없고, WebView2가 없는 윈도우 10에서만 Microsoft에서 그것을 받습니다. 인터넷이 자꾸 끊기거나 작은 파일이 막히면 다 들어 있는 `Karly-Music-Player-full.exe`를 씁니다. 소스는 `packaging/setup/`이고, 윈도우에 들어 있는 .NET Framework로 묶습니다.
+
+릴리스에는 아홉 파일이 다 있어야 합니다(`packaging/release_files.txt`). `….json`은 부품표라서, 앱의 업데이트가 이것을 보고 `….zip`에서 바뀐 자리만 받습니다(`karly_app/parts.py`). 0.2.2까지의 앱은 `….zip`을 통째로 받습니다.
 
 Mac은 앱을 처음 켤 때 같은 화면이 나옵니다(`agree.py`).
 

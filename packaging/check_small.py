@@ -152,10 +152,15 @@ def cpu(pid: int) -> float:
     return (t[2].value + t[3].value) / 1e7
 
 
+def moving(on: bool) -> None:
+    """윈도우의 '애니메이션 효과'. 빌드 컴퓨터에는 꺼져 있음."""
+    ctypes.windll.user32.SystemParametersInfoW(0x1043, 0, ctypes.c_void_p(1 if on else 0), 0)
+
+
 # ------------------------------------------------------------------------------------------------ 검사들
 def look(exe):
     """화면을 찍음: 네 가지 움직임."""
-    n = len(hub.real[PACK])
+    n = len(hub.real[PACK]); moving(True)
     hub.speed = n / 26
     w = Win([exe]); time.sleep(1.5); w.shot("01-동의")
     w.press("동의하고 설치"); time.sleep(1)
@@ -288,7 +293,7 @@ def korean(exe):
 
 def load(exe):
     """받는 동안의 부담(그래픽 카드가 없는 컴퓨터에서 재서 가장 나쁜 값)."""
-    hub.speed = 1_500_000; w = begin(exe); time.sleep(6); cores = os.cpu_count()
+    moving(True); hub.speed = 1_500_000; w = begin(exe); time.sleep(6); cores = os.cpu_count()
     out = []
     for _ in range(3):
         a, t = cpu(w.p.pid), time.time(); time.sleep(7); out.append((cpu(w.p.pid) - a) / (time.time() - t) * 100)

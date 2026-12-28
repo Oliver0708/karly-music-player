@@ -1,4 +1,4 @@
-name: draft      # 이미 모든 검사를 통과한 묶음의 네 파일로 릴리스 '초안'을 만듦. 다시 묶지 않아서 검사한 파일 그대로 나감. 공개(태그)는 사람이 GitHub에서 Publish를 눌러야 됨
+name: draft      # 이미 모든 검사를 통과한 묶음의 파일들(packaging/release_files.txt)로 릴리스 '초안'을 만듦. 다시 묶지 않아서 검사한 파일 그대로 나감. 공개(태그)는 사람이 GitHub에서 Publish를 눌러야 됨
 on:
   workflow_dispatch:
     inputs:
@@ -32,7 +32,7 @@ jobs:
       - id: tag
         run: |
           TAG="v$(sed -n 's/^APP_VERSION = "\(.*\)"$/\1/p' karly_app/__init__.py)"; [[ "$TAG" =~ ^v[0-9.]+$ ]]
-          [ "$(cd out && ls | sort | xargs)" = "Karly-Music-Player-mac-apple.zip Karly-Music-Player-mac-intel.zip Karly-Music-Player-windows.zip Karly-Music-Player.exe" ] || { ls -l out; exit 1; }
+          [ "$(cd out && ls | sort | xargs)" = "$(sort packaging/release_files.txt | xargs)" ] || { ls -l out; exit 1; }
           if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG already has a release"; exit 1; fi
           ls -l out; (cd out && sha256sum *); echo "tag=$TAG" >> "$GITHUB_OUTPUT"; echo "$TAG ok"
   make:
