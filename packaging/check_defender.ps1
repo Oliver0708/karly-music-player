@@ -1,5 +1,5 @@
 # Asks Windows' own antivirus about files. Exit 1 when it finds something, and also when it did not really look:
-# it must first find the harmless EICAR test text. Needs windows-2022 (on windows-2025 runners the antivirus is off).
+# it must first find the harmless EICAR test text. The antivirus is stopped on build machines, so it is started here.
 #   check_defender.ps1 [-Live] file...      -Live: also turn on the real-time watch for the steps after this one
 param([switch]$Live, [Parameter(ValueFromRemainingArguments)][string[]]$Files)
 $ErrorActionPreference = "Continue"

@@ -300,7 +300,7 @@ jobs:
           [ -z "$bad" ]
   release:
     if: inputs.draft
-    needs: [mac, windows, setup, small, newest_mac]
+    needs: [mac, windows, setup, defender, small, newest_mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
