@@ -182,8 +182,11 @@ if MAC:
     subprocess.run(["open", "-a", "TextEdit"])
     time.sleep(3)
 was = front()
-disc(True)
-check("3 디스코드가 켜지면 열림", wait(lambda: len(karly()) == 1) and wait(lambda: log().count("디스코드와 함께 열기: 켬") == 2, 60), log()[-1500:])
+t0 = time.time(); disc(True)
+print("  컴퓨터의 바쁨", os.getloadavg(), flush=True)
+def came():
+    ok = wait(lambda: len(karly()) == 1, 90); print(f"  앱이 뜨기까지 {time.time() - t0:.1f}초", os.getloadavg(), sh("pgrep", "-lf", "open -g"), flush=True); return ok
+check("3 디스코드가 켜지면 열림", came() and wait(lambda: log().count("디스코드와 함께 열기: 켬") == 2, 60), log()[-1500:])
 time.sleep(4)
 me = (karly() or ["0"])[0]
 check("3 창이 화면에 없고 하던 창이 앞에 있음", not shown(me) and front() == was, f"보임 {shown(me)} 앞 {was} → {front()}")

@@ -1,20 +1,20 @@
-name: beside-check      # 최소화했다 꺼낸 창에서 레코드가 도는지. 앱 파일은 만들지 않음
+name: beside-check      # 디스코드가 켜지면 같이 열기를 묶은 앱으로 여러 번. 앱 파일은 만들지 않음
 on: {push: {branches: [beside-check]}}
-permissions: {contents: read}
+permissions: {contents: read, actions: read}
 jobs:
   look:
-    strategy: {fail-fast: false, matrix: {os: [macos-15, macos-26]}}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    strategy: {fail-fast: false, matrix: {n: [1, 2]}}
+    runs-on: macos-15
+    timeout-minutes: 25
     env: {PYTHONUTF8: "1"}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with: {python-version: "3.13"}
-      - run: python -m pip install -q -r requirements.txt
-      - run: sed -i "" -E "s/calm = window.matchMedia\?\.\([^)]*\)\"\)/calm = null/" karly_app/ui/motion.js ui_new_motion.js && grep -c "calm = null" karly_app/ui/motion.js ui_new_motion.js
-      - name: 고치기 전
-        continue-on-error: true
-        run: python packaging/check_spin.py
-      - name: 고친 뒤
-        run: cp ui_new_motion.js karly_app/ui/motion.js && python packaging/check_spin.py
+      - uses: actions/download-artifact@v8
+        with: {name: Karly-mac-apple, path: a, run-id: "52239418274", github-token: "${{ github.token }}"}
+      - run: |
+          mkdir t; ditto -x -k a/*.zip t
+          for i in 1 2 3 4; do
+            echo "=== $i"; mkdir u && ditto t/*/"Karly Music Player.app" u/"Karly Music Player.app"
+            /usr/bin/python3 packaging/check_autostart.py u/"Karly Music Player.app" || echo "이번은 실패"
+            rm -rf u ~/Library/Logs/Karly ~/Library/Caches/Karly ~/Library/"Application Support"/Karly
+          done
