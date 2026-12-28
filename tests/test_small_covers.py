@@ -10,7 +10,7 @@ DATA = Path(__file__).resolve().parent / "data"
 
 
 def check(n, ok, d=""): print("통과" if ok else "실패", n, "" if ok else d, flush=True); assert ok
-async def until(f, t=6):
+async def until(f, t=30):               # 빌린 컴퓨터는 그림 하나 줄이는 데 몇 초씩 걸리기도 함
     e = time.monotonic() + t
     while time.monotonic() < e and not f(): await asyncio.sleep(.01)
     return f()
