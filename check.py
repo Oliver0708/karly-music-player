@@ -366,8 +366,10 @@ def sweep(pid: int, tmp: Path) -> None:
         shutil.rmtree(tmp, ignore_errors=True)
     if getattr(sys, "frozen", False):
         subprocess.run(["/usr/bin/tccutil", "reset", "Microphone", BUNDLE], capture_output=True)
-        for p in places():
-            if BUNDLE in p.name and not p.is_symlink():
+        t = Path(tempfile.gettempdir()).resolve()                 # Mac이 창마다 만들어 주는 임시 자리(T)와 캐시 자리(C)
+        mine = [p for d in (t, t.parent / "C") if d.is_dir() for p in d.iterdir() if p.name == BUNDLE or p.name.endswith("+" + BUNDLE)]
+        for p in places() + mine:
+            if BUNDLE in p.name and p.exists() and not p.is_symlink():
                 shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
 
 
