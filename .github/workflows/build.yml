@@ -289,9 +289,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-15, art: apple, what: "fresh cancel over"}
+          - {os: macos-15, art: apple, what: "fresh cancel over marked"}
           - {os: macos-15-intel, art: intel, what: "resume wrong away"}
-          - {os: macos-15-intel, art: intel, what: "over full race home load"}
+          - {os: macos-15-intel, art: intel, what: "over full race home marked load"}
           - {os: macos-26, art: apple, what: "fresh resume race"}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25

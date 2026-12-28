@@ -1,5 +1,5 @@
 """맥의 작은 설치 파일이 받아서 까는지. 빌드 컴퓨터에서만(hosts, 믿는 인증서, /Applications, ~/Library를 건드림).
-  python3 packaging/check_small_mac.py "묶은 폴더(dist)" [--shots 폴더] [이름…]     이름: look fresh cancel resume wrong away over full race home load
+  python3 packaging/check_small_mac.py "묶은 폴더(dist)" [--shots 폴더] [이름…]     이름: look fresh cancel resume wrong away over full race home marked load
 가짜 GitHub(fake_github.py)에서 받게 하고, 설치 파일은 손대지 않은 그대로를 씀. 창은 손쉬운 사용으로 읽고 누름(check_ax.swift)."""
 import json
 import os
@@ -61,7 +61,8 @@ def clean():
 
 class Win:
     def __init__(self, exe):
-        self.p = subprocess.Popen([str(exe)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.p = p = subprocess.Popen([str(exe)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.pid = p.pid
         if not until(lambda: self.look()["texts"], 40, 0.1):
             raise SystemExit(f"창이 안 뜸: {self.p.poll()}")
 
@@ -71,7 +72,7 @@ class Win:
         return json.loads(ax.stdout.readline())
 
     def look(self):
-        return self.ask("look", self.p.pid)
+        return self.ask("look", self.pid)
 
     def text(self):
         return " ".join(self.look()["texts"]).replace("\n", " ")
@@ -91,7 +92,7 @@ class Win:
 
     def press(self, name):
         # 닫는 단추를 누르면 답하기 전에 끝남
-        return until(lambda: self.ask("press", self.p.pid, name)["done"] or self.p.poll() is not None, 15) or check(f"'{name}' 단추가 있음", False, self.look())
+        return until(lambda: self.ask("press", self.pid, name)["done"] or self.p.poll() is not None, 15) or check(f"'{name}' 단추가 있음", False, self.look())
 
     def percent(self):
         t = [x for x in self.look()["texts"] if x.endswith("%")]
@@ -262,6 +263,18 @@ def home(exe):
         subprocess.run(["sudo", "chmod", mode, "/Applications"]); clean()
 
 
+def marked(exe):
+    """친구들처럼: 브라우저로 받은 표시가 붙은 zip을 풀어 파인더가 여는 길로 켬. '그래도 열기'를 누른 뒤의 모양은 표시에 허락 자국을 더해 흉내 냄(이 컴퓨터에서만)."""
+    d = Path.home() / "Downloads/karly 시험"; shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True); subprocess.run(["ditto", "-x", "-k", str(DIST / "Karly-Music-Player-mac.zip"), str(d)], check=True); a = next(d.glob("*.app"))
+    subprocess.run(["xattr", "-w", "com.apple.quarantine", f"0083;{int(time.time()):x};Safari;", str(a)]); print("  맥의 판단:", subprocess.run(["spctl", "-a", "-vv", str(a)], capture_output=True, text=True).stderr.strip().replace("\n", " / "), flush=True)
+    subprocess.run(["xattr", "-w", "com.apple.quarantine", f"01e3;{int(time.time()):x};Safari;", str(a)]); subprocess.run(["open", str(a)]); p = until(lambda: pids("설치.app/Contents/MacOS/Setup"), 25)
+    if not p:
+        subprocess.run(["screencapture", "-x", str(shots / "30-막힘.png")]) if shots else None; shutil.rmtree(d, ignore_errors=True); return print("  이 컴퓨터에서는 허락 자국만으로 안 열려서 못 봄", flush=True)
+    w = Win.__new__(Win); w.p = subprocess.Popen(["/bin/sh", "-c", f"while kill -0 {p[0]} 2>/dev/null; do sleep 0.2; done"]); w.pid = int(p[0]); print("  켜진 자리:", subprocess.run(["ps", "-o", "comm=", "-p", p[0]], capture_output=True, text=True).stdout.strip(), flush=True)
+    check("받은 표시가 있어도 창이 뜸", until(lambda: "설치할까요?" in w.text(), 30), w.look()); w.press("동의하고 설치"); check("받아서 깔림", w.see("설치 완료", 240), w.text()); w.press("Karly 시작하기"); opened("앱이 더 묻지 않고 켜짐"); check("깔린 앱에는 받은 표시가 없음", "quarantine" not in subprocess.run(["xattr", "-lr", str(APP)], capture_output=True, text=True).stdout)
+    shutil.rmtree(d, ignore_errors=True); check("지우면 남는 것이 없음", not wiped(), left()); clean()
+
+
 def load(exe):
     """받는 동안의 부담."""
     def used(pid): t = subprocess.run(["ps", "-o", "time=", "-p", str(pid)], capture_output=True, text=True).stdout.strip().replace("-", ":").split(":"); return sum(float(x) * 60 ** i for i, x in enumerate(reversed(t)))
@@ -283,7 +296,7 @@ def main() -> int:
     ax.stdin.write("ok\n"); ax.stdin.flush(); print("손쉬운 사용:", ax.stdout.readline().strip(), "/ 작은 파일", (DIST / "Karly-Music-Player-mac.zip").stat().st_size, "/ 짐", (DIST / PACK).stat().st_size, flush=True)
     clean(); hub = Hub(DIST, JSON, PACK)
     try:
-        for name in a[1:] or ["fresh", "cancel", "resume", "wrong", "away", "over", "full", "race", "home", "load"]:
+        for name in a[1:] or ["fresh", "cancel", "resume", "wrong", "away", "over", "full", "race", "home", "marked", "load"]:
             print("==", name, flush=True); t = time.time(); hub.reset()
             try:
                 globals()[name](exe)

@@ -2,7 +2,7 @@
 // 묶기: packaging/build_setup_mac.sh. 맥에 들어 있는 것만 써서 따로 까는 것이 없음
 import AppKit
 
-func Browse(_ url: String) { NSWorkspace.shared.open(URL(string: url)!) }
+func Browse(_ url: String) { NSWorkspace.shared.open(URL(string: url)!, configuration: NSWorkspace.OpenConfiguration()) { _, e in if let e = e { Log.add("브라우저: \(e.localizedDescription)") } } }      // 브라우저가 켜질 때까지 창이 멈추지 않게
 let Rick = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"                  // login_page.py의 RICK과 같은 것
 let Top: CGFloat = 32
 
