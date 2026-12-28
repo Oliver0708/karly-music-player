@@ -970,7 +970,7 @@ function renderQueue() {
   if (s.index >= 0 && next.length && !guest()) list.append(el("li", {class: "list-head muted small"}, el("span", {text: "다음 곡"}), el("span", {class: "q-left", title: "지금 곡의 남은 부분까지 더한 시간이에요"})));
   if (guest()) {                                                                  // 다음 곡은 만든 사람이 정함. 내 대기열은 나간 뒤에 이어짐
     const t = theirNext(), head = (text) => el("li", {class: "list-head muted small"}, el("span", {text}));
-    list.append(head(t ? `다음 곡 · ${hostName()}님이 골랐어요` : "다음 곡"), t ? theirRow(t) : el("li", {class: "muted", text: `${hostName()}님이 고르면 여기에 보여요.`}));
+    list.append(head("다음 곡"), t ? theirRow(t) : el("li", {class: "muted", text: `${hostName()}님이 고르면 여기에 보여요.`}));
     if (next.length) list.append(head("내 대기열 · 나가면 이어져요"));
   }
   if (!next.length && !guest()) list.append(s.index >= 0 || s.queue.length ? el("li", {class: "muted", text: s.index >= 0 ? "다음에 나올 곡이 없어요." : "대기열이 비어 있어요."}) : el("li", {class: "blank-li"}, blank("queue", "아직 고른 곡이 없어요", "여기에 넣은 차례대로 이어서 나와요. 링크는 여러 개를 한 번에 붙여넣어도 돼요.", lead("음악 고르기", {"data-view": "pick"}))));
@@ -1116,13 +1116,13 @@ function sugRow(x) {
 function renderNext() { if (!S.upStay) S.upKey = null; fitNow(); }      // upStay: 설정만 바뀐 것이라 곡은 그대로. 다시 만들면 움직이던 줄이 끊김
 function drawNext(line, count, cols) {
   const s = S.snap; if (!s) return;
-  S.drawn = [line, cols]; const theirs = theirNext(), rest = theirs ? [] : nextUp(s), total = theirs ? 1 : upCount(s), sug = sugNow(s), tight = $("main").classList.contains("split") && $("up-next").clientHeight < upCards() + UP_FOOT, key = `${line}|${count}|${cols}|${tight}|${sug.map(coverKey)}|${!!s.settings?.related}|${theirs ? [theirs.id, theirs.cover] : ""}`; if (S.upKey === key) return; S.upKey = key;
-  $("up-next").classList.toggle("line", line); $("up-next").classList.toggle("list", upLook() === "list"); for (const b of $("up-look").children) { const on = b.dataset.to === upLook(); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } $("up-list").style.setProperty("--up-cols", cols);
+  S.drawn = [line, cols]; const theirs = theirNext(), rest = theirs ? [] : nextUp(s), total = theirs ? 1 : upCount(s), sug = sugNow(s), tight = $("main").classList.contains("split") && $("up-next").clientHeight < upCards() + UP_FOOT, key = `${line}|${UP_LINE}|${count}|${cols}|${tight}|${sug.map(coverKey)}|${!!s.settings?.related}|${theirs ? [theirs.id, theirs.cover] : ""}`; if (S.upKey === key) return; S.upKey = key;
+  $("up-next").classList.toggle("line", line); $("up-next").classList.toggle("only", line && UP_LINE < 72); $("up-next").classList.toggle("own", guest() && !theirs); $("up-next").classList.toggle("list", upLook() === "list"); for (const b of $("up-look").children) { const on = b.dataset.to === upLook(); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } $("up-list").style.setProperty("--up-cols", cols);
   const box = $("up-list"), at = box.scrollTop;                                  // 곡이 바뀌어 다시 그려도 보던 자리 그대로
   if (S.ud?.on) { if (S.ud.order === s.order) { S.ud.late = true; S.upKey = null; return; } upEnd(false); }                    // 끄는 동안에는 새로 안 만듦. 차례가 바뀌었으면 그만둠
   const mo = MO.G.shot(box), spots = guest() ? [] : rest.map((i, n) => (i === s.index ? -1 : n)); box.replaceChildren(...rest.slice(0, count).map((i, n) => { const li = trackRow(s.queue[i], 0, false, () => call("play_index", {i})); if (!line && rest.length > 1 && spots[n] >= 0) { li.dataset.at = spots[n]; li.dataset.id = s.queue[i].id; } return li; }), ...(theirs ? [theirRow(theirs)] : []), ...sug.slice(0, Math.max(0, count - rest.length)).map(sugRow));
   for (const [n, li] of [...box.children].entries()) coverInk(li, li.querySelector(".sw img"), theirs || n < rest.length ? theirs || s.queue[rest[n]] : sug[n - rest.length]);
-  $("up-title").textContent = theirs ? `다음 곡 · ${hostName()}님이 골랐어요` : guest() ? "내 대기열 · 나가면 이어져요" : s.repeat === "one" && s.index >= 0 ? (line ? "한 곡 반복 중" : "한 곡 반복 중 · 다음을 누르면 나올 곡") : !rest.length ? "다음 곡이 없어요" : s.queue[rest[0]]?.auto ? "다음 곡 · 연관 재생" : "다음 곡";
+  $("up-title").textContent = theirs ? "다음 곡" : guest() ? "내 대기열 · 나가면 이어져요" : s.repeat === "one" && s.index >= 0 ? (line ? "한 곡 반복 중" : "한 곡 반복 중 · 다음을 누르면 나올 곡") : !rest.length ? "다음 곡이 없어요" : s.queue[rest[0]]?.auto ? "다음 곡 · 연관 재생" : "다음 곡";
   const froms = new Set(sug.map((x) => x.from)), where = froms.size > 1 ? "즐겨찾기와 최근에서" : froms.has("fav") ? "즐겨찾기에서" : "최근에서"; $("up-next").classList.toggle("sug", !!sug.length && rest.length < count);
   $("up-why").hidden = !sug.length || rest.length >= count; $("up-why").textContent = rest.length ? `남는 자리는 ${where} 골랐어요` : `${where} 골랐어요`; $("up-rel").hidden = guest() || !!s.settings?.related || rest.length >= SUG || !s.queue.length; $("up-none").hidden = guest() || rest.length > 0 || sug.length > 0;
   box.scrollTop = at;
@@ -2080,7 +2080,7 @@ function nowShape(w, h) { return {narrow: w < 560, slim: w < 300, short: h < 470
 const COVER_MAX = 720;                                                          // 커버만 크게: 그림이 뭉개지지 않을 만큼
 function recordSize(stack, w, h, infoH, k = 1, alone = false) { if (alone) return Math.round(Math.max(72, Math.min(COVER_MAX, w, h))); return Math.round(Math.max(72, stack ? Math.min(280, w * 0.8, h - infoH - 16) : Math.min(280 * k, w * 0.42, h))); }
 // 레코드를 그리고 남은 높이에 다음 곡을 몇 곡 보일지. 카드 한 줄도 안 들어가면 한 줄짜리로
-const UP_LINE = 32;
+let UP_LINE = 72;                                                                // 한 곡만 보일 때의 높이: 제목 한 줄과 그 아래 곡 한 줄(72). 낮은 창이면 곡만(44). 제목과 곡을 옆으로 나란히 두지 않음
 function upCols(w) { return Math.max(1, Math.min(4, Math.floor((w + 10) / 250))); }
 // 다음 곡 한 칸의 높이(틈까지)와 틈, 한 번에 몇 줄까지. 카드와 목록 가운데 고른 것(설정 up_look)
 const UP_ROWS = {cards: {step: 74, gap: 10, most: 4}, list: {step: 46, gap: 2, most: 8}};
@@ -2171,6 +2171,7 @@ function fitSplit(m, v, a, want, n) {
 }
 function fitNow() {
   const m = $("main"); if (typeof VD === "undefined") return; vdFit(); if (S.view !== "now" || watching() || !m.clientWidth) { m.classList.remove("short", "tiny", "low", "stack", "slim", "roomy", "split", "ly1"); S.fitKey = ""; m.classList.toggle("narrow", m.clientWidth < 560); return; }
+  UP_LINE = m.clientHeight >= 420 ? 72 : 44;
   const v = $("view-now"), n = S.snap && !partOff("next") ? (theirNext() ? 1 : nextUp(S.snap).length) + sugNow(S.snap).length : 0;
   const want = n ? S.split ?? (S.snap.settings?.up_split || 0) : 0, key = [m.clientWidth, m.clientHeight, $("lyrics").hidden, taste("now_shape"), taste("title_size"), upLook(), S.ls].join();
   // 같은 곡이면 알림이 뜨거나 딱지가 사라져도 크기를 다시 정하지 않음(거절당한 곡을 다시 찾는 동안 커졌다 작아졌다 하지 않게). 글이 늘어 자리가 모자랄 때만 다시

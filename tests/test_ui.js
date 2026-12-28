@@ -72,8 +72,8 @@ assert(T.grow(676, 724) === 1 && T.grow(5000, 5000) === 2 && T.nowShape(500, 254
 // ---- 다음 곡: 자리가 없으면 한 줄, 있으면 카드, 곡이 적으면 적게
 assert(T.nextShape(600, 30, 9).line && T.nextShape(600, 200, 0).line); assert.strictEqual(T.nextShape(600, 100, 9).count, 2); { const w = T.nextShape(600, 200, 30), l = T.nextShape(600, 400, 30, T.UP_ROWS.list); assert(w.more && !T.nextShape(600, 200, 2).more && l.cols === 1 && l.count > 2 && l.more, "넘치면 전체 보기, 목록은 한 줄에 한 곡"); } assert.strictEqual(T.nextShape(1600, 400, 3).count, 3);
 // ---- 플레이어와 다음 곡 사이의 선: 카드가 잘려 보이는 높이는 건너뛰고, 처음 자리에서 시작하면 모양이 안 튐. 위로 끌수록 레코드가 작아지고 아래로 끌수록 커짐
-assert.deepStrictEqual([0, 40, 61, 62, 91, 92, 300.4].map(T.upSnap), [32, 32, 32, 92, 92, 92, 300]);
-assert(T.upHeight({line: true}, 0) === 32 && T.upHeight({line: false, count: 4, cols: 2}, 144) === 171 && T.upHeight({line: true}, 40) === 52);
+assert.deepStrictEqual([0, 40, 61, 62, 91, 92, 300.4].map(T.upSnap), [72, 72, 72, 72, 92, 92, 300]);
+assert(T.upHeight({line: true}, 0) === 72 && T.upHeight({line: false, count: 4, cols: 2}, 144) === 191 && T.upHeight({line: true}, 40) === 92);
 for (const [W, H] of [[676, 724], [448, 772], [1300, 1172]]) { const a = {W, H, w: W - 72, inner: H - 56, gap: 22, k: T.grow(W, H), rec: 250, up: 120}, at = (up) => T.splitShape(a, up, H - Math.max(0, up - a.up));
   const first = at(120); assert(first.cap === 250 && first.k === a.k && first.gap === 22 && JSON.stringify(first.shape) === JSON.stringify(T.nowShape(W, H)), "처음 자리"); let last = 1e4;
   for (let up = 32; up < H - 300; up += 7) { const c = at(up).cap; assert(c <= last && c >= 72, `레코드 ${W}x${H} ${up}`); last = c; } }

@@ -120,11 +120,9 @@ body{display:flex;flex-direction:column}
 /* 다음 곡을 목록으로(설정 up_look): 한 줄에 한 곡이라 제목이 덜 잘림 */
 .up-look{margin-left:auto;display:flex;gap:2px}.up-look button{width:26px;height:22px;padding:0;border:0;border-radius:calc(6px*var(--r));background:none;color:var(--dim);display:grid;place-items:center}.up-look svg{width:15px;height:15px}.up-look button:hover{background:var(--hover);color:var(--strong)}.up-look button.on{color:var(--accent-text)}.up-look button:focus-visible{outline:2px solid var(--accent-text);outline-offset:-1px}.up-next.line .up-look,.up-next:has(.none) .up-look{display:none}
 .up-next.list ol{gap:2px}.up-next.list:not(.line) li:not(.none){height:44px;padding:0 8px;border-radius:calc(8px*var(--r));background:none}.up-next.list:not(.line) li:not(.none):hover{background:var(--hover)}.up-next.list:not(.line) .sw{width:34px;height:34px;border-radius:calc(5px*var(--r))}
-.up-next.line{display:flex;align-items:center;gap:10px;height:32px}
-.up-next.line ol{flex:1;min-width:0;margin:0;display:block}
-.up-next.line li{height:32px;gap:8px;padding:0 8px;border-radius:calc(8px*var(--r))}
-.up-next.line .sw{width:22px;height:22px;border-radius:calc(4px*var(--r))}
-.up-next.line .tl-main{flex-direction:row;gap:8px;align-items:center}.up-next.line .tl-sub{flex:0 100 auto}.up-next.line .tl-title{flex:none;max-width:100%;font-size:13px}
+/* 한 곡만 보일 자리: 제목 아래에 곡 한 줄. 아주 낮은 창(only)은 곡만. 친구 방에서 내 대기열이면 '다음 곡'으로 잘못 읽히니 제목이 없을 때는 안 보임 */
+.up-next.line{height:72px}.up-next.line ol{margin:8px 0 0;display:block}.up-next.line li{height:44px;gap:12px;padding:0 8px 0 0;border-radius:calc(8px*var(--r));background:none}.up-next.line .sw{width:44px;height:44px;border-radius:calc(5px*var(--r))}
+.up-next.line.only{height:44px}.up-next.line.only .up-head{display:none}.up-next.line.only ol{margin:0}.up-next.line.only.own{visibility:hidden}
 /* 가사: 앞, 지금, 다음 한 줄씩 */
 .lyrics{flex:none;text-align:center;display:flex;flex-direction:column;gap:calc(4px*var(--kc));min-width:0}
 .lyrics p{margin:0;height:calc(22px*var(--kc)*var(--ls));line-height:calc(22px*var(--kc)*var(--ls));font-size:calc(14px*var(--kc)*var(--ls)*var(--fit));color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
