@@ -163,7 +163,12 @@ def look(exe):
     w.shot("03-받는-중-둘째"); hub.off = True; frames(w, "움직임", 4); w.shot("04-끊김")
     hub.off = False; frames(w, "움직임", 6); w.shot("05-다시"); w.press("설치 취소"); time.sleep(0.4); w.shot("06-취소할까"); w.press("계속하기")
     hub.speed = 0; until(lambda: "설치 중" in w.text(), 60); w.shot("07-설치-중"); until(lambda: percent(w) > 90, 120, 0.05)
-    frames(w, "끝", 8, 0.066); w.see("설치 완료", 100); time.sleep(2); w.shot("08-끝"); w.press("나중에"); until(lambda: w.p.poll() is not None, 10); clean()
+    frames(w, "끝", 8, 0.066); w.see("설치 완료", 100); time.sleep(2); w.shot("08-끝"); w.press("나중에"); until(lambda: w.p.poll() is not None, 10)
+    if S.shots:                                              # 찍은 것을 짧은 영상으로(깐 앱의 ffmpeg로)
+        for d, fps in (("움직임", 10), ("끝", 15)):
+            subprocess.run([str(HERE.app / "_internal/karly_app/bin/ffmpeg.exe"), "-loglevel", "error", "-framerate", str(fps), "-i", str(S.shots / d / "%04d.jpg"), "-c:v", "libx264", "-crf", "24", "-pix_fmt", "yuv420p", str(S.shots / f"{d}.mp4")])
+            shutil.rmtree(S.shots / d)
+    clean()
 
 
 def fresh(exe):

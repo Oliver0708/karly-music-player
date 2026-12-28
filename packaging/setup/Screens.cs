@@ -254,6 +254,7 @@ namespace Karly
                 return;
             }
             Info.Before = before = Info.Version;
+            if (Info.Small) Files.DropGot();
             stage.Finish(j.LinkFailed ? "시작 메뉴에 이름을 만들지 못했어요. 이 파일을 다시 열어 켜 주세요." : Info.Fit("나중에는 시작 메뉴에서 켜요.\n받은 설치 파일은 이제 지워도 돼요."), Open, Close);
         }
 
