@@ -1,6 +1,6 @@
 name: small-try      # 작은 설치 파일을 만드는 동안만 쓰는 것(가지 small-setup). 0.2.2의 앱으로 빨리 묶어서 봄
 on:
-  push: {branches: [small-setup]}
+  push: {branches: [small-setup], paths: ["packaging/setup/**", "packaging/check_small.py", ".github/workflows/small-try.yml"]}
 permissions: {contents: read}
 jobs:
   make:
@@ -16,6 +16,7 @@ jobs:
           python -m pip install -q numpy
           curl.exe -sSL -o old.zip "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v0.2.2/Karly-Music-Player-windows.zip"
           New-Item -ItemType Directory packaging/dist | Out-Null; tar -xf old.zip -C packaging/dist
+          python -c "import re,pathlib;p=pathlib.Path('karly_app/__init__.py');p.write_text(re.sub(r'APP_VERSION = .*','APP_VERSION = \"0.2.2\"',p.read_text('utf-8')),'utf-8')"      # 앱이 0.2.2라서
           python packaging/set_release.py $env:GITHUB_REPOSITORY
           python packaging/build_setup.py "packaging/dist/Karly Music Player"; if ($LASTEXITCODE) { exit 1 }
       - uses: actions/upload-artifact@v7
@@ -52,3 +53,21 @@ jobs:
           if ("${{ matrix.what }}" -eq "fresh") { try { $d = @(Get-MpThreatDetection -ErrorAction Stop); "백신이 잡은 것: $($d.Count)"; $d | Format-List } catch { "백신 기록: $_" } }
           if (Test-Path shots) { Get-ChildItem shots -File | ForEach-Object { "@@ " + $_.Name; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -split '(.{4000})' | Where-Object { $_ }; "@@ end" } }
           exit $r
+
+  real:      # 가짜가 아니라 진짜 GitHub에서: 설치 파일 안의 받는 부분을 그대로 불러서, 받다 만 것부터 이어 받아 봄
+    needs: make
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: dist, path: dist}
+      - shell: powershell
+        run: |
+          $u = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v0.2.2/Karly-Music-Player-windows.zip"; $f = "$PWD\part.bin"
+          $web = [Reflection.Assembly]::LoadFile("$PWD\dist\Karly-Music-Player.exe").GetType("Karly.Web")
+          curl.exe -sSL -r 0-40000000 -o $f $u; "받아 둔 것 $((Get-Item $f).Length)"
+          $script:seen = @(); $stop = [Func[bool]]{ $false }; $tell = [Action[long,string]]{ param($n, $why) if ($script:seen.Count -lt 3 -or $why) { $script:seen += "$n $why" } }
+          $m = $web.GetMethod("File_", [Reflection.BindingFlags]"Public,Static"); $t = Get-Date
+          $null = $m.Invoke($null, @($u, $f, [long]115005325, "436a4c332a1ec88f2f678ae24c8d98b9f175ca91628c722cbe97aa3a1da8d187", $stop, $tell))
+          "끝 $((Get-Item $f).Length), $([int]((Get-Date) - $t).TotalSeconds)초, 처음 알린 자리: $($script:seen -join ' / ')"; (Get-FileHash $f).Hash.ToLower()
+          Remove-Item $f; $x = $null; try { $null = $m.Invoke($null, @("https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/Karly-Music-Player-windows.json", $f, [long]10, "0", $stop, $tell)) } catch { $x = $_.Exception.InnerException; while ($x.InnerException) { $x = $x.InnerException }; "아직 표가 없는 릴리스: $($x.GetType().Name)" }
