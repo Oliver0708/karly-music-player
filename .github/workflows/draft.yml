@@ -2,7 +2,7 @@ name: draft      # 이미 모든 검사를 통과한 묶음의 파일들(packagi
 on:
   workflow_dispatch:
     inputs:
-      run: {description: "모두 통과한 build의 run 번호(주소 끝의 숫자)", required: true, default: "52225235750"}
+      run: {description: "모두 통과한 build의 run 번호(주소 끝의 숫자)", required: true, default: "52247596343"}
       make: {description: "초안 만들기(끄면 파일만 확인)", type: boolean, default: true}
 permissions: {}
 jobs:
