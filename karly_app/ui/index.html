@@ -28,6 +28,9 @@
     <button class="nav-item" data-view="mine" title="내 기록"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16v-5M12 16V5M17 16V9"/></svg><span>내 기록</span><small class="nav-note" id="nav-mine"></small></button>
     <button class="nav-item" data-view="library" title="내 음악 폴더"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6l2 3h8v13H4z"/></svg><span>내 음악 폴더</span></button>
     <button class="nav-item" data-view="settings" title="설정"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>설정</span></button>
+    <button class="slim-row" data-act="slim_chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>채팅과 듣는 사람</span></button>
+    <button class="slim-row" id="slim-again" data-act="beside_again" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h9v14H4zM16 5h4v14h-4"/></svg><span>다시 디스코드 옆으로</span></button>
+    <button class="slim-row" id="slim-beside" data-act="beside" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 20h5v-5M4 4l6 6M20 20l-6-6"/></svg><span>원래 크기로</span></button>
     <div class="grow"></div>
     <div class="upd" id="upd">
       <button class="upd-btn" id="upd-btn" data-act="update_now" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path id="upd-icon" d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><span id="upd-text">업데이트 확인 중</span><small id="upd-ver" hidden></small></button>
@@ -284,6 +287,7 @@
         <div class="set-group"><div class="set-label">앱 아이콘</div>
           <div class="icons" role="group" aria-label="앱 아이콘"><button data-act="taste" data-set="app_icon" data-v="violet"><svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="url(#ic-dark)"/><use href="#ic-disc"/><circle cx="256" cy="256" r="132" fill="url(#ic-violet)"/><use href="#ic-bars"/></svg>보라</button><button data-act="taste" data-set="app_icon" data-v="pink"><svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="url(#ic-dark)"/><use href="#ic-disc"/><circle cx="256" cy="256" r="132" fill="url(#ic-pink)"/><use href="#ic-bars"/></svg>분홍보라</button><button data-act="taste" data-set="app_icon" data-v="bright"><svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="url(#ic-pink)"/><use href="#ic-disc"/><circle cx="256" cy="256" r="132" fill="url(#ic-pink)"/><use href="#ic-bars"/></svg>밝은 바탕</button></div>
           <p class="muted small">앱이 켜져 있는 동안 바뀌어요. 시작 메뉴와 꺼 둔 앱의 그림은 보라 그대로예요.</p></div>
+        <div class="row" id="beside-row" hidden><button class="btn small ghost" id="beside-btn" data-act="beside">디스코드 옆에 붙이기</button><span class="muted small">좁은 창으로 디스코드 옆을 따라다녀요. 창을 끌어 옮기면 떨어져요.</span></div>
         <label class="check" id="own-bar-row" hidden><input type="checkbox" id="s-own_bar"> 맨 위 창틀을 앱 색으로 그리기</label>
         <p class="muted small" id="own-bar-why" hidden>이 컴퓨터에서는 원래 창틀로 보여요.</p>
         <div class="set-group" id="close-row" hidden><div class="set-label">창을 닫으면</div>
@@ -418,6 +422,7 @@
 <!-- 곡 메뉴: 재생 화면의 점 세 개 버튼 -->
 <div class="more-panel" id="more-panel" role="dialog" aria-label="곡 메뉴" hidden>
   <div class="more-save"><button class="chip-btn" id="fav-btn" data-act="fav" aria-pressed="false"></button><button class="chip-btn" data-act="open_pl">플레이리스트에 담기</button><button class="chip-btn" id="mp3-btn" data-act="mp3" hidden>MP3로 저장</button><button class="chip-btn" id="stop-btn" data-act="stop_now" hidden>이런 곡은 그만</button><button class="chip-btn" id="watch-btn" data-act="watch_now" hidden>영상으로 보기 (베타)</button></div>
+  <button class="out-row big-ly" id="more-beside" data-act="beside" hidden><b id="more-beside-t">디스코드 옆에 붙이기</b><small id="more-beside-s"></small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
   <button class="out-row" id="more-out" data-act="outputs"><b>출력 장치</b><small id="more-out-name"></small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
   <label class="switch"><span><b>연관 재생</b><small id="more-related">대기열이 끝나 가면 비슷한 곡을 이어 붙여요</small></span><input type="checkbox" id="m-related"></label>
   <label class="switch"><span><b>가사 보기</b><small id="more-lyrics"></small></span><input type="checkbox" id="m-lyrics"></label>
@@ -441,6 +446,8 @@
   <p class="muted small" id="out-note" role="status" hidden></p>
 </div>
 
+<!-- 좁은 창(디스코드 옆)의 메뉴. app.js의 renderSlim이 채움 -->
+<nav class="slim-nav" id="slim-nav" aria-label="메뉴" hidden></nav>
 <!-- 재생바: 어느 화면에서든 맨 아래에. 잠금 화면에서는 안 보임 -->
 <section class="player" id="player" aria-label="재생">
   <div class="progress-wrap"><span id="t-pos">0:00</span><input type="range" id="seek" min="0" max="1000" value="0" aria-label="재생 위치"><span id="t-dur">0:00</span></div>

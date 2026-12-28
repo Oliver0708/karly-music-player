@@ -30,12 +30,12 @@ METHODS = {
     "library", "covers", "cache_info", "clear_cache", "share_link", "check_share", "start_together", "resend", "handoff", "rest_take", "rest_end", "rest_keep", "stop_together",
     "looking", "motion_broke", "chime_test", "room_open", "room_send", "room_react", "room_delete", "party_start", "party_answer", "party_kick", "party_leave", "party_ask", "party_unask", "party_let",
     "video_open", "video_close", "video_said", "video_skip", "video_hold", "video_free", "video_look", "video_add", "video_drop", "video_move", "video_react", "video_shown",
-    "send_chat", "report", "login", "pair", "logout", "recheck", "connect_undo", "save_settings", "set_look", "theme_save", "theme_use", "theme_undo", "theme_edit", "theme_drop", "theme_undrop", "theme_code", "theme_read", "theme_add", "mood_set", "mood_drop", "window_bar", "mini", "clear_background", "open_download", "update_now", "close_app",
+    "send_chat", "report", "login", "pair", "logout", "recheck", "connect_undo", "save_settings", "set_look", "theme_save", "theme_use", "theme_undo", "theme_edit", "theme_drop", "theme_undrop", "theme_code", "theme_read", "theme_add", "mood_set", "mood_drop", "window_bar", "mini", "beside", "clear_background", "open_download", "update_now", "close_app",
 }
 
 # 칼리가 확인하기 전이나 쓸 수 없는 사람에게도 되는 것: 로그인, 설정, 새 버전, 지우기. 나머지는 모두 거절
 LOCKED_OK = {
-    "snapshot", "login", "pair", "logout", "recheck", "check_gate", "connect_undo", "save_settings", "set_look", "theme_save", "theme_use", "theme_undo", "theme_edit", "theme_drop", "theme_undrop", "theme_code", "theme_read", "theme_add", "window_bar", "mini", "clear_background", "image_name",
+    "snapshot", "login", "pair", "logout", "recheck", "check_gate", "connect_undo", "save_settings", "set_look", "theme_save", "theme_use", "theme_undo", "theme_edit", "theme_drop", "theme_undrop", "theme_code", "theme_read", "theme_add", "window_bar", "mini", "beside", "clear_background", "image_name",
     "cache_info", "clear_cache", "open_download", "update_now", "close_app", "wipe", *FIRST_OK,
 }
 

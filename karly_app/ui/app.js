@@ -106,7 +106,7 @@ function handle({kind, data}) {
     case "access": s.access = data; renderLock(); renderConn(); break;
     case "me": Object.assign(s, data); renderConn(); renderGuilds(); renderSettings(); break;
     case "chat": s.chat = data; renderChat(); renderPeople(); break;
-    case "chat_msg": if (!asideVisible()) $("rail-chat-dot").hidden = false; s.chat.messages.push(data); if (s.chat.messages.length > 200) s.chat.messages.shift(); oldChat.came(data); renderChat(); break;
+    case "chat_msg": if (!asideVisible()) { $("rail-chat-dot").hidden = false; renderSlim(); } s.chat.messages.push(data); if (s.chat.messages.length > 200) s.chat.messages.shift(); oldChat.came(data); renderChat(); break;
     case "chat_preview": { const m = s.chat.messages.find((x) => x.id === data.id) || roomList().flatMap((r) => r.messages).find((x) => x.id === data.id); if (m) { m.preview = data.preview; renderChat(); renderRooms(); } break; }
     case "bulk": if (S.selBusy) { S.selBusy = `담는 중… ${data.done}/${data.total}`; paintSel(); } break;
     case "covers": gotCovers(data); break;
@@ -117,6 +117,7 @@ function handle({kind, data}) {
     case "images": S.imgGen = (S.imgGen || 0) + 1; renderChat(); renderPeople(); renderConn(); renderRooms(); renderInvites(); break;
     case "update": s.update = data; renderUpdate(); break;
     case "outputs": if (!$("out-panel").hidden) loadOut(); break;
+    case "beside": s.app.beside = data; renderBeside(); break;
     case "bar": s.app.bar = data.on; applyLook(); renderSettings(); break;
     case "settings": { const was = s.settings?.recent_view; s.settings = data; if (was !== data.recent_view) renderPick(); } applyLook(); if (S.view === "fine") FINER.draw(); renderSettings(); renderMore(); renderConn(); renderUpdate(); if (s.video) { s.video.ok = !!data.video_ok; renderVideo(); } S.upStay = true; try { renderNow(); } finally { S.upStay = false; } break;
     case "busy": s.busy = data.text; $("busy-line").textContent = data.text || ""; findNote(); renderNow(); break;
@@ -1118,6 +1119,7 @@ function openShareBox(on) {
   st.left = `${rail ? r.right + 10 : r.left}px`; st.bottom = `${Math.max(low, $("player").offsetHeight + 8)}px`; st.maxHeight = `${window.innerHeight - Math.max(low, $("player").offsetHeight + 8) - 8}px`;
 }
 function renderConn() {
+  renderSlim();
   const s = S.snap; if (!s) return;
   const st = s.conn.state, me = s.me || {};
   const titles = {online: "칼리에 연결됨", connecting: "칼리에 연결하는 중", offline: "칼리에 연결할 수 없어요", login: "로그인이 필요해요", denied: "쓸 수 없는 계정이에요",
@@ -1161,6 +1163,7 @@ function lockLook(a) {
     out: st === "denied"};
 }
 function renderLock() {
+  renderSlim(); renderBeside();
   const on = locked(), a = S.snap?.access, was = S.locked;                       // was: 처음에는 없음
   document.body.classList.toggle("locked", S.locked = on);
   if (!on) { if (was !== false) { $("login-err").textContent = ""; if (was === undefined || S.view === "lock") setView(S.view === "lock" ? "now" : S.view); } return; }
@@ -1425,7 +1428,7 @@ function takeRoomMsg(m) {
   r.messages.push(m); if (r.messages.length > 200) r.messages.shift();
   S.roomEls.get(m.room)?.at.came(m);
   if (!m.mine && !(asideVisible() && roomNow() === m.room)) S.unread[m.room] = (S.unread[m.room] || 0) + 1;
-  if (!asideVisible() && !m.mine) $("rail-chat-dot").hidden = false;
+  if (!asideVisible() && !m.mine) { $("rail-chat-dot").hidden = false; renderSlim(); }
   renderRooms();
 }
 // 같이 듣기를 연 사람: 고르는 대신 입장을 요청함. 내가 이미 듣는 중이면 표시만
@@ -1952,7 +1955,7 @@ async function useImage(file) {
 }
 
 // 창 접기: 고른 대로 두되, 가운데 칸이 너무 좁아지면 저절로 접음(고른 값은 그대로 기억)
-const SIDE_W = 224, SIDE_RAIL = 56, ASIDE_W = 300, ASIDE_RAIL = 44, MAIN_MIN = 440;
+const SLIM = 480, SIDE_W = 224, SIDE_RAIL = 56, ASIDE_W = 300, ASIDE_RAIL = 44, MAIN_MIN = 440;
 function panels(w, wantSide, wantAside) {
   const side = wantSide && w - SIDE_W - ASIDE_RAIL >= MAIN_MIN;
   return {side, aside: wantAside && w - (side ? SIDE_W : SIDE_RAIL) - ASIDE_W >= MAIN_MIN};
@@ -1966,7 +1969,22 @@ function applyPanels() {
   sh.classList.toggle("aside-rail", !p.aside && S.peek !== "aside"); sh.classList.toggle("aside-peek", S.peek === "aside");
   const t = p.side || S.peek === "side" ? "메뉴 접기" : "메뉴 펼치기"; $("side-fold").title = t; $("side-fold").setAttribute("aria-label", t);
   if (asideVisible()) { $("rail-chat-dot").hidden = true; const up = [roomNow()].filter((i) => S.unread[i]); if (up.length) { for (const i of up) delete S.unread[i]; renderRooms(); } }
-  if (S.boxOpen) openShareBox(false); if (S.bell && !asideVisible()) openBell(null); tellLooking(); fitSide(); fitNow();
+  renderSlim(); if (S.boxOpen) openShareBox(false); if (S.bell && !asideVisible()) openBell(null); tellLooking(); fitSide(); fitNow();
+}
+// 디스코드 옆 좁은 창(너비 480 밑): 메뉴는 재생바 위에 앞의 네 개와 '더 보기'. 나머지와 연결 칸, 채팅은 더 보기 안에
+const NAV_SHORT = {now: "듣는 곡", pick: "고르기", mine: "기록", library: "폴더", lock: "로그인"};
+function renderSlim() {
+  const box = $("slim-nav"), on = window.innerWidth < SLIM; box.hidden = !on; if (!on) return;
+  const names = locked() ? ["lock", "settings"] : ordered("menu").filter((r) => !r.off).slice(0, 4).map((r) => r.name), at = S.view === "lyrics" ? "now" : S.view, live = !locked() && (S.snap?.together || S.snap?.party?.role), dot = live ? "live" : !locked() && !$("rail-chat-dot").hidden ? "news" : "";
+  const key = [names, at, S.peek === "side", dot].join("|"); if (S.slimKey === key) return; S.slimKey = key;
+  const tab = (name, label, svg, more) => { const b = el("button", {type: "button", class: `slim-tab ${more.on ? "on" : ""}`, "data-fk": `slim|${name}`, ...more.attrs}); b.append(svg, el("span", {text: label})); return b; };
+  redraw(box, (x) => { for (const n of names) { const from = document.querySelector(`.nav-item[data-view="${n}"]`); x.append(tab(n, NAV_SHORT[n] || NAMED[n] || "설정", from.querySelector("svg").cloneNode(true), {on: at === n, attrs: {"data-view": n, title: NAMED[n] || from.title, "aria-current": at === n ? "page" : undefined}})); }
+    const m = lineIcon("M5 7h14M5 12h14M5 17h14"), b = tab("more", "더 보기", m, {on: !names.includes(at) || S.peek === "side", attrs: {"data-act": "slim_more", "aria-expanded": String(S.peek === "side"), title: live ? "더 보기. 송출하거나 같이 듣는 중" : "더 보기"}}); if (dot) b.append(el("i", {class: `slim-dot ${dot}`, "aria-hidden": "true"})); x.append(b); });
+}
+// 디스코드 옆에 붙이기: 되는 컴퓨터에서만 보임
+function renderBeside() {
+  const b = S.snap?.app?.beside, small = !!b?.small; $("more-beside").hidden = !b; $("more-beside-t").textContent = small ? "원래 크기로" : "디스코드 옆에 붙이기"; $("more-beside-s").textContent = b?.on ? "디스코드를 따라다니는 중" : small ? "" : "좁은 창으로 따라다녀요";
+  $("slim-beside").hidden = !small; $("slim-again").hidden = !small || b.on; $("beside-row").hidden = !b; $("beside-btn").textContent = small ? "원래 크기로" : "디스코드 옆에 붙이기";
 }
 function togglePanel(name) { const was = MO.folding(); turnPanel(name); MO.folded(was); }
 function turnPanel(name) {
@@ -2345,6 +2363,9 @@ const ACTIONS = {
   adv_edit: () => setAdv(true), adv_cancel: () => setAdv(false),
   adv_save: async () => { const ch = {}; for (const k of ADV_KEYS) ch[k] = $(`s-${k}`).value;
     const r = await call("save_settings", {changes: ch}); if (r.ok) setAdv(false); toast(r.ok ? "저장했어요." : r.message); },
+  slim_more: () => togglePanel("side"), slim_chat: () => { S.peek = "aside"; applyPanels(); },
+  beside: async () => { const small = !!S.snap.app.beside?.small; openMore(false); if (S.peek) { S.peek = null; applyPanels(); } const r = await call("beside", {on: !small}); if (!r.ok) toast(r.message); },
+  beside_again: async () => { S.peek = null; applyPanels(); const r = await call("beside", {on: true}); if (!r.ok) toast(r.message); },
   fold_side: () => togglePanel("side"), fold_aside: () => togglePanel("aside"),
   bg_mode: (a) => { const m = a.dataset.mode, s = S.snap.settings; if (m === "image" && !s.bg_image) return $("bg-file").click();
     look(m === "color" ? {bg_mode: m, bg_color: s.bg_color || COLORS[1][0]} : m === "sky" ? {bg_mode: m, sky: s.sky || SKY.near().id} : {bg_mode: m}); },

@@ -92,6 +92,26 @@ def sizes(w) -> bool:
     return good
 
 
+def beside(w, near, name: str, core, loop) -> bool:
+    """이름이 name인 프로그램의 창을 디스코드로 치고 옆에 붙었다가, 20초 뒤에 뗌. 움직이고 재는 것은 밖에서(packaging/check_beside.py). 화면이 좁은 모양인지는 여기서."""
+    import asyncio
+    import logging
+    import time
+    log, api = logging.getLogger("karly"), near().api
+    ask = lambda on: asyncio.run_coroutine_threadsafe(core.beside(on), loop).result(10)
+    setattr(api, "exes" if hasattr(api, "exes") else "names", {name.lower() if hasattr(api, "exes") else name})
+    time.sleep(3)
+    res = ask(True)
+    log.info("옆에 붙이기: %s", res)
+    time.sleep(3)
+    got = str(w.run_js("(function(){S.snap.access=null;renderLock();setView('now');var n=document.getElementById('slim-nav');return innerWidth+'x'+innerHeight+' '+(innerWidth<480&&!n.hidden&&n.children.length===5&&document.documentElement.scrollWidth<=innerWidth?'GOOD':'BAD')})()"))
+    log.info("디스코드 옆 좁은 화면 %s", got.replace(" ", "|").replace("|GOOD", "").replace("|BAD", "") + ": 좁은 화면 " + got.split()[-1])
+    time.sleep(17)
+    ask(False)
+    time.sleep(3)
+    return bool(res["ok"]) and "GOOD" in got
+
+
 def mac_bar(w, on: bool) -> bool:
     """Mac: 제목 줄이 앱의 색인지(on) 원래대로인지, 버튼 셋이 살아 있는지, 접었다 펴고 키웠다 돌려도 창이 그대로인지. 결과는 기록에."""
     import logging

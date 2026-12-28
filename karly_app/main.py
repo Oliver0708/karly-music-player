@@ -17,7 +17,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from . import APP_VERSION, agree, autostart, cleanup, frame, leave as leaving, native, paths, swap, tray, winapp
+from . import APP_VERSION, agree, autostart, beside, cleanup, frame, leave as leaving, native, paths, swap, tray, winapp
 from .names import NAME, fit
 
 
@@ -58,6 +58,7 @@ def main() -> None:
     ap.add_argument("--bar-fail", action="store_true", help=argparse.SUPPRESS)     # 배포 전 검사: 맨 위 줄을 못 그리는 척(원래 제목 줄이 나와야 함)
     ap.add_argument("--bar-test", choices=("on", "off"), help=argparse.SUPPRESS)   # 배포 전 검사(Mac): 맨 위 줄이 앱의 색인지(on), 원래대로인지(off). 윈도우는 packaging/check_frame.py가 밖에서 봄
     ap.add_argument("--tray-test", action="store_true", help=argparse.SUPPRESS)    # 배포 전 검사(윈도우): 작업표시줄의 작은 플레이어와 메뉴를 열고 닫아 봄(packaging/check_frame.py가 켬)
+    ap.add_argument("--beside-test", metavar="이름", help=argparse.SUPPRESS)       # 배포 전 검사: 디스코드 대신 이 이름의 창 옆에 붙어 봄(packaging/check_beside.py가 켬)
     ap.add_argument("--ready-check", metavar="결과파일", help=argparse.SUPPRESS)   # 업데이트: 바꾸기 전에 새 앱이 도는지 봄(selftest보다 짧음)
     ap.add_argument("--swap", metavar="계획", help=argparse.SUPPRESS)              # 업데이트: 앱이 꺼지면 바꾸는 도우미(swap.py)
     ap.add_argument("--swap-test", metavar="zip", help=argparse.SUPPRESS)          # 배포 전 검사: 받기만 빼고 이 zip으로 업데이트를 해 봄
@@ -259,6 +260,8 @@ def main() -> None:
     native.on_red(lambda: not consent.on and not window_box.get("confirmed") and asks() and not x.press())
     bar = frame.Frame(w, lambda: bool(core.settings.get("own_bar")), lambda: core.settings.get("bar_look"), picture, lambda on: loop.call_soon_threadsafe(core.bar_is, on), a.bar_fail)
     core.autostart = autostart
+    near = beside.make(w, lambda state: loop.call_soon_threadsafe(core.beside_is, state), lambda n: loop.call_soon_threadsafe(core.beside_wide, n))
+    core.beside_on = {"on": False, "small": False} if near else None
     w.events.loaded += lambda: (logging.getLogger("karly").info("앱 창에 화면이 떴어요"), swap.report("window")) and None
     w.events.loaded += lambda: None if consent.on else watch_discord()     # 창이 떴다고 알린 다음에(업데이트가 되돌려지면 새 앱은 감시를 넣지 않은 채 끝남)
     if a.swap_test:
@@ -320,6 +323,14 @@ def main() -> None:
         begun = threading.Event()
         w.events.loaded += lambda: None if begun.is_set() else (begun.set(), threading.Thread(target=tray_test, daemon=True).start()) and None
 
+    if a.beside_test:
+        def beside_test() -> None:
+            from .selftest import beside as look
+            holder["code"] = 0 if look(w, near, a.beside_test, core, loop) else 1
+            quit_app()
+        near_once = threading.Event()
+        w.events.loaded += lambda: None if near_once.is_set() else (near_once.set(), threading.Thread(target=beside_test, daemon=True).start()) and None
+
     def on_closing():
         # 윈도우: 창의 X와 Alt+F4도 여기로 옴. 앱이 스스로 닫는 것(끝내기, 업데이트, 지우기)과 컴퓨터를 끄는 것은 안 물음
         going = window_box.get("confirmed") or window_box.get("leaving") or holder.get("wiped") or consent.on or native.ending()
@@ -365,6 +376,6 @@ def main() -> None:
         w.events.loaded += lambda: asyncio.run_coroutine_threadsafe(first_test(), loop) and None
     core.window_ops = {"agreed": agreed, "quit": quit_app, "close": confirm_close, "hide": lambda: (core.looking(""), native.hide(w)),
                        "icon": lambda: (threading.Thread(target=native.set_picture, args=(w, picture), daemon=True).start(), bar.picture()),
-                       "bar": bar.apply, "bar_look": bar.look, "leave": x.answer, "mini": lambda **k: window_box["mini"].tell(**k) if "mini" in window_box else None}
+                       **({"beside": near} if near else {}), "bar": bar.apply, "bar_look": bar.look, "leave": x.answer, "mini": lambda **k: window_box["mini"].tell(**k) if "mini" in window_box else None}
     webview.start(private_mode=True, storage_path=str(paths.cache_dir() / "webview"))
     leave()

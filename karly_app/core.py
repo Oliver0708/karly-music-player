@@ -220,6 +220,7 @@ class Core:
         self.window_ops: dict[str, Callable[[], None]] = {}   # 앱 창: close, hide, icon (main.py가 채움)
         self.bar: Optional[bool] = None                       # 맨 위 줄: 앱이 그림(True), 원래 제목 줄(False), 이 컴퓨터에는 없음(None). frame.py
         self.mini_on = False                                  # 작업표시줄의 작은 플레이어가 있는지(설정에 크기 고르기가 보임)
+        self.beside_on: Optional[dict] = None                 # 디스코드 옆에 붙이기(beside.py): 이 컴퓨터에서 되면 {"on": 따라가는 중, "small": 좁은 창}
         self.stay = ""                                        # 창만 닫으면 남는 곳: tray(윈도우), dock(Mac). 비면 X는 늘 끝내기
         self.autostart = None                                 # 디스코드 감시(autostart.py). 앱 창이 있을 때만 main.py가 채움
         self.first = None                                     # 처음 켤 때의 물음(agree.First). main.py가 채움
@@ -272,7 +273,7 @@ class Core:
     def snapshot(self) -> dict:
         return {
             "first": self.first.public() if self.first else None,
-            "app": {"name": NAME, "wipe": "folder" if winapp.remover() else "trash" if agree.can_trash() else "", "version": APP_VERSION, "news": news.current(), "mp3": mp3 is not None, "autostart": self._autostart_public(), "bar": self.bar, "outputs": speaker.system is not None, "stay": self.stay, "mini": self.mini_on},
+            "app": {"name": NAME, "wipe": "folder" if winapp.remover() else "trash" if agree.can_trash() else "", "version": APP_VERSION, "news": news.current(), "mp3": mp3 is not None, "autostart": self._autostart_public(), "bar": self.bar, "outputs": speaker.system is not None, "stay": self.stay, "mini": self.mini_on, "beside": self.beside_on},
             "access": self.access.public(), "conn": self.conn, "me": self.me, "guilds": self.guilds, "features": self.features,
             **self._queue_public(),
             "player": self._player_state(), "together": self._together_public(), "share": self.share_state,
@@ -2751,6 +2752,24 @@ class Core:
             return {"ok": False}
         self.window_ops["mini"](what=what, w=int(w), h=int(h))
         return {"ok": True}
+
+    async def beside(self, on: bool = True) -> dict:
+        """디스코드 옆에 좁은 창으로 붙거나, 원래 크기로 돌아감."""
+        get = self.window_ops.get("beside")
+        if not get:
+            return {"ok": False, "message": "이 컴퓨터에서는 아직 안 돼요."}
+        one = await asyncio.to_thread(get)
+        if on:
+            return await asyncio.to_thread(one.start, self.settings.get("beside_w"))
+        await asyncio.to_thread(one.stop)
+        return {"ok": True}
+
+    def beside_is(self, state: dict) -> None:
+        self.beside_on = state
+        self.emit("beside", state)
+
+    def beside_wide(self, w: int) -> None:
+        self.settings.update({"beside_w": int(w)})
 
     def bar_is(self, on: Optional[bool]) -> None:
         self.bar = on

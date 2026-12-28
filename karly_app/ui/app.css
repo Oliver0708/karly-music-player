@@ -708,3 +708,14 @@ body.locked .nav-item:not(.lock-nav):not([data-view=settings]),body.locked .asid
 .first-note{margin:20px 0 0;font-size:12.5px;line-height:1.6;color:#8B8898;word-break:keep-all}.first-foot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding-top:20px}.first-foot .grow{flex:1}
 .first-foot .link-btn{padding-left:0}.first-foot .btn{height:42px;padding:0 20px;border-radius:21px}.first-parts p{margin:12px 0 0;font-size:13px;color:#C9C6D4}.first-parts b{color:#fff}.first-whole{margin:14px 0 0;font:12.5px/1.6 inherit;font-family:inherit;color:#C9C6D4;white-space:pre-wrap;overflow-wrap:anywhere}
 @media (max-width:760px){.first{grid-template-columns:minmax(0,1fr)}.first-art{display:none}.first-page{padding-left:24px;padding-right:24px}}
+/* 디스코드 옆 좁은 창(480 밑). 메뉴는 재생바 위로 내려오고, 옆 두 칸은 '더 보기'로 부를 때만 겹쳐 뜸. 재생바는 두 줄 */
+.slim-nav,.slim-row{display:none}
+@media (max-width:479px){
+.side-rail .side,.aside-rail .aside{display:none!important}.side-peek .main,.aside-peek .main,.chat-left.aside-peek .main{margin-left:0;margin-right:0}.side-peek .side{width:min(260px,82vw)}.aside-peek .aside,.chat-left.aside-peek .aside,.chat-left.side-rail.aside-peek .aside{left:auto;right:0;width:min(320px,92vw);max-width:none}
+.slim-row:not([hidden]){display:flex;flex:none;align-items:center;gap:10px;height:40px;padding:0 12px;border:0;border-radius:calc(8px*var(--r));background:none;color:var(--sub);text-align:left}.slim-row:hover{background:var(--hover)}.slim-row svg{width:18px;height:18px;flex:none;stroke:var(--muted)}
+.slim-nav:not([hidden]){display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);flex:none;position:relative;z-index:3;height:50px;padding:3px 6px;border-top:var(--bw) solid var(--line);background:var(--side)}
+.slim-tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;padding:0;border:0;border-radius:calc(8px*var(--r));background:none;color:var(--muted);font-size:11px}.slim-tab span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.slim-tab svg{width:19px;height:19px;stroke:currentColor}.slim-tab:hover{background:var(--hover)}.slim-tab.on{color:var(--accent-text);font-weight:700}
+.slim-dot{position:absolute;top:4px;left:calc(50% + 9px);width:8px;height:8px;border-radius:50%;background:var(--accent)}.slim-dot.live{background:#ff5a5f}
+body:not(.locked){--bar:134px}.controls{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"song right" "left left";gap:4px 8px}.pl-left{grid-area:song;min-width:0}.ctl-right{grid-area:right}.ctl-left{grid-area:left;justify-content:center;gap:10px}
+.toasts,.invites{bottom:calc(94px + var(--bar))}.toasts{width:calc(100vw - 24px)}
+}

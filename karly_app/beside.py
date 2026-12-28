@@ -1,0 +1,433 @@
+"""디스코드 옆에 좁은 창으로 붙어, 디스코드 창을 옮기면 따라감. 디스코드 창은 보기만 하고(자리와 크기) 건드리지 않음. 안의 글이나 이름도 읽지 않음.
+
+내가 창을 끌어 옮기거나 최대화하면 따라가기를 멈춤. 폭을 바꾸면 그 폭을 기억함(360~460). 디스코드가 닫히거나 최소화되거나 옆에 자리가 없어지면 그 자리에서 기다림.
+어디에 놓을지(place)와 무엇을 할지(Beside.tick)는 가짜 창으로 시험하고, 진짜 창은 Windows와 Mac이 맡음."""
+from __future__ import annotations
+
+import ctypes
+import logging
+import os
+import threading
+import time
+from typing import Callable, NamedTuple, Optional
+
+from .native import MAC, WIN
+
+log = logging.getLogger("karly.beside")
+NARROW, WIDE, FIRST, LOW = 360, 460, 400, 420      # 붙었을 때 폭의 끝과 처음 폭, 가장 낮은 높이(100% 화면 기준)
+EXES = {"discord.exe", "discordptb.exe", "discordcanary.exe"}
+NAMES = {"Discord", "Discord PTB", "Discord Canary"}
+STILL, MOVING = (0.04, 0.008) if WIN else (0.1, 0.016)      # 다시 보는 사이. 디스코드가 움직이는 동안만 자주
+
+
+class Box(NamedTuple):
+    x: int
+    y: int
+    w: int
+    h: int
+
+    @property
+    def right(self) -> int: return self.x + self.w
+
+    @property
+    def bottom(self) -> int: return self.y + self.h
+
+
+def place(d: Box, screens: list[Box], w: int, low: int, side: str = "right") -> tuple[Optional[Box], str]:
+    """디스코드의 자리와 화면들(작업표시줄을 뺀) → 놓을 자리와 쪽. 지금 쪽에 자리가 있으면 그대로, 없으면 반대쪽, 둘 다 없으면 None."""
+    for s in screens:                                  # 최대화한 창은 화면 밖으로 몇 칸 나가 있음: 화면 끝까지로 봄
+        if s.x <= d.x + d.w // 2 < s.right:
+            left, right = (s.x if 0 < s.x - d.x <= 16 else d.x), (s.right if 0 < d.right - s.right <= 16 else d.right)
+            d = Box(left, d.y, right - left, d.h)
+            break
+    for at in (side, "left" if side == "right" else "right"):
+        x = d.right if at == "right" else d.x - w
+        for s in screens:
+            if x < s.x or x + w > s.right or d.bottom <= s.y or d.y >= s.bottom:
+                continue
+            h = min(max(d.h, low), s.h)
+            return Box(x, max(s.y, min(d.y, s.bottom - h)), w, h), at
+    return None, side
+
+
+class Beside:
+    """api: discord() 자리 | None(없음, 최소화), mine(), screens(), scale(), move(Box), held() 마우스를 누른 채인지, plain() 보통 창인지(최소화·최대화 아님),
+    hidden() 안 보이는지, front() 디스코드가 맨 앞인지, lift() 디스코드 바로 뒤에 둠, begin(가장 작은 크기) 원래 자리를 돌려줌, end(원래 자리), run(fn) 창의 스레드에서."""
+
+    def __init__(self, api, tell: Callable[[dict], None], keep: Callable[[int], None] = lambda w: None) -> None:
+        self.api, self.tell, self.keep = api, tell, keep
+        self.on, self.width, self.side, self.want, self.seen, self.front, self.scale, self.until, self.back, self.fails = False, FIRST, "right", None, None, False, 1.0, 0.0, None, 0
+        self.wake, self.lock, self.turn = threading.Event(), threading.RLock(), 0
+
+    def start(self, width: int = FIRST) -> dict:
+        got: list = []
+
+        def go():
+            with self.lock:
+                got.append(self._start(width))
+        try:
+            self.api.run(go)
+        except Exception as e:
+            log.warning("디스코드 옆에 붙이지 못함: %s %s", type(e).__name__, e)
+        return got[0] if got else {"ok": False, "message": "지금은 붙일 수 없어요. 창이 전체 화면이면 풀고 다시 눌러 주세요."}
+
+    def _start(self, width: int) -> dict:
+        if self.on:
+            return {"ok": True}
+        d = self.api.discord()
+        if d is None:
+            return {"ok": False, "message": "디스코드 창이 안 보여요. 디스코드를 열어 둔 채로 다시 눌러 주세요."}
+        self.width, self.scale = max(NARROW, min(WIDE, int(width or FIRST))), self.api.scale(d)
+        at, side = place(d, self.api.screens(), round(self.width * self.scale), round(LOW * self.scale))
+        if at is None:
+            return {"ok": False, "message": "디스코드 옆에 자리가 없어요. 디스코드 창을 조금 줄이고 다시 눌러 주세요."}
+        back = self.api.begin((NARROW, LOW))
+        self.back = self.back or back                               # 떼면 돌아갈 자리. 좁은 채로 다시 붙일 때는 처음 것
+        self.on, self.side, self.seen, self.front, self.fails = True, side, d, self.api.front(), 0
+        self._move(at)
+        self.api.lift()
+        self.tell({"on": True, "small": True})
+        self.turn += 1
+        threading.Thread(target=self._loop, args=(self.turn,), daemon=True).start()
+        log.info("디스코드 옆에 붙음: %s", side)
+        return {"ok": True}
+
+    def stop(self) -> None:
+        """원래 크기와 자리로."""
+        def go():
+            with self.lock:
+                self._stop()
+        self.api.run(go)
+
+    def _stop(self) -> None:
+        back, self.on, self.back = self.back, False, None
+        self.wake.set()
+        if back is not None:
+            self.api.end(back)
+        self.tell({"on": False, "small": False})
+
+    def _let_go(self) -> None:
+        """내가 창을 옮겼음: 창은 놓은 자리에 좁은 채로 두고 따라가기만 멈춤."""
+        self.on = False
+        self.tell({"on": False, "small": True})
+        log.info("디스코드를 그만 따라감")
+
+    def _move(self, at: Box) -> None:
+        self.api.move(at)
+        self.want = self.api.mine()                                 # 창이 받아들인 자리(가장 작은 크기 때문에 다를 수 있음)
+
+    def tick(self) -> float:
+        """한 번 보고 다음에 볼 때까지의 초."""
+        api, now = self.api, time.monotonic()
+        if not self.on:
+            return STILL
+        if api.hidden():
+            return 0.3
+        if not api.plain():
+            self._let_go()
+            return STILL
+        d, mine = api.discord(), api.mine()
+        if d is None:
+            self.front = False
+            return 0.3
+        if mine != self.want:
+            if api.held():
+                return STILL                                        # 끌고 있는 동안에는 싸우지 않음
+            scale = api.scale(d)
+            if scale == self.scale and mine[2:] == self.want[2:]:
+                self._let_go()
+                return STILL
+            if scale == self.scale:
+                self.width = max(NARROW, min(WIDE, round(mine.w / scale)))
+                self.keep(self.width)
+            self.want = None
+        front = api.front()
+        if front and not self.front:
+            api.lift()
+        self.front = front
+        if d != self.seen or self.want is None:
+            self.until = now + 0.5
+            self.seen, self.scale = d, api.scale(d)
+            at, side = place(d, api.screens(), round(self.width * self.scale), round(LOW * self.scale), self.side)
+            if at is None:
+                self.want = mine                                    # 최대화하거나 구석으로 감: 자리가 날 때까지 그대로
+            else:
+                self.side = side
+                if at != self.want:
+                    self._move(at)
+        return MOVING if now < self.until else STILL
+
+    def _loop(self, turn: int) -> None:
+        while self.on and turn == self.turn:
+            wait = [STILL]
+
+            def go():
+                with self.lock:
+                    wait[0] = self.tick()
+            try:
+                self.api.run(go)
+            except Exception as e:
+                self.fails += 1
+                log.warning("디스코드 옆: %s %s", type(e).__name__, e)
+                if self.fails >= 3:                                 # 자꾸 안 되면 그만 따라감. 창은 그대로
+                    self.on = False
+                    self.tell({"on": False, "small": True})
+            self.wake.wait(wait[0])
+            self.wake.clear()
+
+
+# -------------------------------------------------------------------- 진짜 윈도우
+class Windows:
+    def __init__(self, form, exes=EXES) -> None:
+        from ctypes import wintypes as W
+        P, I = ctypes.c_void_p, ctypes.c_int
+        self.form, self.h, self.exes, self.d, self.looked, self.low = form, form.Handle.ToInt64(), exes, None, 0.0, None
+        u = self.u = ctypes.WinDLL("user32")
+        for name, res, *args in (("IsWindow", I, P), ("IsWindowVisible", I, P), ("IsIconic", I, P), ("IsZoomed", I, P), ("GetForegroundWindow", P), ("GetWindowRect", I, P, P), ("GetWindow", P, P, W.UINT),
+                                 ("GetWindowThreadProcessId", W.DWORD, P, P), ("SetWindowPos", I, P, P, I, I, I, I, W.UINT), ("GetAsyncKeyState", ctypes.c_short, I), ("ShowWindow", I, P, I), ("MonitorFromWindow", P, P, W.DWORD),
+                                 ("GetMonitorInfoW", I, P, P)):
+            f = getattr(u, name)
+            f.restype, f.argtypes = res, args
+        self.dwm, self.k = ctypes.WinDLL("dwmapi"), ctypes.WinDLL("kernel32")
+        self.dwm.DwmGetWindowAttribute.argtypes = (P, W.DWORD, P, W.DWORD)
+        self.k.OpenProcess.restype, self.k.OpenProcess.argtypes = P, (W.DWORD, I, W.DWORD)
+        self.k.QueryFullProcessImageNameW.argtypes, self.k.CloseHandle.argtypes = (P, W.DWORD, P, P), (P,)
+        self.each, self.eachm = ctypes.WINFUNCTYPE(I, P, P), ctypes.WINFUNCTYPE(I, P, P, P, P)
+        u.EnumWindows.argtypes, u.EnumDisplayMonitors.argtypes = (self.each, P), (P, P, self.eachm, P)
+
+    def run(self, fn) -> None:
+        fn()                                                        # 창을 옮기는 일은 어느 스레드에서나 됨
+
+    def _ui(self, fn) -> None:
+        from System import Action
+        self.form.Invoke(Action(fn)) if self.form.InvokeRequired else fn()
+
+    def _rect(self, h, seen: bool) -> Optional[Box]:
+        """seen: 눈에 보이는 테두리까지(윈도우는 창 둘레에 안 보이는 몇 칸을 더 둠)."""
+        r = (ctypes.c_long * 4)()
+        if not (seen and self.dwm.DwmGetWindowAttribute(h, 9, r, 16) == 0) and not self.u.GetWindowRect(h, r):
+            return None
+        return Box(r[0], r[1], r[2] - r[0], r[3] - r[1])
+
+    def _exe(self, h) -> str:
+        pid, n, text = ctypes.c_ulong(), ctypes.c_ulong(1024), ctypes.create_unicode_buffer(1024)
+        self.u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        p = self.k.OpenProcess(0x1000, 0, pid.value)                # 이름만 볼 수 있는 권한
+        if not p:
+            return ""
+        try:
+            return os.path.basename(text.value).lower() if self.k.QueryFullProcessImageNameW(p, 0, text, ctypes.byref(n)) else ""
+        finally:
+            self.k.CloseHandle(p)
+
+    def _find(self):
+        """보이는 디스코드 창 가운데 가장 큰 것(알림이나 영상만 뺀 작은 창 말고)."""
+        got: list = []
+
+        def one(h, _l):
+            if h != self.h and self.u.IsWindowVisible(h) and not self.u.GetWindow(h, 4):         # 다른 창에 딸린 창은 아님
+                r = self._rect(h, True)
+                if r and (self.u.IsIconic(h) or r.w >= 400 and r.h >= 300) and self._exe(h) in self.exes:
+                    got.append((0 if self.u.IsIconic(h) else r.w * r.h, h))
+            return 1
+        self.u.EnumWindows(self.each(one), None)
+        return max(got)[1] if got else None
+
+    def discord(self) -> Optional[Box]:
+        if not (self.d and self.u.IsWindow(self.d) and self.u.IsWindowVisible(self.d)):
+            if time.monotonic() - self.looked < 1 and self.d is not None:
+                return None
+            self.looked, self.d = time.monotonic(), self._find() or 0
+        return None if not self.d or self.u.IsIconic(self.d) else self._rect(self.d, True)
+
+    def mine(self) -> Box:
+        return self._rect(self.h, True)
+
+    def screens(self) -> list[Box]:
+        out: list = []
+
+        class Info(ctypes.Structure):
+            _fields_ = [("size", ctypes.c_ulong), ("all", ctypes.c_long * 4), ("work", ctypes.c_long * 4), ("flags", ctypes.c_ulong)]
+
+        def one(m, _dc, _r, _l):
+            i = Info(ctypes.sizeof(Info))
+            if self.u.GetMonitorInfoW(m, ctypes.byref(i)):
+                a, b, c, d = i.work
+                out.append(Box(a, b, c - a, d - b))
+            return 1
+        self.u.EnumDisplayMonitors(None, None, self.eachm(one), None)
+        return out
+
+    def scale(self, _d: Box) -> float:
+        try:
+            x, y = ctypes.c_uint(96), ctypes.c_uint(96)
+            ctypes.WinDLL("shcore").GetDpiForMonitor(ctypes.c_void_p(self.u.MonitorFromWindow(self.d or self.h, 2)), 0, ctypes.byref(x), ctypes.byref(y))
+            return x.value / 96
+        except (OSError, AttributeError):
+            return 1.0
+
+    def move(self, at: Box) -> None:
+        full, seen = self._rect(self.h, False), self._rect(self.h, True)
+        self.u.SetWindowPos(self.h, None, at.x - (seen.x - full.x), at.y - (seen.y - full.y), at.w + full.w - seen.w, at.h + full.h - seen.h, 0x214)     # 순서와 고른 창은 그대로
+
+    def held(self) -> bool:
+        return self.u.GetAsyncKeyState(1) < 0 or self.u.GetAsyncKeyState(2) < 0
+
+    def hidden(self) -> bool:
+        return bool(self.u.IsIconic(self.h)) or not self.u.IsWindowVisible(self.h)
+
+    def plain(self) -> bool:
+        return not self.u.IsZoomed(self.h)
+
+    def front(self) -> bool:
+        return bool(self.d) and self.u.GetForegroundWindow() == self.d
+
+    def lift(self) -> None:
+        self.u.SetWindowPos(self.h, self.d, 0, 0, 0, 0, 0x13)      # 디스코드 바로 뒤로. 고른 창은 안 바꿈
+
+    def begin(self, low: tuple) -> tuple:
+        big = bool(self.u.IsZoomed(self.h))
+        if big:
+            self.u.ShowWindow(self.h, 9)
+        back = (self._rect(self.h, False), big)
+        from System.Drawing import Size
+
+        def go():
+            k = self.form.DeviceDpi / 96
+            self.low = self.low or self.form.MinimumSize
+            self.form.MinimumSize = Size(round(low[0] * k), round(low[1] * k))
+        self._ui(go)
+        return back
+
+    def end(self, back: tuple) -> None:
+        r, big = back
+        if self.u.IsZoomed(self.h):
+            self.u.ShowWindow(self.h, 9)
+        self.u.SetWindowPos(self.h, None, r.x, r.y, r.w, r.h, 0x214)
+
+        def go():
+            if self.low:
+                self.form.MinimumSize, self.low = self.low, None
+        self._ui(go)
+        if big:
+            self.u.ShowWindow(self.h, 3)
+
+
+# -------------------------------------------------------------------- 진짜 Mac
+class Mac:
+    """다른 앱 창의 자리는 허락 없이도 볼 수 있음(창의 이름과 그림만 허락이 있어야 함). 자리는 왼쪽 위에서부터 셈."""
+
+    def __init__(self, win, names=NAMES) -> None:
+        self.win, self.names, self.d, self.looked, self.low = win, names, 0, 0.0, None
+
+    def run(self, fn) -> None:
+        if threading.current_thread() is threading.main_thread():
+            return fn()
+        from PyObjCTools import AppHelper
+        done, bad = threading.Event(), []
+
+        def go():
+            try:
+                fn()
+            except Exception as e:
+                bad.append(e)
+            finally:
+                done.set()
+        AppHelper.callAfter(go)
+        done.wait(5)
+        if bad:
+            raise bad[0]
+
+    @staticmethod
+    def _top() -> float:
+        import AppKit
+        return AppKit.NSScreen.screens()[0].frame().size.height
+
+    def _box(self, f) -> Box:
+        return Box(round(f.origin.x), round(self._top() - f.origin.y - f.size.height), round(f.size.width), round(f.size.height))
+
+    def discord(self) -> Optional[Box]:
+        import Quartz as Q
+        if self.d:
+            rows = Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionIncludingWindow, self.d) or []
+            for r in rows:
+                if r.get("kCGWindowOwnerName") in self.names and r.get("kCGWindowIsOnscreen"):
+                    return self._bounds(r)
+            self.d = 0
+        if time.monotonic() - self.looked < 0.25:
+            return None
+        self.looked, best = time.monotonic(), None
+        for r in Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements, Q.kCGNullWindowID) or []:
+            if r.get("kCGWindowOwnerName") in self.names and r.get("kCGWindowLayer") == 0 and r.get("kCGWindowOwnerPID") != os.getpid():
+                b = self._bounds(r)
+                if b.w >= 400 and b.h >= 300 and (best is None or b.w * b.h > best.w * best.h):
+                    best, self.d = b, int(r["kCGWindowNumber"])
+        return best
+
+    @staticmethod
+    def _bounds(r) -> Box:
+        b = r["kCGWindowBounds"]
+        return Box(round(b["X"]), round(b["Y"]), round(b["Width"]), round(b["Height"]))
+
+    def mine(self) -> Box:
+        return self._box(self.win.frame())
+
+    def screens(self) -> list[Box]:
+        import AppKit
+        return [self._box(s.visibleFrame()) for s in AppKit.NSScreen.screens()]
+
+    def scale(self, _d: Box) -> float:
+        return 1.0
+
+    def move(self, at: Box) -> None:
+        import AppKit
+        self.win.setFrame_display_(AppKit.NSMakeRect(at.x, self._top() - at.y - at.h, at.w, at.h), True)
+
+    def held(self) -> bool:
+        import AppKit
+        return bool(AppKit.NSEvent.pressedMouseButtons())
+
+    def hidden(self) -> bool:
+        return bool(self.win.isMiniaturized()) or not self.win.isVisible()
+
+    def plain(self) -> bool:
+        return not self.win.styleMask() & (1 << 14)                 # 전체 화면이 아님
+
+    def front(self) -> bool:
+        import AppKit
+        app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
+        return bool(app) and app.localizedName() in self.names
+
+    def lift(self) -> None:
+        self.win.orderFrontRegardless()                             # 앞에 보이기만 하고 고른 앱은 안 바꿈
+
+    def begin(self, low: tuple) -> tuple:
+        if not self.plain():
+            raise RuntimeError("전체 화면")
+        import AppKit
+        back = self.mine()
+        self.low = self.low or (self.win.minSize(), self.win.contentMinSize())
+        self.win.setMinSize_(AppKit.NSMakeSize(*low))
+        self.win.setContentMinSize_(AppKit.NSMakeSize(*low))
+        return back
+
+    def end(self, back: Box) -> None:
+        if self.plain():
+            self.move(back)
+        if self.low:
+            self.win.setMinSize_(self.low[0])
+            self.win.setContentMinSize_(self.low[1])
+            self.low = None
+
+
+def make(w, tell: Callable[[dict], None], keep: Callable[[int], None]) -> Optional[Callable[[], Beside]]:
+    """창이 뜬 뒤 처음 쓸 때 만듦. 이 컴퓨터에서 안 되면 None."""
+    if not (WIN or MAC):
+        return None
+    box: list = []
+
+    def get() -> Beside:
+        if not box:
+            box.append(Beside((Windows if WIN else Mac)(w.native), tell, keep))
+        return box[0]
+    return get
