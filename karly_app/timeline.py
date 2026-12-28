@@ -67,6 +67,29 @@ def speed_filters(speed: float, keep_pitch: bool, rate: int) -> list[str]:
     return [f"aresample={rate}", f"adelay={LATE}S:all=1", f"rubberband=tempo={speed:g}:{FINE}", f"atrim=start_sample={LATE}", "asetpts=N/SR/TB"]
 
 
+LESS_WIN = 4096
+
+
+def less_voice() -> list[str]:
+    """노래방: 목소리 줄이기. 노래는 대개 한가운데에 있으므로, 음높이마다 양쪽이 똑같은 만큼을 뺌(반주는 스테레오 그대로, 북과 저음은 170Hz 아래를 안 건드려 살림).
+    없어지지는 않고 작아짐. afftfilt가 늦추는 만큼(LESS_WIN의 4분의 3)은 뒤에 채우고 앞에서 뺌."""
+    even = "min(1,2*hypot(real(b,0)-real(b,1),imag(b,0)-imag(b,1))/(hypot(real(b,0),imag(b,0))+hypot(real(b,1),imag(b,1))+1e-9))"
+    lo, hi, late = round(170 * LESS_WIN / FINE_RATE), round(9000 * LESS_WIN / FINE_RATE), LESS_WIN * 3 // 4
+    keep = f"if(between(b,{lo},{hi}),{even},1)"
+    return [f"aresample={FINE_RATE}", "aformat=sample_fmts=fltp:channel_layouts=stereo", f"apad=pad_len={late}",
+            f"afftfilt=real='re*{keep}':imag='im*{keep}':win_size={LESS_WIN}:overlap=0.75", f"atrim=start_sample={late}", "asetpts=N/SR/TB"]
+
+
+def key_filters(semi: int) -> list[str]:
+    """노래방의 키: 반음 semi개만큼 음정만 옮김(빠르기 그대로). 테이프처럼 돌린 뒤 Rubber Band로 길이를 되돌리는 것이 음정만 바꾸는 것보다 깨끗함."""
+    if not semi:
+        return []
+    r = 2 ** (semi / 12)
+    back = f"rubberband=tempo={1 / r:.8f}:{FINE}" if can_fine() else f"atempo={1 / r:.8f}"
+    late = LATE if can_fine() else 0
+    return [f"aresample={FINE_RATE}", f"asetrate={round(FINE_RATE * r)}", f"aresample=osr={FINE_RATE}:filter_size=64:cutoff=0.98", f"adelay={late}S:all=1", back, f"atrim=start_sample={late}", "asetpts=N/SR/TB"]
+
+
 class Timeline:
     def __init__(self, start_ms: int = 0, speed: float = 1.0, skips: Iterable = (), keep_pitch: bool = True):
         self.speed = float(speed) if speed else 1.0

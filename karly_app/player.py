@@ -145,6 +145,7 @@ class LocalPlayer:
         self.volume = volume
         self.meter, self.loud, self._loud_at = False, None, 0.0      # 소리 크기를 셀지(core가 정함), 마지막 크기, 센 시각
         self.speed = 1.0
+        self.tone: list[str] = []       # 노래방(sing.py)이 거는 거르개: 목소리 줄이기와 키. 다음에 여는 곡부터
         self.level: Callable[[Track], float] = lambda track: 0.0      # 소리 크기 맞추기: 이 곡에 걸 크기(dB). core가 정함(loudness.py)
         self._quick = 0.0               # 켜거나 끈 뒤 이때까지는 빨리 옮김
         self.keep_pitch = True          # 배속에도 음정 그대로. 끄면 테이프처럼 같이 바뀜
@@ -399,7 +400,7 @@ class LocalPlayer:
         feed = getattr(v.track, "feed", None)        # 같이 듣는 사람의 앱이 보내 주는 소리(배속과 건너뛰기는 이미 되어 있음)
         cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
                *(feed.INPUT if feed else ffmpeg_input_args(v.track, v.base_ms / 1000)), "-map", "0:a:0", "-vn",
-               *(["-af", ",".join(v.line.filters(rate=v.rate))] if not v.line.plain and not feed else []),
+               *(["-af", ",".join(v.line.filters(self.tone, v.rate))] if (self.tone or not v.line.plain) and not feed else []),
                "-ac", str(CHANNELS), "-ar", str(v.rate), "-f", "f32le", "pipe:1"]
         kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
         try:

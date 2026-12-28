@@ -216,6 +216,12 @@ def wanted() -> Optional[str]:
     return uid
 
 
+def wanted_name() -> str:
+    """지금 소리가 나가는 장치의 이름(노래방이 목소리도 같은 곳으로 내려고 씀)."""
+    d = _look()
+    return d.name if d else ""
+
+
 def listing() -> Optional[dict]:
     """고르는 화면에 보일 것. 장치를 물어볼 수 없는 컴퓨터면 None."""
     if system is None:

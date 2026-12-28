@@ -33,6 +33,7 @@ from .loudness import Loudness
 from .lyrics import LyricStore, bent, by_hand, parse, song_key
 from .media import Track
 from .party import Party
+from .sing import Sing
 from .video import Video
 from .player import LocalPlayer, late_ms
 from .presence import Presence
@@ -214,6 +215,7 @@ class Core:
         self.preparing = ""             # 음원을 준비 중인 곡 id (재생 버튼을 또 눌러도 다시 시작하지 않게)
         self._tick: Optional[asyncio.Task] = None
         self.rooms = Rooms(self)        # 서버별 채팅방
+        self.sing = Sing(self)          # 노래방(혼자 부르기)
         self.video = Video(self)        # 유튜브 영상 보기(혼자, 같이)
         self.party = Party(self)        # 고른 사람하고만 같이 듣기
         self.chimer = Chimer(self)     # 채팅 알림 소리
@@ -245,6 +247,7 @@ class Core:
         self.stop_mp3()
         self.loudness.close()
         self.days.close()
+        await self.sing.shutdown()
         await self.party.shutdown()
         if self.together and self.together.get("run") and self.together["run"].phase in ("live", "paused"):
             await self._hand(self.together["run"])
@@ -282,7 +285,7 @@ class Core:
             **self._queue_public(),
             "player": self._player_state(), "together": self._together_public(), "share": self.share_state,
             "lyrics": self.lyrics, "library": self.library_public(), "taste": self.taste.public(), "themes": self.themes.public(), "moods": self.moods.public(),
-            "chat": self._chat_public(), "update": self.update, "rooms": self.rooms.public(), "party": self.party.public(), "video": self.video.public(),
+            "chat": self._chat_public(), "update": self.update, "rooms": self.rooms.public(), "party": self.party.public(), "video": self.video.public(), "sing": self.sing.public(),
             "rest": self.carry.public(), "presence": self.presence.status, "settings": self.public_settings(), "busy": self.busy,
             "token_store": self.vault.where, "today_ms": self.days.today_ms(),
         }
@@ -371,11 +374,13 @@ class Core:
         """지금 들리는 곡. 다른 사람이 만든 같이 듣기를 듣는 동안에는 그 곡(내 대기열은 그대로 쉬고 있음). 영상을 보는 중이면 그 영상."""
         if self.video.on:
             return self.video.track
+        if self.sing.on:
+            return self.sing.song
         return self.party.song if self.party.guest else self.current
 
     @property
     def now_player(self) -> LocalPlayer:
-        return self.party.out if self.party.guest else self.player
+        return self.party.out if self.party.guest else self.sing.out if self.sing.on else self.player
 
     def _guest_only(self) -> bool:
         """다른 사람의 같이 듣기를 듣는 동안에는 내 곡을 틀거나 넘길 수 없음."""
@@ -631,6 +636,7 @@ class Core:
         """follows: 앞 곡이 저절로 끝나서 이어지는 곡(공유 중이면 소리가 커지며 시작함)."""
         if self.access.shut:
             return
+        self.sing.leave()
         self.order.go(i, back)
         self._queue_changed()
         if self.together:
@@ -858,7 +864,7 @@ class Core:
     def _player_state(self) -> dict:
         if self.video.on:
             return {**self.video.state(), "preparing": False}
-        return {**self.now_player.state(), "preparing": bool(self.preparing) or self.party.wait in ("open", "join")}
+        return {**self.now_player.state(), "preparing": bool(self.preparing) or self.sing.busy or self.party.wait in ("open", "join")}
 
     def _on_local_end(self, track: Track) -> None:      # 재생 스레드에서 불림
         def nxt():
@@ -1367,6 +1373,8 @@ class Core:
             await asyncio.sleep(1.0)
 
     async def toggle(self) -> None:
+        if self.sing.on:
+            return await self.sing.toggle()
         run = self.together.get("run") if self.together else None
         if run:
             await (run.resume() if run.phase == "paused" else run.pause())
@@ -1397,6 +1405,9 @@ class Core:
             if not got["ok"]:
                 self.emit("toast", {"text": got["message"]})
             return
+        if self.sing.on:
+            await self.sing.step(1)
+            return
         if self._guest_only():
             return
         run = self.together.get("run") if self.together else None
@@ -1423,6 +1434,9 @@ class Core:
     async def prev(self) -> None:
         if self.video.on:
             return await self.video.seek(0)
+        if self.sing.on:
+            await self.sing.step(-1)
+            return
         if self._guest_only():
             return
         i = self.order.before()
@@ -1434,6 +1448,8 @@ class Core:
     async def seek(self, pos_ms: int) -> None:
         if self.video.on:
             return await self.video.seek(pos_ms)
+        if self.sing.on:
+            return self.sing.seek(pos_ms)
         if self._guest_only():
             return
         run = self.together.get("run") if self.together else None
@@ -1483,8 +1499,9 @@ class Core:
 
     def set_volume(self, v: float) -> None:
         self.player.set_volume(v)
-        if self.party.out:
-            self.party.out.set_volume(v)
+        for out in (self.party.out, self.sing.out):
+            if out:
+                out.set_volume(v)
         self.settings.update({"volume": self.player.volume})
         if self.video.on:
             self._player_changed()
@@ -1947,6 +1964,7 @@ class Core:
             return {"ok": False, "message": "먼저 로그인해 주세요."}
         if self.together and self.together.get("run"):
             await self._stop_run(self.together["run"], handoff=False)
+        self.sing.leave()                           # 마이크부터 닫음: 목소리는 통화방에 절대 안 나감
         self.settings.update({"guild_id": guild_id})
         name = next((g["name"] for g in self.guilds if g["id"] == guild_id), guild_id)
         self.together = {"guild_id": guild_id, "guild_name": name, "message": ""}
@@ -2314,6 +2332,7 @@ class Core:
         self.stop_mp3()
         self.party._finish("")
         self.video.leave()
+        self.sing.leave()
         cur, p = self.current, self.player
         pos = p.position_ms if p.track is cur and not p.at_end else 0
         p.stop()
@@ -2432,6 +2451,8 @@ class Core:
         return await self.party.start(users)
 
     async def party_answer(self, party_id: str, ok: bool) -> dict:
+        if ok:
+            self.sing.leave()
         return await self.party.answer(str(party_id), bool(ok))
 
     async def party_kick(self, user_id: str) -> dict:
@@ -2449,8 +2470,40 @@ class Core:
     async def party_leave(self) -> dict:
         return await self.party.leave()
 
+    # ---- 노래방 (sing.py)
+    async def sing_open(self) -> dict:
+        return await self.sing.open()
+
+    async def sing_choose(self, what: str, value=None) -> dict:
+        return await self.sing.choose(str(what), value)
+
+    async def sing_start(self) -> dict:
+        return await self.sing.start()
+
+    async def sing_end(self) -> dict:
+        return await self.sing.end()
+
+    def sing_key(self, n: int) -> dict:
+        return self.sing.set_key(n)
+
+    def sing_tune(self, changes: dict) -> dict:
+        return self.sing.tune(changes)
+
+    def sing_align(self, ms: int) -> dict:
+        return self.sing.align(ms)
+
+    def sing_unalign(self) -> dict:
+        return self.sing.unalign()
+
+    async def sing_measure(self) -> dict:
+        return await self.sing.measure()
+
+    def sing_settings(self) -> dict:
+        return self.sing.open_settings()
+
     # ---- 유튜브 영상 보기 (video.py)
     async def video_open(self, video: dict) -> dict:
+        self.sing.leave()
         return await self.video.open(video)
 
     async def video_close(self) -> dict:

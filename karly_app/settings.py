@@ -92,6 +92,7 @@ DEFAULTS: dict[str, Any] = {
     "recent_view": "list",     # 음악 고르기의 최근: list(날짜별 목록) | covers(앨범커버)
     "own_bar": True,           # 맨 위 줄(이름, 최소화·최대화·닫기)을 앱의 색으로 그리기(frame.py)
     "bar_look": "",            # 그 줄의 색 "#바탕 #글씨". 화면이 알려 준 마지막 것
+    "sing": {},                # 노래방에서 고른 것: 마이크, 소리 조절, 듣는 곳마다의 종류와 늦는 정도, 가사를 맞춘 노래방 버전(sing.py)
     "app_icon": "violet",      # 앱 아이콘: violet(앱에 박혀 있는 것) | pink | bright. 켜져 있는 동안만 바뀜
 }
 

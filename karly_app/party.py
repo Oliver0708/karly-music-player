@@ -426,6 +426,7 @@ class Party:
 
     async def start(self, users: list, asked: bool = False) -> dict:
         """asked: 같이 듣고 싶다고 요청한 사람을 받아 줌. 그 사이 거둔 사람을 새로 부르지는 않음."""
+        self.core.sing.leave()
         users = [str(u) for u in users or []][:16]
         t, video = self.core.now_track, self.core.video.on and self.core.video.video is not None
         if not self.supported:
@@ -725,6 +726,7 @@ class Party:
             return
         self.asked.pop(host, None)
         core, p = self.core, self.core.player
+        core.sing.leave()
         busy = p.playing and not p.paused or bool(core.preparing)
         core._prep_gen = getattr(core, "_prep_gen", 0) + 1     # 내 곡을 준비하던 중이었으면 그만둠
         core.preparing = ""
