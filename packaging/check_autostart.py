@@ -52,7 +52,7 @@ def log():
 
 def karly():
     if MAC:
-        return sh("pgrep", "-f", str(exe)).split()
+        return sh("pgrep", "-f", f"{exe.parent}/[{exe.name[0]}]{exe.name[1:]}").split()
     return ps(f"Get-CimInstance Win32_Process -Filter \"Name='{NAME}.exe'\" | Where-Object {{ $_.CommandLine -notlike '*--watch-discord*' }} | ForEach-Object {{ $_.ProcessId }}").split()
 
 
