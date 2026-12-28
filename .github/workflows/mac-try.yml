@@ -13,7 +13,7 @@ jobs:
     needs: compile
     strategy:
       fail-fast: false
-      matrix: {include: [{os: macos-15-intel, what: look}, {os: macos-15-intel, what: "marked fresh"}, {os: macos-15, what: "marked fresh cancel over"}, {os: macos-26, what: "marked fresh resume race"}]}
+      matrix: {include: [{os: macos-15-intel, what: "look marked"}]}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env: {PYTHONUTF8: "1", KARLY_QUICK: "1", OLD_APP: "1"}
@@ -31,6 +31,6 @@ jobs:
           python packaging/parts_table.py mac "packaging/dist/$Z"
       - run: |
           r=0; python packaging/check_small_mac.py packaging/dist --shots shots ${{ matrix.what }} || r=$?
-          for f in shots/*.mov; do [ -e "$f" ] && avconvert -s "$f" -o "${f%.mov}.mp4" -p Preset640x480 --replace >/dev/null 2>&1 && rm "$f"; done; ls -l shots 2>/dev/null || true
+          for f in shots/*.mov; do [ -e "$f" ] && avconvert -s "$f" -o "${f%.mov}.mp4" -p Preset960x540 --replace >/dev/null 2>&1 && rm "$f"; done; ls -l shots 2>/dev/null || true
           for f in shots/*; do [ -f "$f" ] && { echo "@@ $(basename "$f")"; base64 -b 4000 -i "$f"; echo "@@ end"; }; done
           exit $r

@@ -162,7 +162,7 @@ final class Screen: NSObject, NSApplicationDelegate, NSWindowDelegate {
         win.makeFirstResponder(nil)
     }
     private func say(_ title: String, _ words: String, _ b: [Btn]) {
-        page = ""; clear(); left(-116)
+        page = ""; clear(); left(-126)
         let a = Text(title, 31, Ink, bold: true, line: 42, width: wide), t = para(words, 14, Sub), m = Flip(frame: NSRect(x: 278, y: 0, width: wide, height: 60)), high = a.frame.height + 10 + t.frame.height + 24 + 42
         var y = ((body.frame.height - 64 - high) / 2).rounded(), x: CGFloat = 278
         a.setFrameOrigin(NSPoint(x: 278, y: y)); y += a.frame.height + 10; t.setFrameOrigin(NSPoint(x: 278, y: y)); y += t.frame.height + 24

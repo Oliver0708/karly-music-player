@@ -107,6 +107,9 @@ class Win:
         """진짜 화면을 찍은 영상. 그동안 다른 일을 하려면 돌려받은 것을 나중에 기다림."""
         if not shots:
             return None
+        for p in subprocess.run(["pgrep", "-x", "UserNotificationCenter"], capture_output=True, text=True).stdout.split():      # 검사용 서버(Python) 때문에 맥이 묻는 창이 가리지 않게
+            print("  맥이 묻던 창:", self.ask("look", p)["texts"][:1], self.ask("press", p, "Don\u2019t Allow")["done"], flush=True)
+        time.sleep(1)
         b = self.look()["box"]
         return subprocess.Popen(["screencapture", "-x", "-v", f"-V{seconds}", f"-R{int(b['X'])},{int(b['Y'])},{int(b['Width'])},{int(b['Height'])}", str(shots / f"{name}.mov")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -267,9 +270,9 @@ def marked(exe):
     """친구들처럼: 브라우저로 받은 표시가 붙은 zip을 풀어 파인더가 여는 길로 켬. '그래도 열기'를 누른 뒤의 모양은 표시에 허락 자국을 더해 흉내 냄(이 컴퓨터에서만)."""
     d = Path.home() / "Downloads/karly 시험"; shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True); subprocess.run(["ditto", "-x", "-k", str(DIST / "Karly-Music-Player-mac.zip"), str(d)], check=True); a = next(d.glob("*.app"))
     subprocess.run(["xattr", "-w", "com.apple.quarantine", f"0083;{int(time.time()):x};Safari;", str(a)]); print("  맥의 판단:", subprocess.run(["spctl", "-a", "-vv", str(a)], capture_output=True, text=True).stderr.strip().replace("\n", " / "), flush=True)
-    subprocess.run(["xattr", "-w", "com.apple.quarantine", f"01e3;{int(time.time()):x};Safari;", str(a)]); subprocess.run(["open", str(a)]); p = until(lambda: pids("설치.app/Contents/MacOS/Setup"), 25)
+    subprocess.run(["xattr", "-w", "com.apple.quarantine", f"01e3;{int(time.time()):x};Safari;", str(a)]); subprocess.run(["open", str(a)]); p = until(lambda: pids(r"[.]app/Contents/MacOS/Setup$"), 25)
     if not p:
-        subprocess.run(["screencapture", "-x", str(shots / "30-막힘.png")]) if shots else None; shutil.rmtree(d, ignore_errors=True); return print("  이 컴퓨터에서는 허락 자국만으로 안 열려서 못 봄", flush=True)
+        subprocess.run(["screencapture", "-x", str(shots / "30-막힘.png")]) if shots else None; subprocess.run(["pkill", "-f", r"[.]app/Contents/MacOS/Setup$"]); shutil.rmtree(d, ignore_errors=True); return print("  이 컴퓨터에서는 허락 자국만으로 안 열려서 못 봄", flush=True)
     w = Win.__new__(Win); w.p = subprocess.Popen(["/bin/sh", "-c", f"while kill -0 {p[0]} 2>/dev/null; do sleep 0.2; done"]); w.pid = int(p[0]); print("  켜진 자리:", subprocess.run(["ps", "-o", "comm=", "-p", p[0]], capture_output=True, text=True).stdout.strip(), flush=True)
     check("받은 표시가 있어도 창이 뜸", until(lambda: "설치할까요?" in w.text(), 30), w.look()); w.press("동의하고 설치"); check("받아서 깔림", w.see("설치 완료", 240), w.text()); w.press("Karly 시작하기"); opened("앱이 더 묻지 않고 켜짐"); check("깔린 앱에는 받은 표시가 없음", "quarantine" not in subprocess.run(["xattr", "-lr", str(APP)], capture_output=True, text=True).stdout)
     shutil.rmtree(d, ignore_errors=True); check("지우면 남는 것이 없음", not wiped(), left()); clean()

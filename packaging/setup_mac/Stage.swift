@@ -228,7 +228,7 @@ final class Stage: Flip {
         say("설치 완료", Self.good); paint("#B794FF", "#FFFFFF"); part(1); note(""); dots.isHidden = true
         show(slides.count - 1); record.turn(false)
         let go = Btn(Info.fit("{앱} 시작하기"), "main", start), no = Btn("나중에", "line", later)
-        go.keyEquivalent = "\r"; foot(words, nil, [no, go]); window?.makeFirstResponder(go)
+        go.keyEquivalent = "\r"; foot(words, nil, [no, go]); window?.makeFirstResponder(nil)
         let rest = angle(0) - 24, t = arm.convertTime(CACurrentMediaTime(), from: nil), ease = CAMediaTimingFunction(controlPoints: 0.215, 0.61, 0.355, 1)
         quiet { for l in [arm, shade] { l.transform = CATransform3DMakeRotation(rad(rest), 0, 0, 1) } }
         if still { return }

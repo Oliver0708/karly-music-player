@@ -304,7 +304,7 @@ namespace Karly
         {
             page = "";
             if (whole.Content != row) { whole.Content = row; stage = null; }
-            Canvas.SetLeft(disc, tall ? -186 : -116);
+            Canvas.SetLeft(disc, tall ? -186 : -126);
             Canvas.SetTop(disc, Math.Max(-56, (Height - 36 - 392) / 2 - 22));
             var f = new DockPanel { Margin = new Thickness(0, tall ? 14 : 24, 0, 0), LastChildFill = false };
             foreach (UIElement e in tall ? foot.Where(x => x is Button && ((Button)x).Tag == null).Reverse().Concat(foot.Where(x => ((Button)x).Tag != null)) : foot)
