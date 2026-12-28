@@ -275,7 +275,8 @@ def prepare(zip_: Path, version: str, stop: Cancel, start_args: Optional[list] =
         if zip_.is_dir():                                    # 바뀐 부분만 받아서 이미 만들어 둔 것(parts.py)
             for n in ("parts.bin", "parts.json"):
                 (home() / n).unlink(missing_ok=True)
-            os.rename(zip_, home() / "run")
+            if not _rename(zip_, home() / "run", 10):        # 백신이 막 만든 파일을 보느라 잠깐 붙잡을 때가 있음
+                raise OSError("만들어 둔 앱을 옮기지 못함")
         else:
             unpack(zip_, home() / "run")
         if zip_.parent == home():
