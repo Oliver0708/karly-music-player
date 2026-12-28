@@ -143,6 +143,7 @@ class LocalPlayer:
         self.out_rate = 0
         self._base_ms = 0
         self._threads: list[threading.Thread] = []
+        self._spawning = threading.Lock()                       # _threads에는 이미 시작한 스레드만 보이게
         self._gen = 0                   # 사람이 곡이나 위치를 바꿀 때마다 늘어남(옛 스레드 정리). 겹쳐서 넘어갈 때는 그대로
         self._lock = threading.Lock()
         self._procs: set[subprocess.Popen] = set()
@@ -241,8 +242,9 @@ class LocalPlayer:
 
     def _spawn(self, v: Voice) -> None:
         th = threading.Thread(target=self._run, args=(v,), daemon=True)
-        self._threads = [t for t in self._threads if t.is_alive()] + [th]
-        th.start()
+        with self._spawning:                    # 막 만드는 사이에 끄면 시작도 안 한 것을 기다리다 오류가 나던 것
+            self._threads = [t for t in self._threads if t.is_alive()] + [th]
+            th.start()
 
     def park(self, track: Track, pos_ms: int) -> None:
         """틀지는 않고 자리만 잡아 둠: 재생을 누르면 그 자리부터."""
@@ -313,10 +315,11 @@ class LocalPlayer:
         소리를 쓰는 중에 프로그램이 끝나면 '예기치 않게 종료'가 뜸."""
         self.stop()
         until = time.monotonic() + timeout
-        for t in self._threads:
-            if t is not threading.current_thread():
-                t.join(max(0.0, until - time.monotonic()))
-        return not any(t.is_alive() for t in self._threads)
+        with self._spawning:
+            threads = [t for t in self._threads if t is not threading.current_thread()]
+        for t in threads:
+            t.join(max(0.0, until - time.monotonic()))
+        return not any(t.is_alive() for t in threads)
 
     def _close(self) -> None:
         """ffmpeg만 끊음. 스피커는 그걸 쓰는 재생 스레드가 직접 닫음: 소리를 쓰는 도중에
