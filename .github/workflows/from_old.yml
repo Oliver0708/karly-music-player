@@ -38,7 +38,8 @@ jobs:
           # 받은 표시가 붙은 채로 탐색기로 풀고, 0.1.7까지는 그 표시를 손으로 떼야 켜졌으므로 친구들에게 알려 준 대로 뗌
           python packaging\check_download.py --unzip old\Karly-Music-Player-windows.zip t
           Get-ChildItem -Recurse "t\Karly Music Player" | Unblock-File
-          Push-Location "t\Karly Music Player"; "" | cmd /c Install.cmd; Pop-Location
+          if (Test-Path "t\Karly Music Player\Install.cmd") { Push-Location "t\Karly Music Player"; "" | cmd /c Install.cmd; Pop-Location }      # 0.2.1까지
+          else { python -m pip install -q pythonnet; python packaging\check_setup.py old\Karly-Music-Player.exe put; if ($LASTEXITCODE) { exit 1 } }
           $v = (Select-String -Path karly_app\__init__.py -Pattern '^APP_VERSION = "(.*)"$').Matches[0].Groups[1].Value
           python packaging\check_from_old.py "$env:LOCALAPPDATA\Programs\Karly Music Player" "$PWD\new\Karly-Music-Player-windows.zip" "v$v"
           exit $LASTEXITCODE

@@ -18,7 +18,7 @@ SITE="$("$HERE/.buildenv/bin/python" -c 'import sysconfig; print(sysconfig.get_p
 NP="$("$HERE/.buildenv/bin/python" -c 'import importlib.metadata as m; print(m.version("numpy"))')"
 "$HERE/.buildenv/bin/pip" uninstall -q -y numpy     # 이 빌드용 상자 안에서만
 "$HERE/.buildenv/bin/pip" install -q --no-cache-dir --no-deps --only-binary=:all: --platform "$PLAT" --target "$SITE" "numpy==$NP"
-ADD=(--add-data "$ROOT/karly_app/ui:karly_app/ui" --add-data "$ROOT/karly_app/defaults.json:karly_app" --add-data "$ROOT/karly_app/name.json:karly_app")
+ADD=(--add-data "$ROOT/karly_app/ui:karly_app/ui" --add-data "$ROOT/karly_app/defaults.json:karly_app" --add-data "$ROOT/karly_app/name.json:karly_app" --add-data "$ROOT/THIRD_PARTY.md:karly_app/ui")
 if [ -n "$FF" ]; then
   mkdir -p "$HERE/build/bin"; cp "$FF/ffmpeg" "$FF/ffprobe" "$HERE/build/bin/"
   ADD+=(--add-binary "$HERE/build/bin/ffmpeg:karly_app/bin" --add-binary "$HERE/build/bin/ffprobe:karly_app/bin")

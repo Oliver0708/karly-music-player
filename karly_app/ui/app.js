@@ -107,7 +107,7 @@ function handle({kind, data}) {
 }
 
 // ---------------- 그리기
-function renderAll() { markPos(); renderPick(); renderMore(); applyLook(); renderModes(); renderNow(); renderQueue(); renderTogether(); renderRest(); renderConn(); renderChat(); renderPeople(); renderSettings(); renderUpdate(); renderGuilds(); renderRooms(); renderVideo(); renderParty(); renderLock(); }
+function renderAll() { markPos(); renderPick(); renderMore(); applyLook(); renderModes(); renderNow(); renderQueue(); renderTogether(); renderRest(); renderConn(); renderChat(); renderPeople(); renderSettings(); renderUpdate(); renderGuilds(); renderRooms(); renderVideo(); renderParty(); renderLock(); renderFirst(); }
 // 지금 들리는 곡. 다른 사람이 만든 같이 듣기를 듣는 동안에는 그 곡
 const guest = () => S.snap?.party?.role === "guest";
 function cur() { const s = S.snap; if (s?.video?.on) return s.video.song; return guest() ? s.party.song : s && s.index >= 0 ? s.queue[s.index] : null; }
@@ -997,6 +997,22 @@ function renderLock() {
   $("lock-title").textContent = l.title; $("lock-text").textContent = l.text;
   for (const [id, show] of [["lock-undo", !!S.snap.settings?.gate_before?.url && ["login", "denied", "offline"].includes(a.state)], ["lock-login", l.login], ["lock-pair", a.state === "login"], ["lock-update", l.update], ["lock-again", l.again], ["lock-out", l.out]]) $(id).hidden = !show;
   if (!was) { ACTIONS.close_modal(); closeTrays(); openMore(false); openOut(false); openShareBox(false); S.peek = null; if (S.view !== "settings") setView("lock"); }
+}
+// 처음 켤 때의 물음(agree.py)과, '모두 지우고 닫기'가 앱까지 어떻게 치우는지
+const WIPE_APP = {folder: "앱이 닫히면 앱 폴더와 시작 메뉴의 이름까지 지워요.", trash: "앱은 휴지통으로 옮겨요.", "": "앱 파일은 받은 자리에 남으니 직접 지워 주세요."};
+const mb = (n) => `${Math.round((n || 0) / 1e6)}MB`;
+function firstPage(id) { for (const p of ["first-ask", "first-parts", "first-no"]) $(p).hidden = p !== id; }
+function renderFirst() {
+  const f = S.snap.first, box = $("first"), was = !box.hidden;
+  document.querySelectorAll(".wipe-app").forEach((e) => (e.textContent = WIPE_APP[S.snap.app?.wipe] ?? WIPE_APP[""]));
+  box.hidden = !f; $("shell").inert = !!f;
+  if (!f) return;
+  for (const k of ["app", "ffmpeg", "rest"]) $(`first-${k}`).textContent = mb(f[k]);
+  $("first-note").textContent = `모두 ${mb(f.all)}예요. 디스코드를 켜면 {앱}도 작게 열려요(설정에서 끌 수 있어요). 지울 때는 설정의 "모두 지우고 닫기" 하나면 남김없이 지워져요.`;
+  $("first-no-text").textContent = `창을 닫으면 켜면서 생긴 것을 모두 지${f.trash ? "우고, 앱은 휴지통으로 옮겨요." : "워요. 앱 파일은 직접 지워 주세요."}\n대신 위로곡 한 곡을 브라우저에 틀어 뒀어요.`;
+  if (was) return;
+  $("first-rings").replaceChildren(...Array.from({length: 20}, (_, i) => { const c = document.createElementNS("http://www.w3.org/2000/svg", "circle"); for (const [k, v] of [["cx", 256], ["cy", 256], ["r", 104 + i * 7.2]]) c.setAttribute(k, v); return c; }));
+  firstPage("first-ask");
 }
 // 업데이트 버튼에 보일 것. on: 누를 수 있음, hot: 새 버전이 있음, why: 버튼 아래 한 줄, page: 직접 받기도 보여 줌
 const UPD_ICON = {down: "M12 4v11M7 10.5l5 5 5-5M5 20h14", check: "m5 12.5 4.5 4.5L19 7.5", again: "M20 11a8 8 0 1 0-2.3 6.2M20 5v6h-6"};
@@ -1993,6 +2009,17 @@ const ACTIONS = {
   presence_yes: () => sayPresence(true), presence_no: () => sayPresence(false),
   discord_tip_ok: () => call("save_settings", {changes: {discord_start_told: true}}),
   discord_tip_off: async () => { const r = await call("save_settings", {changes: {discord_start_told: true, discord_start: false}}); toast(r.ok ? "껐어요. 설정에서 다시 켤 수 있어요." : r.message); },
+  first_yes: async () => { $("first-yes").disabled = true; const r = await call("agree"); $("first-yes").disabled = false; if (!r.ok) toast(r.message || "다시 눌러 주세요."); },
+  first_no: async () => { await call("refuse"); firstPage("first-no"); },
+  first_back: async () => { await call("agree_back"); firstPage("first-ask"); },
+  first_close: () => call("first_close"),
+  first_top: () => { if (!$("first-whole").hidden) { $("first-whole").hidden = true; $("first-parts-list").hidden = $("first-more").hidden = false; } else firstPage("first-ask"); },
+  first_parts: async () => {
+    const t = await fetch("/ui/parts.txt").then((r) => r.text());
+    $("first-parts-list").replaceChildren(...t.trim().split("\n").map((l) => { const [name, lic, what] = l.split("|"); return el("p", {}, el("b", {text: name}), ` · ${lic}`, el("br"), what); }));
+    firstPage("first-parts");
+  },
+  first_whole: async () => { const r = await fetch("/ui/THIRD_PARTY.md"); $("first-whole").textContent = r.ok ? (await r.text()).replace(/\*\*|`/g, "") : "앱을 받은 폴더의 THIRD_PARTY.md에 있어요."; $("first-whole").hidden = false; $("first-parts-list").hidden = $("first-more").hidden = true; },
   wipe: () => show("wipe-modal"),
   wipe_yes: async () => { const r = await call("wipe"); hide("wipe-modal"); toast(r.ok ? "모두 지웠어요. 앱을 닫아요." : "지우지 못했어요."); },
 };

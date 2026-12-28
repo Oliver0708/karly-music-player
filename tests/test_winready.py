@@ -37,7 +37,7 @@ def boom(): raise RuntimeError("Failed to resolve Python.Runtime.Loader.Initiali
 
 
 W.unmark, keep = (lambda root=None: False), W.unmark; W._net = lambda: 533509
-t, page = W.trouble(boom); check("표시를 못 뗐으면 Install.cmd로 설치하라고 말함", "Install.cmd" in t and "시작 메뉴" in t and not page, t)
+t, page = W.trouble(boom); check("표시를 못 뗐으면 설치 파일로 설치하라고 말함", "Karly-Music-Player.exe" in t and "시작 메뉴" in t and not page, t)
 W._net = lambda: 394802; t, page = W.trouble(boom); check(".NET이 옛것이면 받는 곳을 열어 줌", ".NET Framework 4.8" in t and page == W.NET_PAGE)
 W._net = lambda: 533509; W.unmark = lambda root=None: True; t, page = W.trouble(boom); check("까닭을 모르면 다시 풀고 설치, 기록의 자리", "karly.log" in t and not page)
 t, page = W.trouble(lambda: "mshtml"); check("WebView2가 없으면 옛 창으로 열지 않고 받는 곳을 열어 줌", "WebView2" in t and page == W.VIEW_PAGE)

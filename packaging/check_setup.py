@@ -1,5 +1,5 @@
 """윈도우 설치 파일(Karly-Music-Player.exe)을 친구들처럼 눌러 가며 봄. 빌드 컴퓨터에서만(설치 폴더, Karly 설정, 레지스트리를 건드림). pythonnet이 있어야 함.
-  python packaging/check_setup.py "exe" [--shots 폴더] [이름…]        이름을 주면 그 검사만 (fresh over cut full korean view2 remove odd)
+  python packaging/check_setup.py "exe" [--shots 폴더] [이름…]        이름을 주면 그 검사만 (fresh over cut full korean remove view2, 깔기만 하는 put)
 창의 단추는 화면을 읽는 프로그램(UI Automation)이 누르는 방법으로 누름."""
 import os
 import shutil
@@ -309,6 +309,11 @@ def remove(exe):
     w = Win(value(LIST, "UninstallString"), title="지우기"); w.press("모두 지우기")
     check("고장 난 앱도 지워짐", w.see("다 지웠어요", 90)); w.shot("31-지움"); w.press("닫기")
     check("남는 것이 없음", until(lambda: not HERE.left(), 40), HERE.left())
+
+
+def put(exe):
+    """깔기만 함(다른 검사와 workflow가 씀)."""
+    check("깔림", install(exe, agree="동의하고 바꾸기" if HERE.exe.exists() else "동의하고 설치"), HERE.left(False))
 
 
 def view2(exe):

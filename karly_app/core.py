@@ -17,11 +17,12 @@ from typing import Awaitable, Callable, Optional
 
 import aiohttp
 
-from . import APP_VERSION, front, genres, media, news, paths, related, search, speaker, sponsor, updater
+from . import APP_VERSION, agree, front, genres, media, news, paths, related, search, speaker, sponsor, updater, winapp
 from .access import WHY, Access
 from .cache import ImageCache, emoji_url
 from .days import Days
 from .gate import MANY_FAILS, SHARE_REASONS, GateLink, ShareRun, device_name, stop_text
+from .login_page import RICK
 from .library import PC_SONGS, PCLists, RemoteCopy, clean_song, same, track_of
 from .carry import SITES as FALLBACK_SITES, Carry
 from .charts import Charts
@@ -180,6 +181,7 @@ class Core:
         self.mini_on = False                                  # 작업표시줄의 작은 플레이어가 있는지(설정에 크기 고르기가 보임)
         self.stay = ""                                        # 창만 닫으면 남는 곳: tray(윈도우), dock(Mac). 비면 X는 늘 끝내기
         self.autostart = None                                 # 디스코드 감시(autostart.py). 앱 창이 있을 때만 main.py가 채움
+        self.first = None                                     # 처음 켤 때의 물음(agree.First). main.py가 채움
         self.window_up = False                                # 앱 창이 떴는지(감시는 그다음에만 넣음)
         self.access = Access(self)                            # 쓸 수 있는 사람인지. 확인되기 전에는 화면의 부탁을 받지 않음(server.py)
 
@@ -227,7 +229,8 @@ class Core:
 
     def snapshot(self) -> dict:
         return {
-            "app": {"name": NAME, "version": APP_VERSION, "news": news.current(), "mp3": mp3 is not None, "autostart": self._autostart_public(), "bar": self.bar, "outputs": speaker.system is not None, "stay": self.stay, "mini": self.mini_on},
+            "first": self.first.public() if self.first else None,
+            "app": {"name": NAME, "wipe": "folder" if winapp.remover() else "trash" if agree.can_trash() else "", "version": APP_VERSION, "news": news.current(), "mp3": mp3 is not None, "autostart": self._autostart_public(), "bar": self.bar, "outputs": speaker.system is not None, "stay": self.stay, "mini": self.mini_on},
             "access": self.access.public(), "conn": self.conn, "me": self.me, "guilds": self.guilds, "features": self.features,
             **self._queue_public(),
             "player": self._player_state(), "together": self._together_public(), "share": self.share_state,
@@ -2411,6 +2414,30 @@ class Core:
                 await asyncio.sleep(0.3)
             if "close" in self.window_ops:
                 self.window_ops["close"]()
+        return {"ok": True}
+
+    # ---------------------------------------------------------------- 처음 켤 때 (agree.py)
+    async def agree(self) -> dict:
+        if self.first and self.first.on:
+            await self.window_ops["agreed"]()
+            self.emit("snapshot", self.snapshot())
+        return {"ok": True}
+
+    async def refuse(self) -> dict:
+        """동의 안 함. 아직 아무것도 안 지움: 창을 닫을 때 치움(main.leave)."""
+        if self.first and self.first.on:
+            self.first.no = True
+            await asyncio.to_thread(self.browser, RICK)
+        return {"ok": True}
+
+    def agree_back(self) -> dict:
+        if self.first:
+            self.first.no = False
+        return {"ok": True}
+
+    def first_close(self) -> dict:
+        if self.first and self.first.on and "quit" in self.window_ops:
+            self.loop.call_later(0.1, self.window_ops["quit"])
         return {"ok": True}
 
     def open_download(self) -> dict:

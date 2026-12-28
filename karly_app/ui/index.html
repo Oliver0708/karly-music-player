@@ -319,7 +319,7 @@
       <p class="muted small" id="version-line"></p>
       <div class="card danger-card">
         <h3>이 PC에서 지우기</h3>
-        <p class="muted small">칼리 쪽 로그인(이 기기), 키체인/자격 증명 관리자의 토큰, 설정, 캐시(앨범커버·이모지·프로필 그림·가사), 기록을 모두 지우고 앱을 닫아요. 앱 파일은 그다음 휴지통으로 옮기거나 uninstall 스크립트로 지워요.</p>
+        <p class="muted small">로그인, 설정, 즐겨찾기, 플레이리스트, 캐시, 기록을 모두 지우고 앱을 닫아요. <span class="wipe-app"></span> MP3로 저장한 노래와 그림은 내 파일이라 그대로 남아요.</p>
         <button class="btn danger" data-act="wipe">모두 지우고 닫기</button>
       </div>
     </section>
@@ -552,11 +552,39 @@
   </div>
 </div>
 
+<!-- 처음 켤 때: 무엇이 들어 있는지 보고 동의하기(agree.py). 윈도우의 설치 화면(packaging/setup)과 같은 모양. 끝나면 다시 안 나옴 -->
+<div class="first" id="first" hidden>
+  <div class="first-art" aria-hidden="true"><svg viewBox="0 0 512 512"><circle cx="256" cy="256" r="250" fill="#08080C"/><g id="first-rings" fill="none" stroke="#fff" stroke-opacity=".07" stroke-width="1.6"></g><path d="M256 256 92 67A250 250 0 0 1 182 17ZM256 256 420 445A250 250 0 0 1 330 495Z" fill="#fff" opacity=".07"/><circle cx="256" cy="256" r="86" fill="url(#ic-violet)"/><path d="M212 236v40M241 208v96M271 222v68M300 236v40" fill="none" stroke="#fff" stroke-width="15" stroke-linecap="round"/></svg></div>
+  <section class="first-page" id="first-ask" aria-labelledby="first-title">
+    <div class="first-body">
+      <h1 id="first-title">시작하기 전에,<br>안에 든 것을 봐 주세요</h1>
+      <p class="first-sub">노래가 나오려면 아래 부품이 있어야 해요. 모두 앱 안에 들어 있어서 더 설치할 것은 없어요.</p>
+      <ul class="first-list">
+        <li><b>{앱} 앱</b><small id="first-app"></small><p>화면과 대기열, 칼리와 다 같이 듣기</p></li>
+        <li><b>FFmpeg</b><small id="first-ffmpeg"></small><p>음악 파일을 읽고, 통화방에 보낼 소리를 만들어요</p></li>
+        <li><b>yt-dlp</b><small>앱 안에</small><p>유튜브와 사운드클라우드에서 고른 노래를 가져와요</p></li>
+        <li><b>Python과 작은 부품들</b><small id="first-rest"></small><p>앱이 돌아가는 바탕이에요</p></li>
+      </ul>
+      <p class="first-note" id="first-note"></p>
+    </div>
+    <div class="first-foot"><button class="link-btn" data-act="first_parts">부품과 라이선스 자세히</button><span class="grow"></span><button class="btn ghost" data-act="first_no">동의 안 해요</button><button class="btn" id="first-yes" data-act="first_yes">동의하고 시작</button></div>
+  </section>
+  <section class="first-page" id="first-parts" hidden>
+    <div class="first-body"><h1>부품과 라이선스</h1><div class="first-parts" id="first-parts-list"></div><pre class="first-whole" id="first-whole" tabindex="0" hidden></pre></div>
+    <div class="first-foot"><button class="link-btn" id="first-more" data-act="first_whole">전체 글 보기</button><span class="grow"></span><button class="btn" data-act="first_top">돌아가기</button></div>
+  </section>
+  <section class="first-page mid" id="first-no" hidden>
+    <h1>안 쓰기로 했어요</h1>
+    <p class="first-sub" id="first-no-text"></p>
+    <div class="first-foot"><button class="btn ghost" data-act="first_back">마음이 바뀌었어요</button><button class="btn ghost" data-act="first_close">닫기</button></div>
+  </section>
+</div>
+
 <!-- 지우기 확인 -->
 <div class="modal" id="wipe-modal" hidden role="dialog" aria-label="모두 지우기">
   <div class="dialog small">
     <h2>이 PC에서 {앱}를 지울까요?</h2>
-    <p class="muted">이 기기의 칼리 로그인, 저장한 토큰, 설정, 캐시, 기록을 지우고 앱을 닫아요. 되돌릴 수 없어요. 내가 저장한 그림과 MP3는 그대로 남아요.</p>
+    <p class="muted">로그인, 설정, 이 PC의 즐겨찾기와 플레이리스트, 기록을 지워요. <span class="wipe-app"></span> 되돌릴 수 없어요. 내가 저장한 그림과 MP3는 그대로 남아요.</p>
     <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">취소</button><button class="btn danger" data-act="wipe_yes">지우고 닫기</button></div>
   </div>
 </div>

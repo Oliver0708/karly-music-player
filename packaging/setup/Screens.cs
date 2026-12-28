@@ -85,7 +85,7 @@ namespace Karly
         public Screen(bool remove)
         {
             Title = Caption(remove);
-            Width = 820; Height = Math.Min(600, SystemParameters.WorkArea.Height); Background = Bg; Foreground = Ink; FontFamily = Face; FontSize = 14;
+            Width = 820; Height = Math.Min(620, SystemParameters.WorkArea.Height); Background = Bg; Foreground = Ink; FontFamily = Face; FontSize = 14;
             WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.CanMinimize; WindowStartupLocation = WindowStartupLocation.CenterScreen; UseLayoutRounding = true;
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
             WindowChrome.SetWindowChrome(this, new WindowChrome { CaptionHeight = 36, CornerRadius = new CornerRadius(0), GlassFrameThickness = new Thickness(0, 0, 0, 1), ResizeBorderThickness = new Thickness(0), UseAeroCaptionButtons = false });
@@ -127,7 +127,7 @@ namespace Karly
             var p = new StackPanel();
             if (before == null) p.Children.Add(Head(Info.Fit("{이름}를\n설치할까요?")));
             else p.Children.Add(Head(Info.Fit(before == Info.Version ? "{판}를 다시 깔까요?" : "{판}로 바꿀까요?")));
-            p.Children.Add(Para(before == null ? "아래 부품이 있어야 노래가 나와요. " + (view ? "모두 이 파일 안에 들어 있어요." : "하나는 Microsoft에서 받고, 나머지는 이 파일 안에 있어요.")
+            p.Children.Add(Para(before == null ? "아래 부품이 있어야 노래가 나와요. " + (view ? "모두 이 파일 안에 들어 있어요." : "하나만 Microsoft에서 받아요.")
                                                : (before != "" && before != Info.Version ? Info.Fit("지금은 {전}이 깔려 있어요. ") : "") + "로그인, 설정, 플레이리스트는 그대로 남아요.", 14, Sub, 6));
             var list = new StackPanel { Margin = new Thickness(0, 16, 0, 0) };
             list.Children.Add(Part(Info.Fit("{앱} 앱"), Info.MB(Info.Num("app")), "화면과 대기열, 칼리와 다 같이 듣기"));
@@ -138,7 +138,7 @@ namespace Karly
                                    : Part("Microsoft WebView2", "내려받아요", "앱 창을 그려요. 이 컴퓨터에 없어서 Microsoft에서 받아 설치해요", Warn));
             p.Children.Add(list);
             string note = "모두 " + Info.MB(Info.Num("all")) + "이고 내 계정 폴더에만 깔려요. 시작 메뉴에 이름이 생기고, 디스코드를 켜면 {앱}도 작게 열려요(설정에서 끌 수 있어요). 지울 때는 설정의 \"모두 지우고 닫기\" 하나면 남김없이 지워져요."
-                          + (view ? "" : " WebView2는 다른 앱도 같이 쓰는 윈도우 부품이라 남아요.");
+                          + (view ? "" : " WebView2는 윈도우 부품이라 지운 뒤에도 남아요.");
             p.Children.Add(Para(Info.Fit(on ? "{앱}가 켜져 있어요. 설치하는 동안 앱을 끌게요." : note), 12.5, Dim, 8));
             Page(p, true, Lnk("부품과 라이선스 자세히", Parts), Btn("동의 안 해요", No), Btn(before == null ? "동의하고 설치" : "동의하고 바꾸기", Go, "main"));
         }
@@ -311,7 +311,7 @@ namespace Karly
                 foreach (string w in line.Split(' '))
                 {
                     string next = now == "" ? w : now + " " + w;
-                    if (now != "" && new FormattedText(next, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(Face, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), size, color, 1.0).Width > Wide - 8) { o.Append(now).Append('\n'); now = w; }
+                    if (now != "" && new FormattedText(next, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(Face, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), size, color, 1.0).Width > Wide - 22) { o.Append(now).Append('\n'); now = w; }
                     else now = next;
                 }
                 o.Append(now).Append('\n');
