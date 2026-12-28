@@ -8,11 +8,11 @@ jobs:
     timeout-minutes: 10
     strategy:
       fail-fast: false
-      matrix: {os: [macos-26, macos-15]}
+      matrix: {os: [macos-15]}
     steps:
       - uses: actions/checkout@v7
       - run: |
-          sw_vers; mkdir -p shots; defaults write -g AppleLanguages '("ko-KR")'; defaults write -g AppleLocale ko_KR; killall cfprefsd CoreServicesUIAgent Finder Dock 2>/dev/null; sleep 2
+          sw_vers; mkdir -p shots; defaults write -g AppleLanguages '("ko-KR")'; defaults write -g AppleLocale ko_KR; sudo defaults write /Library/Preferences/.GlobalPreferences AppleLanguages '("ko-KR")'; sudo killall cfprefsd 2>/dev/null; launchctl setenv LANG ko_KR.UTF-8; sleep 1; killall -9 CoreServicesUIAgent Finder Dock 2>/dev/null; sleep 3
           curl -sL -o m.zip https://github.com/Oliver0708/karly-music-player/releases/latest/download/Karly-Music-Player-mac-apple.zip
           ditto -xk m.zip got; A="$(find got -maxdepth 3 -name '*.app' | head -1)"; rm -rf "/Applications/$(basename "$A")"; mv "$A" /Applications/; A="/Applications/$(basename "$A")"
           xattr -r -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" "$A"; spctl -a -vv "$A" || true; spctl --status || true
@@ -25,33 +25,14 @@ jobs:
                   for k,v in (t.get("ko") or {}).items():
                       if isinstance(v,str) and re.search("그래도|휴지통|악성|차단되|열지 않|손상",v): print("##",f.split("/")[-1],k,"=",v)
           P
-          (open "$A" &) ; sleep 8; screencapture -x shots/m1.png
+          killall -9 CoreServicesUIAgent 2>/dev/null; (open "$A" &) ; sleep 8; screencapture -x shots/m1.png
           osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to get {name of every button of window 1, value of every static text of window 1}' || true
-          osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "완료" of window 1' || true; sleep 2
+          osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button 2 of window 1' || true; sleep 2; screencapture -x shots/m1b.png
           open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 9; screencapture -x shots/m2.png
           osascript -e 'tell application "System Events" to tell process "System Settings" to get {name of window 1, position of window 1, size of window 1}' || true
           osascript -e 'tell application "System Events"' -e 'tell process "System Settings"' -e 'set L to entire contents of window 1' -e 'repeat with e in L' -e 'try' -e 'if class of e is button and name of e contains "그래도" then' -e 'click e' -e 'return "눌렀음"' -e 'end if' -e 'end try' -e 'end repeat' -e 'end tell' -e 'end tell' || true
           sleep 4; screencapture -x shots/m3.png
+          osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to get {name of every button of window 1, value of every static text of window 1}' || true
+          osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "그래도 열기" of window 1' || true; sleep 4; screencapture -x shots/m4.png
           for f in shots/*.png; do sips -s format jpeg -s formatOptions 70 -Z 1500 "$f" --out "${f%.png}.jpg" >/dev/null; done
           for f in shots/*.jpg; do echo "@@ ${{ matrix.os }}-$(basename "$f")"; base64 -i "$f" | fold -w 4000; echo "@@ end"; done
-  windows:
-    runs-on: windows-2025
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-      - shell: pwsh
-        run: |
-          New-Item -ItemType Directory shots -Force | Out-Null
-          'class P{static void Main(){System.Threading.Thread.Sleep(3000);}}' | Set-Content a.cs
-          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /out:Karly-Music-Player.exe a.cs
-          Set-Content -Path .\Karly-Music-Player.exe -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
-          Get-ItemProperty "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System","HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer" -Name EnableSmartScreen,SmartScreenEnabled -ErrorAction SilentlyContinue | Format-List
-          try { Install-Language ko-KR -ErrorAction Stop | Out-String | Write-Host; Set-WinUILanguageOverride ko-KR; Set-WinUserLanguageList ko-KR -Force } catch { Write-Host $_ }
-          Get-ChildItem C:\Windows\System32\ko-KR\*smart* -ErrorAction SilentlyContinue | Select-Object Name,Length
-          Get-ChildItem C:\Windows\System32\smartscreen*
-          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-          Start-Process explorer.exe -ArgumentList (Resolve-Path .\Karly-Music-Player.exe).Path; Start-Sleep 10
-          $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save("$pwd\shots\w1.jpg",[Drawing.Imaging.ImageFormat]::Jpeg)
-          Get-Process | Where-Object {$_.Name -match "smartscreen|Karly"} | Select-Object Name,MainWindowTitle
-      - shell: bash
-        run: for f in shots/*.jpg; do echo "@@ $(basename "$f")"; base64 -w 4000 "$f"; echo "@@ end"; done
