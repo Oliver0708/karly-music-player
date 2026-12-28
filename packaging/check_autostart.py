@@ -52,7 +52,7 @@ def log():
 
 def karly():
     if MAC:
-        return sh("pgrep", "-f", str(exe)).split()
+        return sh("pgrep", "-f", f"{exe.parent}/[{exe.name[0]}]{exe.name[1:]}").split()      # 괄호: 이 pgrep의 명령줄이 감시의 pgrep에 앱으로 보여서, 때가 겹치면 감시가 앱을 안 열었음
     return ps(f"Get-CimInstance Win32_Process -Filter \"Name='{NAME}.exe'\" | Where-Object {{ $_.CommandLine -notlike '*--watch-discord*' }} | ForEach-Object {{ $_.ProcessId }}").split()
 
 
