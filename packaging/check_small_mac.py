@@ -254,6 +254,7 @@ def race(exe):
     w.press("동의하고 바꾸기"); until(lambda: got() > 5_000_000, 30); subprocess.run(["open", str(APP)]); opened("받는 동안 앱이 켜짐"); time.sleep(6); a = got(); check("앱이 받던 것을 안 치움", a > 5_000_000, a)
     hub.speed = 0; check("그대로 깔리고 앱은 꺼짐", w.see("설치 완료", 240) and not pids(), (w.text(), pids())); w.press("나중에"); w.gone(); check("남은 것이 없음", not left(False), left(False)); clean()
     hub.speed = 6_000_000; w = begin(exe); until(lambda: got() > 5_000_000, 30); w.p.kill(); w.p.wait(); check("받다 꺼지면 남음", got() > 0); subprocess.run(["ditto", "-x", "-k", str(DIST / ZIP), "/tmp/old-one"]); shutil.move(str(next(Path("/tmp/old-one").glob("*/*.app"))), APP); shutil.rmtree("/tmp/old-one")
+    DATA.mkdir(parents=True, exist_ok=True); (DATA / "settings.json").write_text('{"volume": 0.33, "discord_start": false}', encoding="utf-8")      # 쓰던 사람. 처음이면 동의를 묻는 동안 앱이 아무것도 안 건드림
     subprocess.run(["open", str(APP)]); opened("그 뒤에 앱이 켜짐"); check("앱이 버려진 것을 치움", until(lambda: not GOT.exists(), 30) or os.environ.get("OLD_APP"), left(False)); clean()
 
 
