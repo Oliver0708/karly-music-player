@@ -144,7 +144,7 @@ def beside(w, near, name: str, core, loop) -> bool:
     res = ask(True)
     log.info("옆에 붙이기: %s", res)
     time.sleep(3)
-    got = str(w.run_js("(function(){S.snap.access=null;renderLock();setView('now');var n=document.getElementById('slim-nav');return innerWidth+'x'+innerHeight+' '+(innerWidth<480&&!n.hidden&&n.children.length===5&&document.documentElement.scrollWidth<=innerWidth?'GOOD':'BAD')})()"))
+    got = str(w.run_js("(function(){S.snap.access=null;renderLock();setView('now');var n=document.getElementById('slim-nav');return innerWidth+'x'+innerHeight+' '+(innerWidth<480&&!n.hidden&&n.children.length===6&&document.documentElement.scrollWidth<=innerWidth?'GOOD':'BAD')})()"))
     log.info("디스코드 옆 좁은 화면 %s", got.replace(" ", "|").replace("|GOOD", "").replace("|BAD", "") + ": 좁은 화면 " + got.split()[-1])
     time.sleep(17)
     ask(False)

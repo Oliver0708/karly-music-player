@@ -1457,8 +1457,8 @@ function takeRoomMsg(m) {
   r.messages.push(m); if (r.messages.length > 200) r.messages.shift();
   S.roomEls.get(m.room)?.at.came(m);
   if (!m.mine && !(asideVisible() && roomNow() === m.room)) S.unread[m.room] = (S.unread[m.room] || 0) + 1;
-  if (!asideVisible() && !m.mine) { $("rail-chat-dot").hidden = false; renderSlim(); }
-  renderRooms();
+  if (!asideVisible() && !m.mine) $("rail-chat-dot").hidden = false;
+  renderSlim(); renderRooms();
 }
 // 같이 듣기를 연 사람: 고르는 대신 입장을 요청함. 내가 이미 듣는 중이면 표시만
 function hostChip(p, party) {
@@ -1998,15 +1998,18 @@ function applyPanels() {
   if (asideVisible()) { $("rail-chat-dot").hidden = true; const up = [roomNow()].filter((i) => S.unread[i]); if (up.length) { for (const i of up) delete S.unread[i]; renderRooms(); } }
   renderSlim(); if (S.boxOpen) openShareBox(false); if (S.bell && !asideVisible()) openBell(null); tellLooking(); fitSide(); fitNow();
 }
-// 디스코드 옆 좁은 창(너비 480 밑): 메뉴는 재생바 위에 앞의 네 개와 '더 보기'. 나머지와 연결 칸, 채팅은 더 보기 안에
+// 디스코드 옆 좁은 창(너비 480 밑): 메뉴는 재생바 위에 앞의 네 개와 채팅, '더 보기'. 나머지와 연결 칸은 더 보기 안에
 const NAV_SHORT = {now: "듣는 곡", pick: "고르기", mine: "기록", library: "폴더", lock: "로그인"};
 function renderSlim() {
   const box = $("slim-nav"), on = window.innerWidth < SLIM; box.hidden = !on; if (!on) return;
-  const names = locked() ? ["lock", "settings"] : ordered("menu").filter((r) => !r.off).slice(0, 4).map((r) => r.name), at = S.view === "lyrics" ? "now" : S.view, live = !locked() && (S.snap?.together || S.snap?.party?.role), dot = live ? "live" : !locked() && !$("rail-chat-dot").hidden ? "news" : "";
-  const key = [names, at, S.peek === "side", dot].join("|"); if (S.slimKey === key) return; S.slimKey = key;
+  const names = locked() ? ["lock", "settings"] : ordered("menu").filter((r) => !r.off).slice(0, 4).map((r) => r.name), at = S.view === "lyrics" ? "now" : S.view, live = !locked() && (S.snap?.together || S.snap?.party?.role), chat = !locked() && S.snap?.settings?.chat_side !== "off";
+  const n = !chat || S.peek === "aside" ? 0 : Object.values(S.unread || {}).reduce((x, y) => x + y, 0), dot = chat && !n && S.peek !== "aside" && !$("rail-chat-dot").hidden, over = S.peek === "side" ? "more" : S.peek === "aside" ? "chat" : "";      // 펼친 것이 있으면 그 버튼만 켜짐
+  const key = [names, at, over, !!live, chat, n, dot].join("|"), was = S.slimN || 0; if (S.slimKey === key) return; S.slimKey = key; S.slimN = n;
   const tab = (name, label, svg, more) => { const b = el("button", {type: "button", class: `slim-tab ${more.on ? "on" : ""}`, "data-fk": `slim|${name}`, ...more.attrs}); b.append(svg, el("span", {text: label})); return b; };
-  redraw(box, (x) => { for (const n of names) { const from = document.querySelector(`.nav-item[data-view="${n}"]`); x.append(tab(n, NAV_SHORT[n] || NAMED[n] || "설정", from.querySelector("svg").cloneNode(true), {on: at === n, attrs: {"data-view": n, title: NAMED[n] || from.title, "aria-current": at === n ? "page" : undefined}})); }
-    const m = lineIcon("M5 7h14M5 12h14M5 17h14"), b = tab("more", "더 보기", m, {on: !names.includes(at) || S.peek === "side", attrs: {"data-act": "slim_more", "aria-expanded": String(S.peek === "side"), title: live ? "더 보기. 송출하거나 같이 듣는 중" : "더 보기"}}); if (dot) b.append(el("i", {class: `slim-dot ${dot}`, "aria-hidden": "true"})); x.append(b); });
+  redraw(box, (x) => { for (const n of names) { const from = document.querySelector(`.nav-item[data-view="${n}"]`); x.append(tab(n, NAV_SHORT[n] || NAMED[n] || "설정", from.querySelector("svg").cloneNode(true), {on: !over && at === n, attrs: {"data-view": n, title: NAMED[n] || from.title, "aria-current": at === n ? "page" : undefined}})); }
+    if (chat) { const b = tab("chat", "채팅", lineIcon("M6.4 4.8h11.2A2.6 2.6 0 0 1 20.2 7.4v6.2a2.6 2.6 0 0 1-2.6 2.6H11l-4.2 3.4c-.4.3-1 0-1-.5v-3a2.6 2.6 0 0 1-2-2.5V7.4a2.6 2.6 0 0 1 2.6-2.6zM8.2 10.5h7.6"), {on: over === "chat", attrs: {"data-act": "slim_chat", "aria-expanded": String(over === "chat"), title: "채팅과 듣는 사람", "aria-label": `채팅과 듣는 사람${n ? `, 새 메시지 ${n}개` : ""}`}}); if (n || dot) b.append(el("i", {class: n ? "slim-n" : "slim-dot", "aria-hidden": "true", text: n ? n > 99 ? "99+" : String(n) : ""})); x.append(b); }
+    const b = tab("more", "더 보기", lineIcon("M5 7h14M5 12h14M5 17h14"), {on: over ? over === "more" : !names.includes(at), attrs: {"data-act": "slim_more", "aria-expanded": String(over === "more"), title: live ? "더 보기. 송출하거나 같이 듣는 중" : "더 보기"}}); if (live) b.append(el("i", {class: "slim-dot live", "aria-hidden": "true"})); x.append(b); });
+  if (n > was) MO.play("badge", () => MO.pop(box.querySelector(".slim-n"), !was));
 }
 // 디스코드 옆에 붙이기: 되는 컴퓨터에서만 보임
 function renderBeside() {
@@ -2425,7 +2428,7 @@ const ACTIONS = {
   adv_edit: () => setAdv(true), adv_cancel: () => setAdv(false),
   adv_save: async () => { const ch = {}; for (const k of ADV_KEYS) ch[k] = $(`s-${k}`).value;
     const r = await call("save_settings", {changes: ch}); if (r.ok) setAdv(false); toast(r.ok ? "저장했어요." : r.message); },
-  slim_more: () => togglePanel("side"), slim_chat: () => { MO.flyOff(); S.peek = "aside"; applyPanels(); },
+  slim_more: () => togglePanel("side"), slim_chat: () => togglePanel("aside"),
   beside: async () => { const small = !!S.snap.app.beside?.small; openMore(false); if (S.peek) { S.peek = null; applyPanels(); } const r = await call("beside", {on: !small}); if (!r.ok) toast(r.message); },
   beside_again: async () => { S.peek = null; applyPanels(); const r = await call("beside", {on: true}); if (!r.ok) toast(r.message); },
   fold_side: () => togglePanel("side"), fold_aside: () => togglePanel("aside"),
@@ -2480,7 +2483,8 @@ document.addEventListener("click", (e) => {
   if (e.target === $("ask-modal")) { if (S.askDown && e.detail < 2) endAsk(); return; }      // 창 안에서 끌다 밖에서 놓은 것은 안 닫음
   const rail = e.target.closest("[data-rail]"); if (rail) { setTab(rail.dataset.rail); togglePanel("aside"); return; }
   if (S.peek && e.target === $("shell")) { S.peek = null; applyPanels(); return; }
-  const v = e.target.closest("[data-view]"); if (v) { document.querySelectorAll(".modal").forEach((m) => (m.hidden = true)); if (!v.matches(".nav-item") || !again(v.dataset.view)) setView(v.dataset.view); return; }
+  const v = e.target.closest("[data-view]"); if (v?.matches(".slim-tab") && S.peek === "aside") { togglePanel("aside"); if (v.dataset.view === (S.view === "lyrics" ? "now" : S.view)) return; }      // 채팅을 덮어 둔 채 다른 버튼: 채팅을 치우고 그 화면으로
+  if (v) { document.querySelectorAll(".modal").forEach((m) => (m.hidden = true)); if (!v.matches(".nav-item") || !again(v.dataset.view)) setView(v.dataset.view); return; }
   if (e.target.closest("#sel-btn, #q-sel-btn")) { if (S.sel) selEnd(); else { selStart(); paintSel(); } return; }
   const sb = e.target.closest("[data-sel]"); if (sb?.closest(".sel-bar")) return void selAct(sb.dataset.sel);
   const lk = e.target.closest("[data-look]"); if (lk) { if (S.snap.settings.recent_view !== lk.dataset.look) { const was = MO.shapes($("pick-body")); S.snap.settings.recent_view = lk.dataset.look; renderPick(); $("main").scrollTop = 0; MO.shaped($("pick-body"), was); call("save_settings", {changes: {recent_view: lk.dataset.look}}); } return; }
