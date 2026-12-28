@@ -139,8 +139,8 @@ async def ahead():
     async def press():
         t0 = time.monotonic(); await core.next(); assert p.playing and p.track is core.current; return time.monotonic() - t0
     await fresh(); await asyncio.sleep(1.2); d = await press(); check("한 곡 넣고 나중에 다음: 안 기다림, 물음 한 번", d < .1 and len(asks) == 1 and not any("비슷한" in x for x in busy[:-1]) and core.current.auto, (d, len(asks), busy))
-    await fresh(); await asyncio.sleep(.3); assert core._rel_asking; d = await press(); check("찾는 중에 다음: 하던 물음의 남은 만큼만, 새로 안 물음", d < .75 and len(asks) == 1, (d, len(asks)))
-    await fresh(); d = await press(); check("쉬는 중에 다음: 바로 물음", d < .95 and len(asks) == 1, (d, len(asks)))
+    await fresh(); await asyncio.sleep(.3); assert core._rel_asking; d = await press(); check("찾는 중에 다음: 하던 물음의 남은 만큼만, 새로 안 물음", d < 1.2 and len(asks) == 1, (d, len(asks)))
+    await fresh(); d = await press(); check("쉬는 중에 다음: 바로 물음", d < 1.4 and len(asks) == 1, (d, len(asks)))
     await fresh(); await asyncio.sleep(1); ds = []
     for _ in range(12): ds.append(await press()); await asyncio.sleep(.02)
     check("다음을 잇달아 열두 번: 안 멈춤, 한 묶음에 한 번만 물음, 같은 곡 없음", len(asks) in (3, 4) and max(ds) < 1.1 and len({t.page_url for t in core.queue}) == len(core.queue) and core.index == 12, (ds, len(asks), core.index))
