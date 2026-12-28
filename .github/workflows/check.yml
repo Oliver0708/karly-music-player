@@ -51,9 +51,9 @@ jobs:
           find ~/Library -maxdepth 3 -newer /etc/hosts 2>/dev/null | sort > before.txt
           open "out/$N.app" --args --auto "$PWD/out.json"
           TCC() { sqlite3 ~/Library/Application\ Support/com.apple.TCC/TCC.db "select 'TCC', service,client,auth_value from access where client like '%karaoke%'" 2>&1 || true; }
-          for i in $(seq 70); do sleep 1; [ $i = 11 ] && { osascript -e 'tell application "System Events" to click button "Allow" of window 1 of process "UserNotificationCenter"' 2>&1 || true; }; [ $i = 16 ] && { echo "during:"; TCC; }; case $i in 8|14|30) screencapture -x -t jpg s.jpg && sips -Z 900 s.jpg >/dev/null && echo "PIC$i $(base64 -i s.jpg | tr -d '\n')";; esac; [ -f out.json ] && ! pgrep -f karly-karaoke-check >/dev/null && break; done
-          cat out.json || true; echo "after:"; TCC
-          pkill -f karly-karaoke-check || true; sleep 1; echo "left:"; find ~/Library -maxdepth 3 -newer /etc/hosts 2>/dev/null | sort | diff before.txt - | grep '^>' || true
+          for i in $(seq 70); do sleep 1; [ $i = 11 ] && { osascript -e 'tell application "System Events" to click button "Allow" of window 1 of process "UserNotificationCenter"' 2>&1 || true; }; [ $i = 16 ] && { echo "during:"; TCC; }; case $i in 8|14|30) screencapture -x -t jpg s.jpg && sips -Z 900 s.jpg >/dev/null && echo "PIC$i $(base64 -i s.jpg | tr -d '\n')";; esac; [ -f out.json ] && ! pgrep -f 'karly-karaoke-check --auto' >/dev/null && break; done
+          cat out.json || true; sleep 5; pgrep -fl karaoke || echo "no process"; echo "after:"; TCC
+          pkill -f karly-karaoke-check || true; sleep 1; echo "left:"; ls "$TMPDIR" | grep karly || echo "temp clean"; find ~/Library -maxdepth 3 -newer /etc/hosts 2>/dev/null | sort | diff before.txt - | grep '^>' || true
           [ -f out.json ]
       - uses: actions/upload-artifact@v7
         with: {name: "karaoke-check-${{ matrix.os }}", path: "out/*.zip", if-no-files-found: error}

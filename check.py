@@ -353,7 +353,28 @@ def places() -> list:
     return [lib / d / (BUNDLE + x) for d, x in (("WebKit", ""), ("Caches", ""), ("HTTPStorages", ""), ("HTTPStorages", ".binarycookies"), ("Saved Application State", ".savedState"), ("Preferences", ".plist"))]
 
 
+def sweep(pid: int, tmp: Path) -> None:
+    """Mac에서는 창을 닫으면 프로그램이 그 자리에서 끝나 버려 치울 틈이 없음. 그래서 처음에 따로 하나 더 켜 두고, 창이 끝나면 치움.
+    치우는 것은 셋뿐: 우리가 만든 이름의 임시 폴더, 이 창에 준 마이크 허락, 이 창의 이름표가 붙은 폴더."""
+    while True:
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            break
+        time.sleep(0.3)
+    if tmp.name.startswith("karly-karaoke-") and tmp.parent.resolve() == Path(tempfile.gettempdir()).resolve() and tmp.is_dir() and not tmp.is_symlink():
+        shutil.rmtree(tmp, ignore_errors=True)
+    if getattr(sys, "frozen", False):
+        subprocess.run(["/usr/bin/tccutil", "reset", "Microphone", BUNDLE], capture_output=True)
+        for p in places():
+            if BUNDLE in p.name and not p.is_symlink():
+                shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
+
+
 def main() -> None:
+    if "--sweep" in sys.argv:
+        i = sys.argv.index("--sweep")
+        return sweep(int(sys.argv[i + 1]), Path(sys.argv[i + 2]))
     if "--period" in sys.argv:
         Path(sys.argv[sys.argv.index("--period") + 1]).write_text(json.dumps(ask_period()), encoding="utf-8")
         return
@@ -362,6 +383,9 @@ def main() -> None:
     srv, url = serve(check, (HERE / "page.html").read_text(encoding="utf-8"), bool(auto))
     import webview
     tmp = tempfile.mkdtemp(prefix="karly-karaoke-")
+    if MAC:
+        subprocess.Popen([sys.executable, *([] if getattr(sys, "frozen", False) else [__file__]), "--sweep", str(os.getpid()), tmp],
+                         start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         tall = min(860, webview.screens[0].height - 90)
     except Exception:
@@ -399,10 +423,6 @@ def main() -> None:
         shutil.rmtree(tmp, ignore_errors=True)
         if not os.path.exists(tmp): break
         time.sleep(0.2)
-    if MAC and getattr(sys, "frozen", False):
-        subprocess.run(["/usr/bin/tccutil", "reset", "Microphone", BUNDLE], capture_output=True)      # 이 창에 준 마이크 허락도 거둠
-        for p in places():
-            shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
