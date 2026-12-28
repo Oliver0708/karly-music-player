@@ -1,0 +1,12 @@
+name: lyrics-check      # 진짜 LRCLIB에서 가사 찾기가 되는지 한 번 봄. 앱 파일은 만들지 않음
+on: {push: {branches: [lyrics-check]}}
+permissions: {contents: read}
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: python try.py
