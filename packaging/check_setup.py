@@ -129,6 +129,7 @@ def install(exe, place=HERE, agree="동의하고 설치", end="나중에"):
         w.close()
         return False
     ok = until(lambda: "다 됐어요" in w.text() or "설치 완료" in w.text() or "기록 복사" in w.buttons(), 240) and "다 됐어요" in w.text() or w.see("설치 완료", 5)      # 앞의 것은 0.2.2와 0.2.3의 설치 파일
+    until(lambda: {end, "나중에 켜기"} & set(w.buttons()), 10)      # 버튼은 조금 뒤에 올라옴. 뒤의 이름은 0.2.2와 0.2.3의 것
     w.press(end if end in w.buttons() else "나중에 켜기") if ok else print("  단추:", w.buttons(), flush=True)
     until(lambda: w.p.poll() is not None, 15)
     return ok
