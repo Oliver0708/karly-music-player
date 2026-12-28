@@ -1,0 +1,20 @@
+name: clock-check
+on: {push: {branches: [lyrics-check], paths: [dev.py]}}
+permissions: {contents: read}
+jobs:
+  run:
+    strategy: {fail-fast: false, matrix: {os: [macos-15, windows-latest]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: pip install -q aiohttp numpy sounddevice yt-dlp
+      - if: runner.os == 'macOS'
+        run: brew install -q ffmpeg
+      - if: runner.os == 'Windows'
+        run: choco install -y --no-progress ffmpeg | tail -1
+        shell: bash
+      - run: python dev.py
