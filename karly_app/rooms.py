@@ -50,7 +50,7 @@ class Rooms:
         core = self.core
         return {"id": key, "name": "고른 사람끼리" if key == PARTY else g.get("name") or "서버", "img": core.images.local_name(g.get("icon") or ""),
                 "people": [core._decorate_person(p) for p in r["people"]],
-                "emojis": [{**e, "img": core.images.local_name(self._emoji(e))} for e in r["emojis"] or [] if str(e.get("id", "")).isdigit()],
+                "emojis": [{**e, **core.images.emoji_names(e)} for e in r["emojis"] or [] if str(e.get("id", "")).isdigit()],
                 "messages": [self._out(m) for m in r["messages"] if m["id"] not in core.hidden]}
 
     def _out(self, m: dict) -> dict:

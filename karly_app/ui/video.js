@@ -38,7 +38,7 @@ function vdFrame() {
 }
 function vdAgain() { const v = watching(); if (!v) return; if (VD.frame) { VD.frame.remove(); VD.frame = null; } if (v.together && !v.hosting) return vdFrame(); call("video_open", {video: {id: v.id, title: v.song.title, artist: v.song.artist, ms: v.song.duration_ms}}); }
 const vdHit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-const VD_OVER = ".modal .dialog,#more-panel,#out-panel,#bell-panel,#react-pop,.live-box.float,.side-peek .side,.aside-peek .aside,.tip,.view-menu";
+const VD_OVER = ".modal .dialog,#more-panel,#out-panel,#bell-panel,#ew,.live-box.float,.side-peek .side,.aside-peek .aside,.tip,.view-menu";
 function vdPut() {
   const v = watching(), box = $("vd-box"); if (!v || !VD.frame) { box.hidden = true; document.body.classList.remove("vd-dock"); MO.cine(null); return vdHide(false); }
   const W = window.innerWidth, H = window.innerHeight, over = [...document.querySelectorAll(VD_OVER)].filter((n) => n.offsetWidth && n.offsetHeight && !n.closest("[hidden]")).map((n) => n.getBoundingClientRect()), free = (r) => !over.some((o) => vdHit(r, o));

@@ -95,7 +95,7 @@ function handle({kind, data}) {
     case "library": { const same = JSON.stringify(data) === JSON.stringify(s.library); s.library = data; if (!same) { renderPick(); renderFind(); } if (S.view === "mine") loadMine(); } renderMore(); paintHearts(); if (!$("pl-modal").hidden) renderPlChoices(); if (s.queue && nextUp(s).length < SUG) fitNow(); break;
     case "lyrics": s.lyrics = data; renderLyrics(); renderMore(); break;
     case "rooms": s.rooms = data; if (!data.on) S.roomAsked.clear(); renderRooms(); break;
-    case "room": { const r = roomOf(data.id); if (r) { Object.assign(r, data); renderRooms(); } break; }
+    case "room": { const r = roomOf(data.id); if (r) { Object.assign(r, data); renderRooms(); if (data.emojis?.length) EMO.changed(); } break; }
     case "room_msg": takeRoomMsg(data); break;
     case "room_set": { const r = roomOf(data.room); if (r) { const by = new Map(data.messages.map((m) => [m.id, m])); r.messages = r.messages.map((m) => by.get(m.id) || m); renderRooms(); } break; }
     case "party": s.party = data; if (!data.role) S.partyShut = false; renderParty(); renderNow(); renderRooms(); renderMore(); renderConn(); break;
@@ -114,7 +114,7 @@ function handle({kind, data}) {
     case "themes": s.themes = data; drawThemes(); break;
     case "taste": s.taste = data; renderLearn(); if (S.view === "pick" && S.pickTab === "today") renderPick(); break;
     case "covers_reset": COVERS.clear(); S.coverAsked.clear(); renderPick(); renderFind(); renderMine(); if (S.view === "library") renderLib(); break;
-    case "images": S.imgGen = (S.imgGen || 0) + 1; renderChat(); renderPeople(); renderConn(); renderRooms(); renderInvites(); break;
+    case "images": S.imgGen = (S.imgGen || 0) + 1; EMO.fresh(); renderChat(); renderPeople(); renderConn(); renderRooms(); renderInvites(); break;
     case "update": s.update = data; renderUpdate(); break;
     case "outputs": if (!$("out-panel").hidden) loadOut(); break;
     case "beside": s.app.beside = data; renderBeside(); break;
@@ -359,7 +359,7 @@ function hang(p, b) {                       // 버튼에 붙여 펼침
 // 창의 X를 눌렀을 때. 떴다고 바로 알려야 앱이 기다림(안 알리면 2초 뒤에 그냥 닫힘)
 const STAY = {tray: ["작업표시줄에 남기기", "노래가 계속 나와요. 시계 옆 아이콘을 누르면 다시 열려요."], dock: ["앱은 켜 두기", "노래가 계속 나와요. 독의 아이콘을 누르면 다시 열려요."]};
 function askLeave() {
-  const [name, how] = STAY[S.snap.app?.stay] || STAY.tray; ACTIONS.close_modal(); closeTrays(); openMore(false); openOut(false);
+  const [name, how] = STAY[S.snap.app?.stay] || STAY.tray; ACTIONS.close_modal(); EMO.close(); openMore(false); openOut(false);
   $("leave-where").textContent = name; $("leave-how").textContent = how; $("leave-keep").checked = false; show("leave-modal"); call("close_app", {mode: "asked"}); $("leave-tray").focus();
 }
 // ---- 출력 장치. 열 때마다 새로 물어보고, 열어 둔 동안에는 2초마다(꽂으면 바로 보이게)
@@ -1199,7 +1199,7 @@ function renderLock() {
   const l = lockLook(a);
   $("lock-title").textContent = l.title; $("lock-text").textContent = l.text;
   for (const [id, show] of [["lock-undo", !!S.snap.settings?.gate_before?.url && ["login", "denied", "offline"].includes(a.state)], ["lock-login", l.login], ["lock-pair", a.state === "login"], ["lock-update", l.update], ["lock-again", l.again], ["lock-out", l.out]]) $(id).hidden = !show;
-  if (!was) { ACTIONS.close_modal(); closeTrays(); openMore(false); openOut(false); openShareBox(false); S.peek = null; if (S.view !== "settings") setView("lock"); }
+  if (!was) { ACTIONS.close_modal(); EMO.close(); openMore(false); openOut(false); openShareBox(false); S.peek = null; if (S.view !== "settings") setView("lock"); }
 }
 // 처음 켤 때의 물음(agree.py)과, '모두 지우고 닫기'가 앱까지 어떻게 치우는지
 const WIPE_APP = {folder: "앱이 닫히면 앱 폴더와 시작 메뉴의 이름까지 지워요.", trash: "앱은 휴지통으로 옮겨요.", "": "앱 파일은 받은 자리에 남으니 직접 지워 주세요."};
@@ -1278,6 +1278,7 @@ function renderTextInto(box, m) {
     last = re.lastIndex;
   }
   if (last < text.length) box.append(text.slice(last));
+  for (const i of box.querySelectorAll("img.emoji")) EMO.mark(i, i.src); const n = m.deleted ? 0 : EMO.only(text); if (n && n < 13) box.classList.add("only", n === 1 ? "n1" : n < 4 ? "n3" : "n12");      // 이모지만 보낸 글은 크게
 }
 // 입력 칸에는 :이름:으로 짧게 보이고, 보낼 때만 디스코드 주소로 바꿈. 같은 이름이 또 있으면 :이름~2:
 function emojiCodes(emojis) {
@@ -1285,22 +1286,9 @@ function emojiCodes(emojis) {
   for (const e of emojis || []) { const n = seen[e.name] = (seen[e.name] || 0) + 1; map.set(n > 1 ? `${e.name}~${n}` : e.name, e); }
   return map;
 }
-function expandEmojis(text, emojis) {
+function expandEmojis(text, emojis) {                                             // 입력 칸의 그림 자리(emoji.js)를 먼저 풀고, 다 못 바꾼 :이름:도
   const map = emojiCodes(emojis);
-  return text.replace(/<a?:\w{2,32}:\d{5,25}>|:(\w{2,32}(?:~\d+)?):/g, (all, code) => { const e = code && map.get(code); return e ? `<${e.animated ? "a" : ""}:${e.name}:${e.id}>` : all; });
-}
-function addEmoji(code, box = $("chat-input"), draw = drawDraft) {
-  const at = box.selectionStart ?? box.value.length, to = box.selectionEnd ?? at, add = `:${code}: `;
-  if (box.value.length - (to - at) + add.length > 500) return toast("500자까지 보낼 수 있어요.");
-  box.value = box.value.slice(0, at) + add + box.value.slice(to); box.focus(); box.setSelectionRange?.(at + add.length, at + add.length); draw();
-}
-// 이모지 창 밖을 누르면 닫음. 그 창의 입력 줄(☺, 입력 칸, 보내기)은 밖이 아님: ☺는 스스로 여닫고, 보내기는 보내졌을 때 닫음
-function closeTrays(at) { for (const t of document.querySelectorAll(".emoji-tray")) if (!t.hidden && !(at && (t.contains(at) || t.parentElement.querySelector(".chat-form").contains(at)))) t.hidden = true; }
-function drawDraft() { draftInto($("chat-input").value, S.snap?.chat?.emojis || [], $("chat-draft")); }
-function draftInto(raw, list, box) {                                             // 서버 이모지가 있을 때만 보낼 모습을 그림으로
-  const text = expandEmojis(raw, list);
-  box.replaceChildren(); box.hidden = text === raw;
-  if (!box.hidden) renderTextInto(box, {text, emoji_imgs: Object.fromEntries(list.map((e) => [e.id, e.img]))});
+  return EMO.wire(text).replace(/<a?:\w{2,32}:\d{5,25}>|:(\w{2,32}(?:~\d+)?):/g, (all, code) => { const e = code && map.get(code); return e ? `<${e.animated ? "a" : ""}:${e.name}:${e.id}>` : all; });
 }
 // 채팅 글 칸: 맨 아래에 있으면 새 글을 따라가고, 위로 올려 읽는 중이면 그 자리에 둠. 많이 올렸거나 새 글이 왔으면 '최근 대화로'가 보임
 // 같은 사람이 5분 안에 이어서 쓴 글은 한 덩어리: 얼굴, 이름, 때는 첫 글에만. 답장은 인용한 줄이 있어서 새로 시작
@@ -1335,7 +1323,7 @@ function chatLog(log, btn, input) {
       let next = log.firstChild; for (const n of keep) { if (n === next) next = next.nextSibling; else log.insertBefore(n, next); }
       items.forEach((m, n) => f.nodes.get(m.id).node.classList.toggle("run", chatRun(items[n - 1], m)));
       if (held && !log.contains(document.activeElement)) { const n = held.id && f.row(held.id); ((n && [...n.querySelectorAll("button")].find((b) => b.dataset.k === held.k && !b.disabled)) || n || log).focus({preventScroll: true}); }
-      if (f.follow) { f.end(); if (born !== null) { const n = f.row(born), mine = items.find((m) => m.id === born)?.mine; if (n && !MO.play("say", () => MO.say(log, n, mine))) n.classList.add("came"); } return; }       // 자리를 잡은 다음에 움직여야 스크롤 높이가 안 흔들림
+      if (f.follow) { f.end(); if (born !== null) { if (f.row(born)) EMO.born(f.row(born)); const n = f.row(born), mine = items.find((m) => m.id === born)?.mine; if (n && !MO.play("say", () => MO.say(log, n, mine))) n.classList.add("came"); } return; }       // 자리를 잡은 다음에 움직여야 스크롤 높이가 안 흔들림
       const again = id && f.row(id); if (again) log.scrollTop = again.offsetTop - off; f.paint(); }, nodes: new Map()};
   log.addEventListener("scroll", () => { if (!log.clientHeight) return; f.follow = gap() < NEAR_PX; if (f.follow) f.fresh = 0; f.paint(); });
   if (window.ResizeObserver) new ResizeObserver(() => { if (!log.clientHeight) f.last = 0; else if (f.follow) f.end(); }).observe(log);     // 창을 줄이거나 접었다 펴도 맨 아래 그대로
@@ -1348,7 +1336,7 @@ function chatLog(log, btn, input) {
   });
   return f;
 }
-const oldChat = chatLog($("chat-log"), $("chat-end"), $("chat-input"));
+const EMO_OLD = EMO.field($("chat-input"), () => null), oldChat = chatLog($("chat-log"), $("chat-end"), $("chat-input"));
 const CHAT_TIP = "저장되지 않는 채팅이에요";
 // 채팅 위의 한 줄. 늘 같은 안내(tip)에는 x가 붙고, 끄면(설정 chat_tip) 다시 안 나옴. 막힘이나 문제를 알리는 글(say)은 못 끔
 function chatLine(box, say, tip) {
@@ -1364,10 +1352,7 @@ function renderChat() {
     : (c.notice || "다 같이 듣기를 시작하면 그 서버 사람들과 채팅할 수 있어요."), CHAT_TIP);
   oldChat.draw(c.messages, () => S.imgGen || 0, (m) => msgNode(m, () => call("report", {msg_id: m.id})));
   $("chat-input").disabled = !c.joined || muted;
-  const tray = $("emoji-tray"); tray.replaceChildren();
-  for (const [code, e] of emojiCodes(c.emojis)) { const src = imgSrc(e.img); if (!src) continue;
-    tray.append(el("button", {type: "button", title: `:${code}:`, onclick: () => addEmoji(code)}, el("img", {src, alt: `:${code}:`}))); }
-  drawDraft();
+  EMO_OLD.able(c.joined && !muted);
 }
 // 메시지 하나. r은 서버별 방(이모지, 답장, 지우기가 되는 곳)이고, 칼리 쪽이 옛 버전인 채팅이면 없음
 const ACT_ICON = {emo: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8.5 14.5c1.8 2 5.2 2 7 0M9 9.5v.01M15 9.5v.01", reply: "M10 8 5 13l5 5M5 13h9a5 5 0 0 0 5-5V6", drop: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"};
@@ -1391,28 +1376,21 @@ function quoteLine(m, r) {
     el("b", {text: q.name || "멤버"}), el("span", {text: q.text || "예전 메시지"}));
 }
 function markChip(m, r, x) {
-  const src = x.img && imgSrc(x.img), face = src ? el("img", {src, alt: x.name}) : el("i", {text: x.name || x.e}); if (src) face.onerror = () => face.replaceWith(el("i", {text: x.name}));
+  const src = x.img && imgSrc(x.img), face = src ? el("img", {src, alt: x.name}) : el("i", {text: x.name || x.e}); if (src) EMO.mark(face, x.img); if (src) face.onerror = () => face.replaceWith(el("i", {text: x.name}));
   return el("button", {type: "button", tabindex: "-1", class: "mark" + (x.me ? " me" : ""), "data-k": `m${x.e}`, "aria-pressed": String(!!x.me), "aria-label": `${x.name || x.e} ${x.n}명${x.me ? ", 나도 남김" : ""}`, title: x.me ? "다시 누르면 빠져요" : "나도 남기기",
     disabled: canMark(m, r) && !chatMuted() ? null : "", onclick: () => markMsg(r.id, m.id, x.e, !x.me)}, face, String(x.n));
 }
-// 이모지 고르기: 자주 쓰는 것과 그 서버의 이모지. 창 밖으로 안 나가게 놓음
-const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
-function closePop(back) {
-  const p = S.pop; if (!p) return; S.pop = null; $("react-pop").hidden = true; $("react-pop").replaceChildren(); renderRooms();
-  if (back && p.byKey) S.roomEls.get(p.room)?.at.row(p.id)?.focus({preventScroll: true});
-}
-function popAt(b, w, h, W, H) { return {left: Math.max(8, Math.min(b.right - w, W - w - 8)), top: Math.max(8, b.top - h - 6 >= 8 ? b.top - h - 6 : Math.min(b.bottom + 6, H - h - 8))}; }
+function closePop(back) { if (S.pop) EMO.close(back); }
+// 이모지 남기기: 채팅의 창과 같은 것(emoji.js)이 그 글의 위나 아래에. 기본 이모지는 칼리가 받는 여섯만
 function openPop(m, r, e) {
   if (S.pop?.id === m.id) return closePop(true);
-  const at = e.currentTarget.getBoundingClientRect(), box = $("react-pop"), mine = new Set((m.marks || []).filter((x) => x.me).map((x) => x.e.replace(/^<a?:\w+/, "")));
-  const one = (code, face, name) => { const on = mine.has(code.replace(/^<a?:\w+/, "")); return el("button", {type: "button", title: on ? `${name} 빼기` : name, "aria-label": name, "aria-pressed": String(on), onclick: () => { closePop(true); markMsg(r.id, m.id, code, !on); }}, face); };
-  const own = (r.emojis || []).filter((x) => imgSrc(x.img)).map((x) => one(`<${x.animated ? "a" : ""}:${x.name}:${x.id}>`, el("img", {src: imgSrc(x.img), alt: `:${x.name}:`}), `:${x.name}:`));
-  S.pop = {id: m.id, room: r.id, byKey: !e.detail}; box.replaceChildren(el("div", {}, ...QUICK.map((q) => one(q, q, q))), ...(own.length ? [el("div", {class: "own"}, ...own)] : []));
-  box.hidden = false; const to = popAt(at, box.offsetWidth, box.offsetHeight, window.innerWidth, window.innerHeight); box.style.left = `${to.left}px`; box.style.top = `${to.top}px`;
-  renderRooms(); if (S.pop?.byKey) box.querySelector("button")?.focus();
+  const b = e.currentTarget, row = b.closest(".msg").getBoundingClientRect(), x = b.closest(".acts").getBoundingClientRect().right, byKey = !e.detail, mine = new Set((m.marks || []).filter((k) => k.me).map((k) => EMO.idOf(k.e))); closePop();
+  EMO.open({id: m.id, row, x, room: r.id, mine, react: (k) => { const code = EMO.keyOf(k); markMsg(r.id, m.id, code, !mine.has(EMO.idOf(code))); },
+    inside: (n) => n.closest?.("[data-k=emo]")?.closest(".msg")?.dataset.mid === String(m.id), shut: () => { S.pop = null; renderRooms(); }, back: () => { if (byKey) S.roomEls.get(r.id)?.at.row(m.id)?.focus({preventScroll: true}); }});
+  S.pop = {id: m.id, room: r.id}; renderRooms();
 }
 // 이모지를 고르는 사이 그 글이 지워지거나, 방을 접었거나, 채팅이 막히면 닫음
-function checkPop() { const p = S.pop; if (!p) return; const r = roomOf(p.room), m = r?.messages.find((x) => x.id === p.id); if (!m || !canMark(m, r) || chatMuted() || roomNow() !== p.room || !asideVisible()) closePop(); }
+function checkPop() { const w = EMO.W; if (w && w.room !== null && (roomNow() !== w.room || !asideVisible())) return EMO.close(); const p = S.pop; if (!p) return; const r = roomOf(p.room), m = r?.messages.find((x) => x.id === p.id); if (!m || !canMark(m, r) || chatMuted() || roomNow() !== p.room || !asideVisible()) closePop(); }
 function msgNode(m, report, r) {
     const body = el("div", {class: "msg-body"});
     const meta = el("div", {class: "msg-meta"}, el("b", {text: m.name || "?"}), el("span", {text: new Date((m.at || 0) * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}));
@@ -1507,16 +1485,15 @@ function picked() {                                                             
 function callLabel(sel) { return !sel.length ? "사람을 골라 주세요" : `${sel.length === 1 ? S.pickNames.get(sel[0]) || "1명" : `${sel.length}명`} 초대하기`; }
 function roomCard(id) {
   const name = el("b"), num = el("small"), faces = el("span", {class: "faces", "aria-hidden": "true"}), log = el("div", {class: "chat-log", "aria-live": "polite", tabindex: "0", "aria-label": "채팅 글. 위아래 화살표로 글을, 왼쪽 오른쪽 화살표로 버튼을 골라요"}), toEnd = el("button", {type: "button", class: "to-end", hidden: ""}), people = el("div", {class: "persons"}),
-    go = el("button", {class: "btn small room-go", type: "button", "data-act": "party_start"}), note = el("p", {class: "muted small room-note"}), draft = el("div", {class: "chat-draft msg-text", "aria-label": "보낼 모습"}), tray = el("div", {class: "emoji-tray"}),
-    input = el("input", {type: "text", maxlength: "500", autocomplete: "off"}), face = el("button", {type: "button", class: "icon-btn small", "aria-label": "서버 이모지", text: "☺", onclick: () => { tray.hidden = !tray.hidden; }}),
+    go = el("button", {class: "btn small room-go", type: "button", "data-act": "party_start"}), note = el("p", {class: "muted small room-note"}),
+    input = el("input", {type: "text", maxlength: "500", autocomplete: "off"}), emo = EMO.field(input, () => id),
     head = el("button", {type: "button", class: "room-head", onclick: () => { S.peopleUp = !S.peopleUp; renderRooms(); }}, name, faces, num, el("span", {class: "room-arrow", "aria-hidden": "true", text: "›"})),
-    form = el("form", {class: "chat-form", onsubmit: (e) => { e.preventDefault(); sendRoom(id); }}, face, input, el("button", {class: "btn small", type: "submit", text: "보내기"})),
+    form = el("form", {class: "chat-form", onsubmit: (e) => { e.preventDefault(); sendRoom(id); }}, emo.box, el("button", {class: "btn small", type: "submit", text: "보내기"})),
     who = el("b"), what = el("span"), replying = el("div", {class: "replying"}, who, what, el("button", {type: "button", "aria-label": "답장 그만두기", class: "tip-x", title: "답장 그만두기", onclick: () => { c.reply = null; c.answer(); input.focus(); }}, crossIcon())),
     bell = el("button", {type: "button", class: "icon-btn bell", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: () => openBell(S.bell === id ? null : id)}),
-    body = el("div", {class: "room-body"}, people, go, note, log, toEnd, tray, draft, replying, form), root = el("section", {class: "room"}, el("div", {class: "room-line"}, head, bell), body); bell.append(bellIcon());
-  tray.hidden = draft.hidden = replying.hidden = true; const c = {root, head, bell, name, num, faces, body, people, go, note, log, tray, draft, input, face, draw: () => draftInto(input.value, roomOf(id)?.emojis || [], draft), at: chatLog(log, toEnd, input), reply: null, replying, who, what, answer: () => drawReply(c, roomOf(id))};
-  input.addEventListener("keydown", (e) => { if (e.key === "Escape" && c.reply) { e.stopPropagation(); c.reply = null; c.answer(); } });
-  input.addEventListener("input", c.draw); return c;
+    body = el("div", {class: "room-body"}, people, go, note, log, toEnd, replying, form), root = el("section", {class: "room"}, el("div", {class: "room-line"}, head, bell), body); bell.append(bellIcon());
+  replying.hidden = true; const c = {root, head, bell, name, num, faces, body, people, go, note, log, input, emo, draw: emo.paint, at: chatLog(log, toEnd, input), reply: null, replying, who, what, answer: () => drawReply(c, roomOf(id))};
+  input.addEventListener("keydown", (e) => { if (e.key === "Escape" && c.reply) { e.stopPropagation(); c.reply = null; c.answer(); } }); return c;
 }
 function startReply(room, id) { const c = S.roomEls.get(room); if (!c) return; c.reply = id; c.answer(); c.input.focus(); }
 function drawReply(c, r) {                                                       // 입력 칸 위의 '누구에게 답장'. 답하던 글이 지워지면 그렇다고
@@ -1526,7 +1503,7 @@ function drawReply(c, r) {                                                      
 async function sendRoom(id) {
   const c = S.roomEls.get(id), text = expandEmojis(c.input.value, roomOf(id)?.emojis); if (!text.trim()) return;
   if (text.length > 500) return toast("너무 길어요. 서버 이모지는 하나가 30자쯤으로 세어져요.");
-  const to = c.reply, r = await call("room_send", {room: id, text, ...(to ? {reply_to: to} : {})}); if (r.ok) { c.input.value = ""; c.draw(); c.tray.hidden = true; if (c.reply === to) c.reply = null; c.answer(); c.at.end(); } else if (r.message) toast(r.message);
+  const to = c.reply, r = await call("room_send", {room: id, text, ...(to ? {reply_to: to} : {})}); if (r.ok) { c.input.value = ""; c.draw(); EMO.close(); if (c.reply === to) c.reply = null; c.answer(); c.at.end(); } else if (r.message) toast(r.message);
 }
 function renderRooms() {
   const s = S.snap; if (!s) return;
@@ -1546,9 +1523,7 @@ function renderRooms() {
     const inHere = sel.filter((u) => (r.people || []).some((p) => p.user_id === u)).length; c.go.hidden = party || !inHere; c.go.textContent = callLabel(sel);
     chatLine(c.note, muted ? `채팅이 ${new Date(s.rooms.muted_until * 1000).toLocaleString()}까지 막혀 있어요. 듣기는 그대로 돼요.` : party || !S.peopleUp || (r.people || []).length ? "" : "이 서버에는 지금 {앱}를 켠 사람이 없어요.", party ? "같이 듣는 사람끼리만 보이는 채팅이에요" : "");
     c.at.draw(r.messages, (m) => [S.imgGen || 0, !!s.rooms?.marks, muted, S.pop?.id === m.id].join(), (m) => msgNode(m, () => call("report", {msg_id: m.id, room: r.id}), r), party || s.settings?.chat_tip === false ? "아직 나눈 말이 없어요." : CHAT_TIP); c.answer();
-    c.input.disabled = muted; c.input.placeholder = "메시지 보내기"; c.input.setAttribute("aria-label", party ? "같이 듣는 사람에게 메시지 보내기" : `${r.name}에 메시지 보내기`); c.face.hidden = !(r.emojis || []).length;
-    const ek = (r.emojis || []).map((e) => e.id).join() + (S.imgGen || 0);
-    if (c.ek !== ek) { c.ek = ek; c.tray.replaceChildren(...[...emojiCodes(r.emojis)].filter(([, e]) => imgSrc(e.img)).map(([code, e]) => el("button", {type: "button", title: `:${code}:`, onclick: () => addEmoji(code, c.input, c.draw)}, el("img", {src: imgSrc(e.img), alt: `:${code}:`})))); }
+    c.input.disabled = muted; c.emo.able(!muted); c.input.placeholder = "메시지 보내기"; c.input.setAttribute("aria-label", party ? "같이 듣는 사람에게 메시지 보내기" : `${r.name}에 메시지 보내기`);
   }
   const order = (s.rooms?.rooms || []).map((r) => r.id).join(); if (changed || S.roomOrder !== order) { S.roomOrder = order; const at = document.activeElement, keep = [...S.roomEls.values()].find((c) => c.input === at); for (const r of list) box.append(S.roomEls.get(r.id).root); if (keep) keep.input.focus(); }      // 하나만 보이므로 아이콘의 차례는 안 따라감(옮기면 읽던 자리가 사라짐)
   if (!$("share-modal").hidden) { renderPartyPick(); renderHear(); }
@@ -2453,7 +2428,6 @@ const ACTIONS = {
     if (r.paths?.length) { const n = await call("add_files", {files: r.paths}); toast(`${n.value || 0}곡을 넣었어요.`); } },
   pick_folder: async () => { const r = await call("pick", {what: "folder"}); if (r.paths?.[0]) { $("lib-folder").value = r.paths[0]; ACTIONS.save_folder(); } },
   save_folder: async () => { await call("save_settings", {changes: {music_dir: $("lib-folder").value}}); loadLib(); },
-  emoji: () => { $("emoji-tray").hidden = !$("emoji-tray").hidden; },
   close_hide: () => { hide("close-modal"); call("close_app", {mode: "hide"}); },
   close_handoff: () => call("close_app", {mode: "handoff"}), close_this: () => call("close_app", {mode: "this"}),
   clear_cache: async (a) => { a.disabled = true; try { const r = await call("clear_cache"); toast(r.ok ? "캐시를 비웠어요." : r.message); if (r.ok) showCache(r); } finally { a.disabled = false; } },
@@ -2477,7 +2451,6 @@ const ACTIONS = {
   first_whole: async () => { const r = await fetch("/ui/THIRD_PARTY.md"); $("first-whole").textContent = r.ok ? (await r.text()).replace(/\*\*|`/g, "") : "앱을 받은 폴더의 THIRD_PARTY.md에 있어요."; $("first-whole").hidden = false; $("first-parts-list").hidden = $("first-more").hidden = true; },
   wipe_yes: async () => { const r = await call("wipe"); hide("wipe-modal"); toast(r.ok ? "모두 지웠어요. 앱을 닫아요." : "지우지 못했어요."); },
 };
-document.addEventListener("click", (e) => { closeTrays(e.target); if (S.pop && !$("react-pop").contains(e.target) && !(e.target.closest?.("[data-k=emo]") && e.target.closest(".msg")?.dataset.mid === String(S.pop.id))) closePop(); }, true);      // 누른 것이 제 일을 하며 화면을 다시 그리기 전에 봄
 document.addEventListener("click", (e) => {
   if (S.boxOpen && e.target.isConnected && !e.target.closest("#live-box, #share-pill")) openShareBox(false);
   if (!e.composedPath?.().some((x) => ["out-panel", "out-btn", "more-out"].includes(x.id))) openOut(false);      // 누른 것이 그새 다시 그려져 사라졌어도
@@ -2511,8 +2484,7 @@ $("pl-new-form").addEventListener("submit", async (e) => { e.preventDefault(); c
   if ((await act("pl_add", {where, pl: r.created, song}, `'${title.trim()}'에 담았어요.`)).ok) hide("pl-modal"); });
 $("chat-form").addEventListener("submit", async (e) => { e.preventDefault(); const text = expandEmojis($("chat-input").value, S.snap.chat.emojis); if (!text.trim()) return;
   if (text.length > 500) return toast("너무 길어요. 서버 이모지는 하나가 30자쯤으로 세어져요.");
-  const r = await call("send_chat", {text}); if (r.ok) { $("chat-input").value = ""; drawDraft(); $("emoji-tray").hidden = true; oldChat.end(); } else if (r.message) toast(r.message); });
-$("chat-input").addEventListener("input", drawDraft);
+  const r = await call("send_chat", {text}); if (r.ok) { $("chat-input").value = ""; EMO_OLD.paint(); EMO.close(); oldChat.end(); } else if (r.message) toast(r.message); });
 $("pair-form").addEventListener("submit", async (e) => { e.preventDefault(); const r = await call("pair", {code: $("pair-code").value});
   $("login-err").textContent = r.ok ? "" : r.message; });
 $("share-ways").addEventListener("change", (e) => { look({share_way: e.target.value}); renderShare(); });
@@ -2527,7 +2499,7 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Tab") { e.preventDefault(); return $(document.activeElement === $("ask-no") ? "ask-yes" : "ask-no").focus(); }
     if (e.key === "Enter" && e.repeat) return e.preventDefault();      // 누르고 있던 Enter로 답이 되지 않게
   }
-  if (e.key === " " && (document.activeElement.type === "range" || !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) && !document.activeElement.closest(".chat-log button, .react-pop, .replying, .to-end, #ask-modal, #share-modal, .past-btn")) { e.preventDefault(); call("toggle"); }
+  if (e.key === " " && (document.activeElement.type === "range" || !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) && !document.activeElement.closest(".chat-log button, .ew, .eb, .replying, .to-end, #ask-modal, #share-modal, .past-btn")) { e.preventDefault(); call("toggle"); }
   if ((e.key === "Tab" || e.code === "Tab") && !S.ask && !$("share-modal").hidden) return shareTab(e);
   if (e.key === "Escape" && S.pop) return closePop(true);
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName), modal = [...document.querySelectorAll(".modal")].some((m) => !m.hidden);
@@ -2536,7 +2508,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && S.sel && !modal && !typing && !S.bell && !S.boxOpen && ["more-panel", "out-panel"].every((id) => $(id).hidden)) return selEnd();      // 떠 있는 칸이 있으면 그것부터 닫고, 다음 Esc에
   if (e.key === "Escape") { const bell = S.bell && S.roomEls.get(S.bell)?.bell; if (bell) { openBell(null); return bell.focus(); }
     const free = !modal && !typing && !S.boxOpen && ["more-panel", "out-panel"].every((id) => $(id).hidden);      // 열려 있는 것이 없을 때만 가사 화면을 닫음
-    if (S.openRow && ![...document.querySelectorAll(".modal")].some((m) => !m.hidden)) openSong(null); closeTrays(); openMore(false); if (!$("out-panel").hidden) { openOut(false); $("out-btn").focus(); } if (S.boxOpen) { openShareBox(false); $("share-pill").focus(); } ACTIONS.close_modal(); if (S.peek) { S.peek = null; applyPanels(); } else if (S.view === "lyrics" && free) { setView("now"); $("lyrics").focus({preventScroll: true}); } } });
+    if (S.openRow && ![...document.querySelectorAll(".modal")].some((m) => !m.hidden)) openSong(null); EMO.close(); openMore(false); if (!$("out-panel").hidden) { openOut(false); $("out-btn").focus(); } if (S.boxOpen) { openShareBox(false); $("share-pill").focus(); } ACTIONS.close_modal(); if (S.peek) { S.peek = null; applyPanels(); } else if (S.view === "lyrics" && free) { setView("now"); $("lyrics").focus({preventScroll: true}); } } });
 for (const k of CHECK_KEYS) $(`s-${k}`).addEventListener("change", (e) => call("save_settings", {changes: {[k]: e.target.checked}}));
 for (const k of MORE_CHECKS) $(`m-${k}`).addEventListener("change", (e) => call("save_settings", {changes: {[k]: e.target.checked}}));
 for (const k of LOOK_CHECKS) $(`s-${k}`).addEventListener("change", (e) => look({[k]: e.target.checked}));
@@ -2548,7 +2520,7 @@ $("emg-form").addEventListener("submit", async (e) => { e.preventDefault(); cons
 let verTaps = [];
 $("version-line").addEventListener("click", () => { verTaps = [...verTaps, Date.now()].filter((t) => Date.now() - t < 3000); if (verTaps.length >= 5) { $("emg").hidden = false; $("emg").scrollIntoView({block: "center"}); $("emg-input").focus(); } });
 $("bg-file").addEventListener("change", () => { const f = $("bg-file").files[0]; $("bg-file").value = ""; useImage(f); });
-window.addEventListener("resize", () => { closePop(); openMore(false); openOut(false); openBell(null); openShareBox(false); applyPanels(); });
+window.addEventListener("resize", () => { EMO.close(); openMore(false); openOut(false); openBell(null); openShareBox(false); applyPanels(); });
 if (window.ResizeObserver) { const ro = new ResizeObserver(() => fitNow()), eo = new ResizeObserver(listEnd); for (const v of [$("main"), ...document.querySelectorAll(".view")]) eo.observe(v); ro.observe($("main")); ro.observe($("np-info")); const lo = new ResizeObserver(() => { if (S.view === "lyrics" && !LY.hold) lyGo(true); }); lo.observe($("ly-box")); lo.observe($("ly-lines"));      // 창이나 글자 크기가 바뀌면 지금 줄을 다시 그 자리로
   const so = new ResizeObserver(() => requestAnimationFrame(fitSide)); so.observe($("side")); so.observe($("side-list")); so.observe($("upd")); so.observe($("conn-card")); }
 // 막대의 채운 길이. 값은 여러 곳에서 정하므로 값을 넣는 자리를 한 번 감싸서 빠뜨리지 않게

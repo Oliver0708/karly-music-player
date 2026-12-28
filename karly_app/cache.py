@@ -1,6 +1,7 @@
 """프로필 그림, 서버 이모지, 앨범 커버를 PC에 작게 저장(디스코드가 먹통이어도 보이게). 하루 한 번 새로 받음.
 
 디스코드 그림 서버와 음악 사이트 그림 서버(COVER_HOSTS)의 https 주소만 받습니다. 최근 것 500개만 남깁니다.
+서버 이모지는 emojis 폴더에 따로 둡니다(이모지가 많아도 앨범 커버가 밀려나지 않게). 같은 번호의 그림은 바뀌지 않아서 한 번만 받습니다.
 목록에 보이는 작은 커버는 covers 폴더에 따로 둡니다. 하나가 10KB쯤이라 저절로 지우지 않고, 설정의 '캐시 초기화'나 앱을 지울 때 지웁니다.
 """
 from __future__ import annotations
@@ -22,11 +23,13 @@ ALLOWED_HOSTS = {"cdn.discordapp.com", "media.discordapp.net"}
 COVER_HOSTS = ("ytimg.com", "ggpht.com", "googleusercontent.com", "sndcdn.com", "mzstatic.com")   # 유튜브, 유튜브 뮤직, 사운드클라우드, 애플(인기차트)
 MAX_BYTES = 4 * 1024 * 1024         # 움직이는 프로필 그림(GIF)은 수백 KB를 넘기도 함
 KEEP_FILES = 500
+KEEP_EMOJIS = 2500                  # 부스트한 서버 하나가 많으면 500개
+EMOJI_PX = 96                       # 채팅에 이모지만 보내면 88px로 크게 보임
 MAX_AGE_S = 86400
 
 
 def emoji_url(emoji_id: str, animated: bool = False) -> str:
-    return f"https://cdn.discordapp.com/emojis/{int(emoji_id)}.{'gif' if animated else 'webp'}?size=48"
+    return f"https://cdn.discordapp.com/emojis/{int(emoji_id)}.{'gif' if animated else 'webp'}?size={EMOJI_PX}"
 
 
 def _name(url: str) -> str:
@@ -52,6 +55,7 @@ class ImageCache:
     def __init__(self) -> None:
         self.dir = paths.cache_dir() / "images"
         self.small_dir = paths.cache_dir() / "covers"
+        self.emoji_dir = paths.cache_dir() / "emojis"
 
     def local_name(self, url: str) -> Optional[str]:
         if not url:
@@ -64,11 +68,19 @@ class ImageCache:
     def path_of(self, name: str) -> Optional[str]:
         if not name or "/" in name or "\\" in name or name.startswith("."):
             return None
-        return next((str(d / name) for d in (self.dir, self.small_dir) if (d / name).exists()), None)
+        return next((str(d / name) for d in (self.dir, self.small_dir, self.emoji_dir) if (d / name).exists()), None)
 
-    def _prune(self) -> None:
-        files = sorted((f for f in self.dir.iterdir() if f.is_file()), key=lambda f: f.stat().st_mtime, reverse=True)
-        for f in files[KEEP_FILES:]:
+    def emoji_names(self, e: dict) -> dict:
+        """화면으로 보낼 이모지의 그림 이름. still: 움직이는 이모지의 멈춘 그림."""
+        out = {"img": self.local_name(emoji_url(e["id"], e.get("animated", False)))}
+        if e.get("animated"):
+            out["still"] = self.local_name(emoji_url(e["id"]))
+        return out
+
+    def _prune(self, folder=None) -> None:
+        folder = folder or self.dir
+        files = sorted((f for f in folder.iterdir() if f.is_file()), key=lambda f: f.stat().st_mtime, reverse=True)
+        for f in files[KEEP_EMOJIS if folder == self.emoji_dir else KEEP_FILES:]:
             f.unlink(missing_ok=True)
 
     def save_file_cover(self, path: str, extract) -> Optional[str]:
@@ -89,8 +101,10 @@ class ImageCache:
         name = self.local_name(url)
         if not name:
             return None
-        p = self.dir / name
-        if p.exists() and time.time() - p.stat().st_mtime < MAX_AGE_S and whole(p.read_bytes()):
+        emoji = urllib.parse.urlparse(url).path.startswith("/emojis/")
+        folder = self.emoji_dir if emoji else self.dir
+        p = folder / name
+        if p.exists() and (emoji or time.time() - p.stat().st_mtime < MAX_AGE_S) and whole(p.read_bytes()):
             return name
         own = session is None
         session = session or aiohttp.ClientSession()
@@ -101,7 +115,7 @@ class ImageCache:
             if not data:
                 return None
             self._write(p, data)
-            self._prune()
+            self._prune(folder)
             return name
         except Exception:
             return name if p.exists() else None          # 먹통이면 저장해 둔 그림
@@ -192,7 +206,7 @@ class ImageCache:
     def _files() -> list:
         """다시 받을 수 있는 것만: 그림, 작은 커버, 가사, 인기차트. 로그인, 설정, 목록, 맞춰 둔 가사 싱크, 받는 중인 새 버전은 여기에 없음."""
         out = []
-        for name in ("images", "covers", "lyrics"):
+        for name in ("images", "covers", "emojis", "lyrics"):
             d = paths.cache_dir() / name
             out += [f for f in d.iterdir() if f.is_file()] if d.is_dir() else []
         chart = paths.cache_dir() / "charts.json"

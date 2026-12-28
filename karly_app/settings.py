@@ -73,6 +73,7 @@ DEFAULTS: dict[str, Any] = {
     "parts_off": "",           # 끈 칸: next(재생 화면의 다음 곡), today(왼쪽의 오늘 들은 시간)
     "chat_side": "right",      # 채팅과 사람 칸: right | left(왼쪽 메뉴 옆) | off(안 보이고 채팅 소리도 안 남)
     "chat_tip": True,          # 채팅 위의 안내 한 줄(저장되지 않는 채팅). x를 누르면 꺼짐
+    "emoji_used": "",          # 자주 쓴 이모지: "이모지 점수"를 쉼표로, 많이 쓴 것부터 60개까지(ui/emoji.js)
     "chat_sound": "mine",      # 채팅 알림 소리: off | mine(내 글에 단 답장, 고른 사람끼리의 채팅) | all (chime.py)
     "chat_sound_vol": 0.4,     # 그 소리의 크기. 음악과 따로
     "chat_sound_off": "",      # 알림 소리를 끈 서버 번호들(쉼표로). 고른 사람끼리의 방은 party

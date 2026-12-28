@@ -108,6 +108,7 @@ def fine_ok(v: Any) -> dict:
 
 
 EMOJI_RE = re.compile(r"<a?:(\w{2,32}):(\d{5,25})>")
+EMOJIS = 500                                                # 서버 하나에서 받는 이모지 수(부스트한 서버가 많으면 이만큼)
 
 
 def _same(a: tuple, b: tuple) -> bool:
@@ -305,7 +306,7 @@ class Core:
         c = dict(self.chat)
         c["messages"] = [m for m in self.chat["messages"] if m.get("id") not in self.hidden]
         c["listeners"] = [self._decorate_person(p) for p in self.chat["listeners"]]
-        c["emojis"] = [{**e, "img": self.images.local_name(emoji_url(e["id"], e.get("animated", False)))}
+        c["emojis"] = [{**e, **self.images.emoji_names(e)}
                        for e in self.chat["emojis"] if str(e.get("id", "")).isdigit()]
         return c
 
@@ -2351,12 +2352,24 @@ class Core:
             self.emit("images", {})
 
     async def _cache_emojis(self, emojis: list[dict]) -> None:
-        for e in emojis[:300]:
+        urls = []
+        for e in emojis[:EMOJIS]:
             try:
-                await self.images.fetch(emoji_url(e["id"], e.get("animated", False)))
+                urls += [emoji_url(e["id"], a) for a in ((False, True) if e.get("animated") else (False,))]
             except (KeyError, ValueError):
                 continue
-        self.emit("images", {})
+        urls = [u for u in urls if not self.images.path_of(self.images.local_name(u) or "")]
+        if not urls:
+            return
+        async with aiohttp.ClientSession() as session:
+            for i in range(0, len(urls), 60):                # 네 개씩 받고, 예순 개마다 화면에 알림
+                left = iter(urls[i:i + 60])
+
+                async def some() -> None:
+                    for u in left:
+                        await self.images.fetch(u, session)
+                await asyncio.gather(*(some() for _ in range(4)))
+                self.emit("images", {})
 
     def image_name(self, url: str) -> Optional[str]:
         return self.images.local_name(url)
@@ -2631,6 +2644,7 @@ class Core:
             changes["presence_asked"] = True
         if changes.get("close_to") not in (None, "", "tray", "quit") or changes.get("mini_size") not in (None, "small", "big") \
                 or changes.get("yt_route") not in (None, *media.ROUTES) or changes.get("chat_sound") not in (None, "off", "mine", "all") \
+                or len(str(changes.get("emoji_used") or "")) > 6000 \
                 or not re.fullmatch(r"[0-9a-z,]{0,4000}", str(changes.get("chat_sound_off") or "")):
             return {"ok": False, "message": "고를 수 없는 값이에요."}
         self.settings.update(changes)

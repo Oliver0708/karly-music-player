@@ -4,7 +4,7 @@
 html,body{font-family:"Pretendard Variable","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}
 /* 옅은 바탕 셋. 창은 밝은 배경에서도 어두우므로 그 안에서 다시 정함 */
 :root{--ink05:color-mix(in srgb,var(--strong) 5%,transparent);--ink08:color-mix(in srgb,var(--strong) 8%,transparent);--ink13:color-mix(in srgb,var(--strong) 13%,transparent)}
-:is(.dialog,.more-panel,.tip,.react-pop,.live-box.float,.invite,.sel-bar,.ticker){--strong:#fff;--ink05:#ffffff0d;--ink08:#ffffff14;--ink13:#ffffff21}
+:is(.dialog,.more-panel,.tip,.live-box.float,.invite,.sel-bar,.ticker){--strong:#fff;--ink05:#ffffff0d;--ink08:#ffffff14;--ink13:#ffffff21}
 :root{--line2:color-mix(in srgb,var(--strong) 11%,transparent)!important}:root:not(.lined){--line:transparent!important}      /* .lined: 세밀하게에서 테두리를 굵게 한 사람에게만 나누는 선 */
 /* ---- 아이콘 한 벌: 바깥 모양(o)은 옅게 비치고, 안쪽 선(d)은 한 단계 흐리게, 가운데(k)는 채움 */
 svg{stroke-width:1.75}svg.ic{overflow:visible}svg.ic .k{fill:currentColor;stroke:currentColor;stroke-width:1.1}svg.ic .d{opacity:.75}svg.ic .o{fill:color-mix(in srgb,currentColor 17%,transparent)}

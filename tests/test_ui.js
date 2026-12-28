@@ -8,9 +8,9 @@ function mk() {
     append() {}, prepend() {}, replaceChildren() {}, remove() {}, on: {}, addEventListener(k, f) { this.on[k] = f; }, setAttribute(k, v) { this[k] = v; }, getAttribute() { return null; }, removeAttribute() {}, querySelector: () => mk(), querySelectorAll: () => [], focus() {}, scrollTo() {}, contains: () => false};
 }
 const document = {getElementById: (id) => els[id] ??= mk(), createElement: mk, createElementNS: mk, createTextNode: (t) => t, addEventListener() {}, querySelectorAll: () => [], querySelector: () => mk(), body: mk(), documentElement: mk()};
-const ctx = {document, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
+const ctx = {document, requestAnimationFrame: () => 0, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
 vm.createContext(ctx);
-vm.runInContext(require("./page.js")("motion.js") + "\n" + require("./page.js")("app.js") + "\n" + require("./page.js")("video.js") + "\n;globalThis.T={S,lyLines,UP_ROWS,askPresence,sayPresence,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,newsStay,gateChange,glowPixels,spreadGlow,nextUp,drawNext,lyricAt,songPos,renderMore,emojiCodes,expandEmojis,addEmoji,renderProgress,endSeek,updateLook,renderUpdate,queueParts,canShare,refreshShareState,COVERS,coverKey,coverAsk,wantCover,sendCovers,gotCovers,nowState,renderQueueNow,sizeText,closeTrays,sendRoom,pickSpeed,lockLook,graceText,upSnap,upHeight,splitShape,accentOn,accentVars,accentNow,overImage,coverTint,setTint,noTint,mix,lum,taste,renderSettings,applyLook,renderModes,fitLine,LOOK_VARS,LOOK_START,TASTE,DARK_CELLS,SILVER,lyricRoom,fitAuto,todayText,renderNavNotes,nextSpots,dropSpot,dropRow};", ctx);
+vm.runInContext(require("./page.js")("motion.js") + "\n" + require("./page.js")("app.js") + "\n" + require("./page.js")("video.js") + "\n;globalThis.T={S,lyLines,UP_ROWS,askPresence,sayPresence,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,newsStay,gateChange,glowPixels,spreadGlow,nextUp,drawNext,lyricAt,songPos,renderMore,emojiCodes,expandEmojis,renderProgress,endSeek,updateLook,renderUpdate,queueParts,canShare,refreshShareState,COVERS,coverKey,coverAsk,wantCover,sendCovers,gotCovers,nowState,renderQueueNow,sizeText,sendRoom,pickSpeed,lockLook,graceText,upSnap,upHeight,splitShape,accentOn,accentVars,accentNow,overImage,coverTint,setTint,noTint,mix,lum,taste,renderSettings,applyLook,renderModes,fitLine,LOOK_VARS,LOOK_START,TASTE,DARK_CELLS,SILVER,lyricRoom,fitAuto,todayText,renderNavNotes,nextSpots,dropSpot,dropRow};", ctx);
 const {S, handle} = ctx.T, spin = () => els.cover.classList.contains("spin");
 const track = {id: "1", title: "곡", artist: "가수", duration_ms: 100000, badges: []};
 const live = {guild_id: "1", guild_name: "서버", phase: "live", played_ms: 5000, bitrate_k: 96};
@@ -136,13 +136,6 @@ handle({kind: "together", data: {}}); S.snap.player.speed = 2;
 const em = [{id: "11111", name: "kali", img: "a.webp"}, {id: "22222", name: "kali", img: "b.webp"}, {id: "33333", name: "hi", animated: true, img: "c.gif"}], ex = (t) => T.expandEmojis(t, em);
 assert.strictEqual(ex("안녕 :kali: :kali~2::hi:"), "안녕 <:kali:11111> <:kali:22222><a:hi:33333>");
 for (const t of ["12:30:45", ":없음:", ":nope:", "<:kali:99999>", "https://a.b/:x:", ":kali~3:"]) assert.strictEqual(ex(t), t);
-S.snap.chat.emojis = em; els["chat-input"].value = "ab"; els["chat-input"].selectionStart = els["chat-input"].selectionEnd = 1; T.addEmoji("kali");
-assert.strictEqual(els["chat-input"].value, "a:kali: b"); assert(!els["chat-draft"].hidden);
-// ---- 이모지 창: 보내졌으면 닫히고 못 보냈으면 그대로. 밖을 누르거나 Esc면 닫히고, 그 창과 입력 줄은 밖이 아님
-{ const inTray = {}, inForm = {}, form = {contains: (x) => x === inForm}, tray = {hidden: false, contains: (x) => x === inTray, parentElement: {querySelector: () => form}}, all = document.querySelectorAll;
-  document.querySelectorAll = (q) => q === ".emoji-tray" ? [tray] : [];
-  for (const at of [inTray, inForm]) { T.closeTrays(at); assert(!tray.hidden); }
-  T.closeTrays({}); assert(tray.hidden); tray.hidden = false; T.closeTrays(); assert(tray.hidden); document.querySelectorAll = all; }
 // ---- 맨 아래 소식 줄: 한 줄씩, 글 길이만큼. 안 보이는 동안(잠금 화면, 숨은 창)에는 안 넘어감. 저절로 도는 움직임(CSS)은 없음
 { const css = fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.css"), "utf8"); assert(!/karly-news|tk-move/.test(css), "한꺼번에 흘러가던 옛 움직임"); }
 assert(T.newsStay("가".repeat(5)) === 7000 && T.newsStay("가".repeat(60)) === 12600 && T.newsStay("가".repeat(500)) === 20000);
@@ -181,9 +174,9 @@ assert(T.graceText({state: "ok"}) === "" && T.graceText({state: "grace", left_h:
 // ---- 공유 창: 칼리가 안 된다고 하면 버튼이 꺼지고, 되면 켜짐
 assert(!T.canShare({ok: false}) && T.canShare({ok: true}) && T.canShare({ok: null}) && !T.canShare(undefined));
 (async () => {
-  { let ok = true; ctx.call = async () => ({ok}); const tray = document.getElementById("emoji-tray"), c = {input: mk(), tray: mk(), draw() {}, answer() {}, at: {end() {}}}; S.roomEls.set("5", c);
-    const old = async () => { els["chat-input"].value = "안녕"; tray.hidden = false; await els["chat-form"].on.submit({preventDefault() {}}); return tray.hidden; };
-    const room = async () => { c.input.value = "안녕"; c.tray.hidden = false; await T.sendRoom("5"); return c.tray.hidden; };
+  { let ok = true; ctx.call = async () => ({ok}); const c = {input: mk(), draw() {}, answer() {}, at: {end() {}}}; S.roomEls.set("5", c);
+    const old = async () => { els["chat-input"].value = "안녕"; await els["chat-form"].on.submit({preventDefault() {}}); return !els["chat-input"].value; };
+    const room = async () => { c.input.value = "안녕"; await T.sendRoom("5"); return !c.input.value; };
     assert(await old() && await room()); ok = false; assert(!await old() && !await room() && c.input.value === "안녕"); S.roomEls.delete("5"); }
   let answer = {ok: false, message: "통화방에 먼저 들어가 주세요."}; ctx.call = async () => answer; vm.runInContext("call = globalThis.call", ctx);
   for (const id of ["share-guild", "share-modal", "share-go", "share-state", "share-kbps"]) document.getElementById(id);

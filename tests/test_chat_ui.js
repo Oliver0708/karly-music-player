@@ -28,7 +28,7 @@ class El {
   matches(s) { return match(this, s); } get isConnected() { return doc.body.contains(this); }
   focus() { if (!this.disabled) doc.activeElement = this; } setSelectionRange() {} scrollTo() {} getBoundingClientRect() { return {left: 900, right: 930, top: 300, bottom: 324}; }
   // 자리: 글은 글자 수만큼, 이모지가 있으면 더 높음. 다른 것은 0
-  get offsetHeight() { return this._cls.has("msg") ? 40 + Math.floor(this.querySelector(".msg-text").textContent.length / 20) * 20 + (this.querySelector(".marks") ? 28 : 0) : this._cls.has("react-pop") ? 120 : 0; } get offsetWidth() { return 252; }
+  get offsetHeight() { return this._cls.has("msg") ? 40 + Math.floor(this.querySelector(".msg-text").textContent.length / 20) * 20 + (this.querySelector(".marks") ? 28 : 0) : 0; } get offsetWidth() { return 252; }
   get offsetTop() { if (!this._cls.has("msg")) return 50; let y = 50; for (const c of this.parentElement.children) { if (c === this) return y; y += c.offsetHeight; } return y; }
   get clientHeight() { return this.view; } get scrollHeight() { return Math.max(this.view, this.children.reduce((a, c) => a + c.offsetHeight, 0)); }
   get scrollTop() { return this.st; } set scrollTop(v) { const t = Math.max(0, Math.min(v, this.scrollHeight - this.view)), was = this.st; this.st = t; if (t !== was && this._cls.has("chat-log")) this.fire("scroll"); }
@@ -37,18 +37,18 @@ const ids = {}, html = require("./page.js")("index.html");
 doc = {on: {}, capture: {}, activeElement: null, body: new El("body"), documentElement: new El("html"), createElement: (t) => new El(t), createElementNS: (_, t) => new El(t), createTextNode: (t) => t,
   getElementById: (id) => ids[id] ??= (() => { const e = new El((html.match(new RegExp(`<(\\w+)[^>]*\\bid="${id}"`)) || [])[1] || "div"); e.id = id; doc.body.append(e); return e; })(),
   addEventListener: (k, f, cap) => ((cap ? doc.capture : doc.on)[k] ||= []).push(f), querySelectorAll: (s) => doc.body.querySelectorAll(s), querySelector: (s) => doc.body.querySelector(s) || new El("i")};
-doc.activeElement = doc.body; doc.getElementById("chat-log").className = "chat-log"; doc.getElementById("react-pop").className = "react-pop"; for (const id of ["react-pop", "chat-end", "emoji-tray"]) doc.getElementById(id).hidden = true;
-const calls = [], ctx = {document: doc, performance: {now: () => Date.now()}, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, clearInterval() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, innerHeight: 800, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
-vm.createContext(ctx); vm.runInContext(require("./page.js")("motion.js") + "\n" + require("./page.js")("app.js") + "\n" + require("./page.js")("video.js") + "\n;globalThis.T={S,handle,checkAsk,endAsk,popAt,plain,oldChat,setRoom,renderPartyPick,pickList,splitDeco,initial,roomSort,roomKeep,renderRooms,tabEnd};", ctx);
+doc.activeElement = doc.body; doc.getElementById("chat-log").className = "chat-log"; for (const id of ["chat-end"]) doc.getElementById(id).hidden = true;
+const calls = [], ctx = {document: doc, requestAnimationFrame: () => 0, getComputedStyle: () => ({}), performance: {now: () => Date.now()}, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, clearInterval() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, innerHeight: 800, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
+vm.createContext(ctx); vm.runInContext(require("./page.js")("motion.js") + "\n" + require("./page.js")("app.js") + "\n" + require("./page.js")("video.js") + "\n;globalThis.T={S,handle,checkAsk,endAsk,EMO,plain,oldChat,setRoom,renderPartyPick,pickList,splitDeco,initial,roomSort,roomKeep,renderRooms,tabEnd};", ctx);
 let answer = {ok: true}; const toasts = []; ctx.call = async (m, a) => { calls.push([m, a]); return answer; }; ctx.toast = (t) => toasts.push(t); vm.runInContext("call = globalThis.call; toast = globalThis.toast", ctx);
 { const at = Date.now(); vm.runInContext("Date", ctx).now = () => at; }                 // 시계를 멈춰 둠: 느린 컴퓨터에서는 글 사이가 벌어져 앞 시험의 글이 올라오는 중으로 남음(움직임은 아래에서 시계를 돌려 가며 봄)
-const {S, handle, popAt, setRoom, renderPartyPick, splitDeco, initial} = ctx.T, settle = () => new Promise((f) => setImmediate(f)), took = () => JSON.parse(JSON.stringify(calls.splice(0)));
+const {S, handle, EMO, setRoom, renderPartyPick, splitDeco, initial} = ctx.T, settle = () => new Promise((f) => setImmediate(f)), took = () => JSON.parse(JSON.stringify(calls.splice(0)));
 const msg = (id, x = {}) => ({id, room: "7", user_id: "2", name: "하늘", text: `글 ${id}`, at: 1, mine: false, emoji_imgs: {}, ...x});
 const room = (messages, x = {}) => ({id: "7", name: "서버", img: null, people: [], emojis: [{id: "11111", name: "wow", animated: false, img: "w.webp"}], messages, ...x});
 const rooms = (messages, x = {}) => handle({kind: "rooms", data: {on: true, marks: true, muted_until: null, rooms: [room(messages)], ...x}});
 S.snap = {queue: [], index: -1, player: {}, together: null, conn: {state: "online"}, me: {name: "나", user_id: "1"}, settings: {rooms_open: "7"}, chat: {messages: [], listeners: [], emojis: []}, guilds: [], features: [], update: {}, party: {supported: true}, app: {version: "x", news: []}, rooms: {rooms: []}};
 S.panels = {side: true, aside: true}; const log = () => S.roomEls.get("7").log, end = () => log().nextSibling, row = (id) => log().children.find((e) => e.dataset.mid === String(id)), btns = (id) => row(id).querySelector(".acts")?.querySelectorAll("button").map((b) => b.dataset.k) || [], press = (id, k, x) => row(id).querySelectorAll("button").find((b) => b.dataset.k === k).fire("click", x);
-const pop = doc.getElementById("react-pop"), marks = (id) => row(id).querySelectorAll(".mark").map((b) => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : ""));
+const pop = {get hidden() { return !EMO.W; }, querySelectorAll: (q) => EMO.win.querySelectorAll(q), contains: (n) => EMO.win.contains(n), fire: (k) => EMO.win.fire(k)}, marks = (id) => row(id).querySelectorAll(".mark").map((b) => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : ""));
 
 (async () => {
   // ---- 버튼
@@ -65,11 +65,11 @@ const pop = doc.getElementById("react-pop"), marks = (id) => row(id).querySelect
   ok("몇 명인지와 내 것", marks(1).join() === "🔥2,1*" && row(1).querySelector("img").getAttribute("alt") === ":wow:"); press(1, "m🔥"); press(1, "m<:wow:11111>"); await settle();
   ok("누르면 더하고, 내 것은 뺌", JSON.stringify(took()) === JSON.stringify([["room_react", {room: "7", msg_id: 1, emoji: "🔥", on: true}], ["room_react", {room: "7", msg_id: 1, emoji: "<:wow:11111>", on: false}]]));
   handle({kind: "room_set", data: {room: "7", messages: [msg(1, {marks: [{e: "🔥", n: 3, me: true, name: ""}]})]}}); ok("바뀐 글만 새로 그림", marks(1).join() === "🔥3*" && row(2) === same);
-  press(1, "emo"); const faces = pop.querySelectorAll("button"); ok("이모지 창: 자주 쓰는 여섯 개와 서버 이모지", !pop.hidden && faces.length === 7 && row(1).classList.contains("on") && pop.querySelector(".own").children.length === 1);
+  press(1, "emo"); const faces = EMO.cells().map((c) => c.b); ok("이모지 창: 바로 남기는 여섯 개와 서버 이모지", !pop.hidden && faces.length === 7 && row(1).classList.contains("on") && EMO.W.react);
   faces[6].fire("click"); await settle(); ok("고르면 남기고 닫힘", pop.hidden && !row(1).classList.contains("on") && JSON.stringify(took()) === JSON.stringify([["room_react", {room: "7", msg_id: 1, emoji: "<:wow:11111>", on: true}]]));
-  press(1, "emo"); press(1, "emo"); ok("다시 누르면 닫힘", pop.hidden); press(1, "emo"); press(2, "emo"); ok("다른 글을 누르면 그 글로 옮김", !pop.hidden && S.pop.id === 2); doc.body.fire("click"); ok("밖을 누르면 닫힘", pop.hidden); press(1, "emo"); pop.fire("click"); ok("창 안을 누르면 그대로", !pop.hidden); doc.body.fire("keydown", {key: "Escape"}); ok("Esc로 닫힘", pop.hidden);
+  press(1, "emo"); press(1, "emo"); ok("다시 누르면 닫힘", pop.hidden); press(1, "emo"); press(2, "emo"); ok("다른 글을 누르면 그 글로 옮김", !pop.hidden && S.pop.id === 2); doc.body.fire("pointerdown"); ok("밖을 누르면 닫힘", pop.hidden); press(1, "emo"); pop.fire("pointerdown"); ok("창 안을 누르면 그대로", !pop.hidden); doc.body.fire("keydown", {key: "Escape"}); ok("Esc로 닫힘", pop.hidden);
   press(1, "emo"); handle({kind: "room_msg", data: msg(3)}); ok("새 글이 와도 창은 그대로", !pop.hidden); handle({kind: "room_set", data: {room: "7", messages: [msg(1, {deleted: true, text: ""})]}}); ok("고르는 사이 지워지면 닫힘", pop.hidden);
-  const at = popAt({left: 0, right: 40, top: 10, bottom: 34}, 252, 120, 320, 300), low = popAt({left: 290, right: 318, top: 280, bottom: 296}, 252, 120, 320, 300); ok("창 밖으로 안 나감", at.left === 8 && at.top === 40 && low.left + 252 <= 312 && low.top === 154, [at, low]);
+  { const row1 = {top: 10, bottom: 34}, a = EMO.spot(row1, 40, true, 320, 600), b = EMO.spot({top: 520, bottom: 560}, 900, false, 1200, 800), c = EMO.spot({top: 280, bottom: 296}, 318, true, 320, 300); ok("창 밖으로 안 나감", a.left === 8 && a.width === 304 && !a.up && b.up && b.left === 556 && b.height === 468 && c.left + c.width <= 312 && c.up && c.height === 264, [a, b, c]); }
 
   // ---- 답장
   took(); const c = S.roomEls.get("7"); press(2, "reply"); ok("답장을 누르면 누구에게인지 보이고 바로 쓸 수 있음", !c.replying.hidden && c.replying.textContent.includes("하늘님에게 답장") && doc.activeElement === c.input);

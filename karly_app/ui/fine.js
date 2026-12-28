@@ -10,7 +10,7 @@ const FINER = (() => {
     ["화면이 넘어갈 때", {menu: "메뉴", tab: "탭", room: "서버 채팅", win: "작은 창", open: "앱을 켤 때", theme: "배경 바꾸기", top: "맨 위로", toast: "아래 알림"}],
     ["목록", {queue: "끌어서 옮기기", drop: "빼기와 되돌리기", mix: "섞기", shape: "카드와 목록", edge: "목록 끝에서 늘어나기"}],
     ["레코드", {rec: "바늘과 돌기", speed: "배속", end: "곡의 끝"}], ["곡이 바뀔 때", {cover: "커버 날아가기", song: "색과 제목", wait: "기다릴 때", lyric: "가사"}],
-    ["채팅과 같이 듣기", {say: "글 보내기", badge: "안 읽은 글", fold: "접고 펴기", share: "송출", cine: "영상 볼 때"}]];
+    ["채팅과 같이 듣기", {say: "글 보내기", emo: "이모지", badge: "안 읽은 글", fold: "접고 펴기", share: "송출", cine: "영상 볼 때"}]];
   const real = (id) => id === "edge" ? /Win/.test(navigator.platform || "") : id === "theme" ? MO.wash.ok : true, ids = (all) => Object.keys(all).filter(real);
   const R = {}, offs = () => new Set(String(S.snap.settings.motion_off || "").split(",").map((x) => x.trim()).filter(Boolean)); let built = false, open = "num", saveT = 0;
   const btn = (html, props) => { const b = el("button", {type: "button", ...props}); b.innerHTML = html; return b; };

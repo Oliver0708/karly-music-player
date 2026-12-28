@@ -11,7 +11,7 @@ Object.defineProperties(Node.prototype, {offsetTop: {get() { return this.up ? th
 S.snap = {settings: {motion_off: ""}, queue: [], next: [], player: {}, order: 1}; const set = (m, off = "") => { doc.documentElement.dataset.motion = m; S.snap.settings.motion_off = off; };
 let n = 0; const ok = (name, c) => { assert(c, name); n++; };
 
-ok("이름이 서른다섯, 서로 다름", MO.NAMES.length === 35 && new Set(MO.NAMES).size === 35);
+ok("이름이 서른여섯, 서로 다름", MO.NAMES.length === 36 && new Set(MO.NAMES).size === 36);
 ok("켜짐", MO.NAMES.every((x) => MO.on(x)) && MO.level() === 1); set("more"); ok("많이", MO.level() === 2); set("off"); ok("끄면 모두 꺼짐", MO.NAMES.every((x) => !MO.on(x) && !MO.has(x))); set("normal", " heart, btn"); ok("이름으로 하나만", !MO.on("heart") && !MO.on("btn") && MO.on("play") && !MO.has("heart"));
 set("normal"); reduce = true; ok("움직임 줄이기가 이김", MO.NAMES.every((x) => !MO.on(x))); reduce = false; doc.hidden = true; ok("창이 숨으면 안 움직이되 모양은 그대로", !MO.on("rec") && MO.has("rec")); doc.hidden = false;
 

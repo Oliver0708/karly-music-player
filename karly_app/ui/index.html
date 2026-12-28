@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="/ui/app.css">
 <link rel="stylesheet" href="/ui/scroll.css">
 <link rel="stylesheet" href="/ui/jacket.css">
+<link rel="stylesheet" href="/ui/emoji.css">
 <link rel="preload" href="/ui/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body class="locked">
@@ -400,10 +401,7 @@
       <div class="chat-head" id="chat-head"></div>
       <div class="chat-log" id="chat-log" aria-live="polite" tabindex="0" aria-label="채팅 글. 위아래 화살표로 글을, 왼쪽 오른쪽 화살표로 버튼을 골라요"></div>
       <button type="button" class="to-end" id="chat-end" hidden></button>
-      <div class="emoji-tray" id="emoji-tray" hidden></div>
-      <div class="chat-draft msg-text" id="chat-draft" aria-label="보낼 모습" hidden></div>
       <form class="chat-form" id="chat-form">
-        <button type="button" class="icon-btn small" data-act="emoji" aria-label="서버 이모지">☺</button>
         <input id="chat-input" type="text" maxlength="500" placeholder="메시지 보내기" autocomplete="off">
         <button class="btn small" type="submit">보내기</button>
       </form>
@@ -416,7 +414,6 @@
 </div>
 
 <!-- 채팅 글에 남길 이모지 고르기 -->
-<div class="react-pop" id="react-pop" role="dialog" aria-label="이모지 남기기" hidden></div>
 
 <!-- 채팅 위의 종 -->
 <div class="more-panel bell-panel" id="bell-panel" role="dialog" aria-label="채팅 알림 소리" hidden><b>채팅 알림 소리</b>
@@ -731,6 +728,7 @@
 <script src="/ui/motion.js"></script>
 <script src="/ui/sky.js"></script>
 <script src="/ui/fine.js"></script>
+<script src="/ui/emoji.js"></script>
 <script src="/ui/app.js"></script>
 <script src="/ui/video.js"></script>
 <script src="/ui/themes.js"></script>
