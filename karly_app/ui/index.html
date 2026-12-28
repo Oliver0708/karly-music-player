@@ -320,6 +320,8 @@
           </ul>
           <p class="muted small">어느 길이든 막히면 다른 길로 다시 찾아요. 지금 곡과 이미 준비한 다음 곡은 그대로이고, 그 뒤부터 바뀌어요.</p></div>
         <label class="check sw-row" id="mp3-row"><span class="ck"><b>곡 메뉴에 'MP3로 저장' 보이기</b><small>내 음악 폴더에 저장하고, 안 골랐으면 다운로드 폴더에 둬요. 저장한 파일은 앱을 지워도 남아요</small></span><input type="checkbox" id="s-mp3"></label>
+        <div class="set-group"><div class="set-label">가사와 건너뛸 구간을 찾는 곳</div>
+          <p class="muted small">가사는 LRCLIB에서 찾고, 한국 노래가 없으면 애플의 곡 검색에서 영어 제목을 알아내 한 번 더 찾아요(곡 이름, 가수를 보내요). 건너뛸 구간과 가사를 맞출 구간은 SponsorBlock에서 찾아요(영상 번호를 그대로 보내지 않아요).</p></div>
       </div>
       <div class="card" id="taste-card">
         <h3>내 취향</h3>
@@ -420,24 +422,31 @@
   <div class="seg" role="group" aria-label="채팅 알림 소리"><button data-act="chat_sound" data-to="off">끄기</button><button data-act="chat_sound" data-to="mine">나에게 온 것만</button><button data-act="chat_sound" data-to="all">모두</button></div>
   <label class="switch"><span><b id="bell-name">이 서버의 소리</b></span><input type="checkbox" id="bell-here"></label>
   <p class="muted small">나에게 온 것: 내 글에 단 답장, 고른 사람끼리의 채팅</p></div>
-<!-- 곡 메뉴: 재생 화면의 점 세 개 버튼 -->
-<div class="more-panel" id="more-panel" role="dialog" aria-label="곡 메뉴" hidden>
-  <div class="more-save"><button class="chip-btn" id="fav-btn" data-act="fav" aria-pressed="false"></button><button class="chip-btn" data-act="open_pl">플레이리스트에 담기</button><button class="chip-btn" id="mp3-btn" data-act="mp3" hidden>MP3로 저장</button><button class="chip-btn" id="stop-btn" data-act="stop_now" hidden>이런 곡은 그만</button><button class="chip-btn" id="watch-btn" data-act="watch_now" hidden>영상으로 보기 (베타)</button></div>
-  <button class="out-row big-ly" id="more-beside" data-act="beside" hidden><b id="more-beside-t">디스코드 옆에 붙이기</b><small id="more-beside-s"></small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
-  <button class="out-row" id="more-out" data-act="outputs"><b>출력 장치</b><small id="more-out-name"></small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
-  <label class="switch"><span><b>연관 재생</b><small id="more-related">대기열이 끝나 가면 비슷한 곡을 이어 붙여요</small></span><input type="checkbox" id="m-related"></label>
-  <label class="switch"><span><b>가사 보기</b><small id="more-lyrics"></small></span><input type="checkbox" id="m-lyrics"></label>
-  <button class="out-row big-ly" id="more-ly" data-act="open_lyrics"><b>가사 크게 보기</b><small></small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
-  <button class="out-row big-ly" id="more-ly-find" data-act="lyric_find"><b>가사 직접 찾기</b><small id="more-ly-own"></small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
-  <div class="sync" id="more-sync" hidden><span id="sync-num">싱크 0초</span>
-    <button class="chip-btn" data-act="lyric_sync" data-ms="-1000" aria-label="가사 1초 빨리">-1</button><button class="chip-btn" data-act="lyric_sync" data-ms="-500" aria-label="가사 0.5초 빨리">-0.5</button><button class="chip-btn" data-act="lyric_sync" data-ms="500" aria-label="가사 0.5초 늦게">+0.5</button><button class="chip-btn" data-act="lyric_sync" data-ms="1000" aria-label="가사 1초 늦게">+1</button><button class="chip-btn" data-act="lyric_sync" data-ms="0">처음</button></div>
-  <label class="switch"><span><b>광고 구간 건너뛰기</b><small id="more-skips">켜면 유튜브 영상의 광고와 음악 아닌 부분을 넘어가요</small></span><input type="checkbox" id="m-skip_sponsors"></label>
-  <label class="switch"><span><b>소리 크기 맞추기</b><small>곡마다 다른 소리 크기를 비슷하게 해요</small></span><input type="checkbox" id="m-even"></label>
-  <div class="speed"><div class="speed-top"><b>배속</b><output id="speed-num" for="speed">보통</output><button class="chip-btn" id="speed-normal" data-act="speed_normal">보통으로</button></div>
-    <input type="range" id="speed" min="0.75" max="2" step="0.05" value="1" aria-label="배속">
-    <div class="speed-scale" aria-hidden="true"><span style="--at:0">0.75</span><span style="--at:.2">1</span><span style="--at:.6">1.5</span><span style="--at:1">2</span></div></div>
-  <label class="switch"><span><b>음정 그대로</b><small>끄면 목소리 높이도 바뀌고, 가장 깨끗해요</small></span><input type="checkbox" id="m-keep_pitch"></label>
-  <p class="muted small">가사는 LRCLIB에서 찾고, 한국 노래가 없으면 애플의 곡 검색에서 영어 제목을 알아내 한 번 더 찾아요(곡 이름, 가수를 보내요). 건너뛸 구간과 가사를 맞출 구간은 SponsorBlock에서 찾아요(영상 번호를 그대로 보내지 않아요).</p>
+<!-- 곡 메뉴: 재생 화면의 점 세 개 버튼. 첫 단은 넘기지 않고 다 보이게, 자세한 것은 두 칸을 펼쳐서(한 번에 하나) -->
+<div class="more-panel song-menu" id="more-panel" role="dialog" aria-label="곡 메뉴" hidden>
+  <div class="more-save"><button class="more-do" id="fav-btn" data-act="fav" aria-pressed="false"><span class="more-ic" id="fav-ic"></span><span id="fav-t">즐겨찾기</span></button><button class="more-do" data-act="open_pl" title="플레이리스트에 담기" aria-label="플레이리스트에 담기"><span class="more-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="M3.9 6.4h16.6M3.9 12h10M3.9 17.6h7"/></g><g class="k"><path d="M17.6 13.6v7M14.1 17.1h7"/></g></svg></span><span>플레이리스트</span></button><button class="more-do" id="mp3-btn" data-act="mp3" hidden><span class="more-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="o"><path d="M4.4 14.6v3.2c0 1.2 1 2.2 2.2 2.2h10.8c1.2 0 2.2-1 2.2-2.2v-3.2z"/></g><g class="x"><path d="M12 3.6v10M8.2 10l3.8 3.8L15.8 10"/></g></svg></span><span id="mp3-t">MP3</span></button><button class="more-do" id="watch-btn" data-act="watch_now" title="영상으로 보기 (베타)" aria-label="영상으로 보기 (베타)" hidden><span class="more-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="o"><rect x="3.4" y="5" width="17.2" height="14" rx="3"/></g><g class="k"><path d="M10.2 9.2v5.6l4.6-2.8z"/></g></svg></span><span>영상 (베타)</span></button></div>
+  <p class="muted small" id="mp3-say" role="status" hidden></p>
+  <div class="more-part"><button class="more-head" data-act="more_part" data-part="ly" aria-expanded="false" aria-controls="more-ly"><b>가사</b><small id="more-ly-sum"></small><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+  <div class="more-body" id="more-ly" role="group" aria-label="가사" hidden>
+    <label class="switch"><span><b>가사 보기</b><small id="more-lyrics"></small></span><input type="checkbox" id="m-lyrics"></label>
+    <button class="out-row big-ly" id="more-ly-big" data-act="open_lyrics"><b>가사 크게 보기</b><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button class="out-row big-ly" id="more-ly-find" data-act="lyric_find"><b>가사 직접 찾기</b><small id="more-ly-own"></small><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+    <div class="sync" id="more-sync" hidden><span id="sync-num">싱크 0초</span>
+      <button class="chip-btn" data-act="lyric_sync" data-ms="-1000" aria-label="가사 1초 빨리">-1</button><button class="chip-btn" data-act="lyric_sync" data-ms="-500" aria-label="가사 0.5초 빨리">-0.5</button><button class="chip-btn" data-act="lyric_sync" data-ms="500" aria-label="가사 0.5초 늦게">+0.5</button><button class="chip-btn" data-act="lyric_sync" data-ms="1000" aria-label="가사 1초 늦게">+1</button><button class="chip-btn" data-act="lyric_sync" data-ms="0">처음</button></div>
+  </div></div>
+  <div class="more-part"><button class="more-head" data-act="more_part" data-part="so" aria-expanded="false" aria-controls="more-so"><b>소리와 배속</b><small id="more-so-sum"></small><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+  <div class="more-body" id="more-so" role="group" aria-label="소리와 배속" hidden>
+    <div class="speed"><div class="speed-top"><b>배속</b><output id="speed-num" for="speed">보통</output><button class="chip-btn" id="speed-normal" data-act="speed_normal">보통으로</button></div>
+      <input type="range" id="speed" min="0.75" max="2" step="0.05" value="1" aria-label="배속">
+      <div class="speed-scale" aria-hidden="true"><span style="--at:0">0.75</span><span style="--at:.2">1</span><span style="--at:.6">1.5</span><span style="--at:1">2</span></div></div>
+    <label class="switch"><span><b>음정 그대로</b><small>끄면 목소리 높이도 바뀌고, 가장 깨끗해요</small></span><input type="checkbox" id="m-keep_pitch"></label>
+    <label class="switch"><span><b>소리 크기 맞추기</b><small>곡마다 다른 소리 크기를 비슷하게 해요</small></span><input type="checkbox" id="m-even"></label>
+    <label class="switch"><span><b>광고 구간 건너뛰기</b><small id="more-skips">유튜브 영상의 광고와 음악 아닌 부분을 넘어가요</small></span><input type="checkbox" id="m-skip_sponsors"></label>
+    <button class="out-row" id="more-out" data-act="outputs"><b>출력 장치</b><small id="more-out-name"></small><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+  </div></div>
+  <div class="more-part more-rel"><label class="switch"><span><b>연관 재생</b><small id="more-related">대기열이 끝나면 비슷한 곡이 나와요</small></span><input type="checkbox" id="m-related"></label>
+  <button class="chip-btn" id="stop-btn" data-act="stop_now" hidden>이런 곡은 그만</button></div>
+  <button class="more-head" id="more-beside" data-act="beside" hidden><b id="more-beside-t">디스코드 옆에 붙이기</b><small id="more-beside-s"></small><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
 </div>
 
 <!-- 출력 장치: 음량 옆의 스피커를 누르면. 좁은 창에서는 곡 메뉴에서 -->

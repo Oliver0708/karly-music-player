@@ -322,13 +322,26 @@ function playIcon(on) {
 function renderMore() {
   const s = S.snap; if (!s?.settings) return;
   const v = s.player.speed || 1, ly = s.lyrics || {state: "off"}, t = cur();
-  const song = t && songOf(t), fav = !!song && favWhere(song).length > 0; $("fav-btn").disabled = !t || t.kind === "stream"; $("fav-btn").replaceChildren(...heartText(fav, fav ? "즐겨찾기에 있어요" : "즐겨찾기에 담기")); $("fav-btn").classList.toggle("on", fav); $("fav-btn").setAttribute("aria-pressed", String(fav)); $("stop-btn").hidden = !t?.auto || t.kind !== "web" || guest(); drawHeart(t);
-  $("watch-btn").hidden = !!watching() || !ytId(t?.page_url); $("mp3-btn").hidden = watching() ? !S.mp3?.busy : !(s.app?.mp3 && s.settings.mp3 && t && t.kind === "web") && !S.mp3?.busy; $("mp3-btn").textContent = S.mp3?.busy ? `${S.mp3.text} 누르면 그만둬요` : "MP3로 저장"; $("mp3-row").hidden = !s.app?.mp3;
+  const song = t && songOf(t), fav = !!song && favWhere(song).length > 0; $("fav-btn").disabled = !t || t.kind === "stream"; if (S.favIc !== fav) $("fav-ic").replaceChildren(heartText(S.favIc = fav, "")[0]); $("fav-t").textContent = fav ? "담았어요" : "즐겨찾기"; $("fav-btn").title = fav ? "즐겨찾기에서 빼기" : "즐겨찾기에 담기"; $("fav-btn").setAttribute("aria-label", $("fav-btn").title);
+  $("fav-btn").classList.toggle("on", fav); $("fav-btn").setAttribute("aria-pressed", String(fav)); $("stop-btn").hidden = !t?.auto || t.kind !== "web" || guest(); drawHeart(t);
+  $("watch-btn").hidden = !!watching() || !ytId(t?.page_url); $("mp3-btn").hidden = watching() ? !S.mp3?.busy : !(s.app?.mp3 && s.settings.mp3 && t && t.kind === "web") && !S.mp3?.busy; $("mp3-t").textContent = S.mp3?.busy ? "그만두기" : "MP3"; $("mp3-btn").classList.toggle("on", !!S.mp3?.busy); $("mp3-btn").title = S.mp3?.busy ? "MP3로 저장하기 그만두기" : "MP3로 저장"; $("mp3-btn").setAttribute("aria-label", $("mp3-btn").title); $("mp3-say").hidden = !S.mp3?.busy; $("mp3-say").textContent = S.mp3?.busy ? S.mp3.text : ""; $("mp3-row").hidden = !s.app?.mp3;
   $("more-btn").classList.toggle("on", v !== 1 || !!s.settings.related);
   for (const k of MORE_CHECKS) $(`m-${k}`).checked = !!s.settings[k];
   $("more-lyrics").textContent = t && s.settings.lyrics ? LYRIC_NOTE[ly.state === "none" && ly.plain?.length ? "plain" : ly.state] || "" : LYRIC_NOTE.off; $("more-ly-find").hidden = !t || !s.settings.lyrics || !["ok", "none"].includes(ly.state); $("more-ly-own").textContent = ly.picked ? "직접 고른 가사예요" : "";
   $("more-sync").hidden = !(s.settings.lyrics && ly.state === "ok"); $("sync-num").textContent = `싱크 ${secs(ly.offset_ms || 0)}`;
-  showSpeed(S.speedPick ?? v); $("m-keep_pitch").disabled = guest(); if (guest()) $("m-keep_pitch").checked = s.player.keep_pitch !== false;      // 같이 듣기의 빠르기와 음정은 만든 사람이 정함
+  $("more-ly-sum").textContent = !s.settings.lyrics ? "꺼 둠" : [ly.state === "ok" && ly.offset_ms ? `싱크 ${secs(ly.offset_ms)}` : "", ly.picked ? "직접 고른 가사" : ""].filter(Boolean).join(", ");
+  showSpeed(S.speedPick ?? v); $("m-keep_pitch").disabled = guest(); if (guest()) $("m-keep_pitch").checked = s.player.keep_pitch !== false; $("more-so-sum").textContent = soundSum();      // 같이 듣기의 빠르기와 음정은 만든 사람이 정함
+}
+// 닫아 둔 '소리와 배속' 칸이 말해 주는 것: 처음과 다르게 해 둔 것만
+function soundSum() {
+  const s = S.snap, v = S.speedPick ?? (s.player.speed || 1), set = s.settings;
+  return [v !== 1 ? `${v}배` : "", (guest() ? s.player.keep_pitch : set.keep_pitch) === false ? "음정 따라감" : "", set.even ? "크기 맞춤" : "", set.skip_sponsors ? "광고 넘김" : ""].filter(Boolean).join(", ");
+}
+// 곡 메뉴의 두 칸. 한 번에 하나만 펼쳐서 메뉴가 길어지지 않게. 연 칸은 메뉴를 닫을 때까지만
+function morePart(name) {
+  S.part = S.part === name ? "" : name || "";
+  for (const h of document.querySelectorAll(".more-head[data-part]")) { const on = h.dataset.part === S.part; h.setAttribute("aria-expanded", String(on)); $(`more-${h.dataset.part}`).hidden = !on; }
+  if (S.part) $(`more-${S.part}`).scrollIntoView?.({block: "nearest"});
 }
 // ---- 배속 막대. 끄는 동안에는 숫자만 바뀌고, 놓거나 잠깐 멈추면 그때 한 번만 소리에 걸림(소리는 바꿀 때마다 그 자리에서 다시 시작하므로)
 function showSpeed(v) {
@@ -348,7 +361,7 @@ async function applySpeed() {
 function openMore(on) {
   const p = $("more-panel"), b = $("more-btn"); if (on === !p.hidden) return;
   if (on) { openOut(false); S.snap?.app?.outputs && call("outputs").then((r) => { if (r.ok) $("more-out-name").textContent = outName(r); }); $("more-out").hidden = !S.snap?.app?.outputs; }
-  p.hidden = !on; b.setAttribute("aria-expanded", String(on)); if (on) hang(p, b);
+  S.part = ""; morePart(""); p.hidden = !on; b.setAttribute("aria-expanded", String(on)); if (on) hang(p, b);
 }
 function hang(p, b) {                       // 버튼에 붙여 펼침
   const r = b.getBoundingClientRect(), st = p.style,
@@ -1995,7 +2008,7 @@ function renderSlim() {
 }
 // 디스코드 옆에 붙이기: 되는 컴퓨터에서만 보임
 function renderBeside() {
-  const b = S.snap?.app?.beside, small = !!b?.small; $("more-beside").hidden = !b; $("more-beside-t").textContent = small ? "원래 크기로" : "디스코드 옆에 붙이기"; $("more-beside-s").textContent = b?.on ? "디스코드를 따라다니는 중" : small ? "" : "좁은 창으로 따라다녀요";
+  const b = S.snap?.app?.beside, small = !!b?.small; $("more-beside").hidden = !b; $("more-beside-t").textContent = small ? "원래 크기로" : "디스코드 옆에 붙이기"; $("more-beside-s").textContent = b?.on ? "붙어 있어요" : small ? "" : "좁은 창으로";
   $("slim-beside").hidden = !small; $("slim-again").hidden = !small || b.on; $("beside-row").hidden = !b; $("beside-btn").textContent = small ? "원래 크기로" : "디스코드 옆에 붙이기";
 }
 function togglePanel(name) { const was = MO.folding(); turnPanel(name); MO.folded(was); }
@@ -2361,7 +2374,7 @@ const ACTIONS = {
   related_on: async () => { const r = await call("save_settings", {changes: {related: true}}); toast(r.ok === false ? r.message : "대기열이 끝나면 비슷한 곡을 이어서 틀어요."); },
   up_look: (a) => { if (a.dataset.to !== upLook()) { const was = MO.shapes($("up-list")); look({up_look: a.dataset.to}); fitNow(); $("up-list").scrollTop = 0; MO.shaped($("up-list"), was); } },
   outputs: () => openOut($("out-panel").hidden),
-  speed_normal: () => pickSpeed(1, 0),
+  speed_normal: () => pickSpeed(1, 0), more_part: (a) => morePart(a.dataset.part),
   mute: () => { const v = Number($("volume").value); setVol(v > 0 ? 0 : S.volBack || 70); },
   fav: () => { const t = cur(); if (t) return toggleFav(songOf(t)); },
   mp3: async () => { if (S.mp3?.busy) return call("stop_mp3"); const r = await call("save_mp3"); toast(r.message); },
