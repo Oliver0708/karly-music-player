@@ -20,6 +20,7 @@ import aiohttp
 
 from . import APP_VERSION, agree, front, genres, media, news, paths, related, search, speaker, sponsor, taste, themes, updater, winapp
 from .access import WHY, Access
+from .along import Along
 from .cache import ImageCache, emoji_url
 from .days import Days
 from .gate import MANY_FAILS, SHARE_REASONS, GateLink, ShareRun, device_name, stop_text
@@ -199,6 +200,7 @@ class Core:
         self.updater = updater.Updater(self.update, self.settings.get, lambda: self.emit("update", self.update),
                                        lambda text: self.emit("toast", {"text": text}), self._sharing,
                                        lambda: self.emit("confirm_update", {}), lambda: self._mp3_stop is not None, self._close_for_update)
+        self.along = Along(self)                  # 다 같이 듣는 동안 내 PC에서도 듣기
         self.together: Optional[dict] = None      # {"guild_id", "run": ShareRun, "phase", ...} 다 같이 듣는 중
         self.share_state: dict = {}
         self._told_next: dict = {"songs": []}     # 디스코드 대기열에 보이라고 칼리에게 알려 둔 다음 곡
@@ -323,6 +325,8 @@ class Core:
             self.emit("tick", {"player": {**self._player_state(), **loud}, "together": self._together_public(),
                                "presence": self.presence.status, "today_ms": self.days.today_ms()})
             self._plan_fade()
+            if self.together:
+                self.along.look()
             self._look_loudness()
             self._count_plays()
             self.showing.tick()
@@ -674,7 +678,9 @@ class Core:
             if held:                                        # 미리 풀던 다음 곡: 차례가 되면 새 주소로
                 media.forget_address(t)
                 self._plan_fade()
-            elif gen == self.player.gen and self.current is t and not self.together:
+            elif gen == self.player.gen and self.together:
+                self.along.broke()
+            elif gen == self.player.gen and self.current is t:
                 asyncio.ensure_future(self._open_again(t, pos_ms, e.why))
         self.loop.call_soon_threadsafe(go)
 
@@ -1328,6 +1334,7 @@ class Core:
 
     def _apply_speed(self, speed: float) -> None:
         keep = self.settings.get("keep_pitch")
+        self.along.speed(speed, keep)
         self.player.set_speed(speed, keep)
         run = self.together.get("run") if self.together else None
         if run:
@@ -1945,10 +1952,7 @@ class Core:
         self._prep_gen = getattr(self, "_prep_gen", 0) + 1      # 혼자 듣기를 준비 중이었으면 그만둠
         self.preparing = ""
         start = self.player.position_ms if self.player.track is self.current else 0
-        if not self.settings.get("hear_while_sharing"):
-            self.player.stop()                      # 앱 소리는 꺼서 통화방 소리와 두 번 들리지 않게
-        elif self.player.track:
-            self.player.plan_fade(self.player.track, None)      # 공유 중에는 순서를 송출 쪽이 정함
+        self.player.stop()                          # 두 번 들리지 않게. 내 PC에서도 듣기를 켰으면 통화방에서 소리가 날 때 같이 시작함(along.py)
         if not self.rooms.on:                       # 서버별 채팅방이 있으면 이미 들어가 있음
             await self.join_chat(guild_id)
         await self._share_current(start)
@@ -1999,6 +2003,8 @@ class Core:
         elif old and old.phase == "karly":                  # 칼리가 틀고 있는 것은 두고 연결만 정리
             old.replaced = True
             await old.leave()
+        if not follows:
+            self.along.stop()                               # 저절로 끝난 곡은 마지막 소리까지. 넘긴 곡은 통화방처럼 바로 끊음
         self._prep_gen = gen = getattr(self, "_prep_gen", 0) + 1
         if t.kind == "web" and not t.found_at:              # 목록에서 온 곡: 열리는지부터 봄(칼리에게 못 여는 곡을 알리지 않게)
             self._busy("음원을 준비하는 중…")
@@ -2036,6 +2042,8 @@ class Core:
                        fade_ms=media.fade_ms(self.settings.get("fade_s"), t, speed=self.player.speed), fade_in=follows,
                        speed=self.player.speed, keep_pitch=self.player.keep_pitch)
         self.together["run"] = run
+        run.on_load = lambda pos: self.along.load(run, pos)
+        run.on_begin = lambda pos, when: self.along.begin(run, pos, when)
         run.start()
         asyncio.create_task(self._after_run(run))
         self.emit("together", self._together_public())
@@ -2054,6 +2062,7 @@ class Core:
         run = self.together.get("run") if self.together else None
         if data.get("phase") == "karly" and run and run.phase == "karly" and not run.replaced and "take_back" in self.features:
             self.together.update(can_resend=True, message=BACK_TEXT)
+        self.along.look()
         self.emit("together", self._together_public())
         if data.get("phase") == "karly" and data.get("now", {}).get("by") == "karly":
             self.emit("toast", {"text": "칼리가 이 곡을 이어서 직접 틀어요."})
@@ -2178,6 +2187,7 @@ class Core:
             return
         pos = self.together["run"].played_ms if self.together.get("run") and not rewind else 0
         self.together = None
+        self.along.stop()
         self._tell_next()
         self.emit("together", None)
         self.carry.tell()
@@ -2690,6 +2700,9 @@ class Core:
             await self.updater.auto_changed()
         if "yt_route" in changes:
             self._route_changed()
+        if "hear_while_sharing" in changes:
+            self.along.look()
+            asyncio.ensure_future(self.along.join())
         if "skip_sponsors" in changes:
             await self._skips_changed()
         if "discord_start" in changes:

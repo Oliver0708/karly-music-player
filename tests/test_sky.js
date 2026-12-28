@@ -9,7 +9,7 @@ function mk() {
     append(...x) { this.children.push(...x); }, prepend() {}, replaceChildren() {}, remove() {}, on: {}, addEventListener(k, f) { this.on[k] = f; }, setAttribute(k, v) { this[k] = v; }, getAttribute() { return null; }, removeAttribute() {}, querySelector: () => mk(), querySelectorAll: () => [], focus() {}, scrollTo() {}, contains: () => false, getContext() { drawn++; return g2d(); }};
 }
 const root = mk(); root.style = {setProperty: (k, v) => { vars[k] = v; }, removeProperty: (k) => { delete vars[k]; }};
-const document = {hidden: false, getElementById: (id) => els[id] ??= mk(), createElement: mk, createTextNode: (t) => t, addEventListener() {}, querySelectorAll: () => [], querySelector: () => mk(), body: mk(), documentElement: root};
+const document = {hidden: false, getElementById: (id) => els[id] ??= mk(), createElement: mk, createElementNS: mk, createTextNode: (t) => t, addEventListener() {}, querySelectorAll: () => [], querySelector: () => mk(), body: mk(), documentElement: root};
 class Day extends Date { getHours() { return Math.floor(clock / 60); } getMinutes() { return clock % 60; } }
 const ctx = {document, Date: Day, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: (f, ms) => { ticks.push([f, ms]); return ticks.length; }, clearInterval: (n) => stopped.push(n), clearTimeout() {}, fetch: async () => ({json: async () => ({ok: true})}),
   window: {innerWidth: 1200, innerHeight: 750, devicePixelRatio: 1, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};

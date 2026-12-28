@@ -24,7 +24,7 @@ def check(n, ok, d=""): print("통과" if ok else "실패", n, "" if ok else d, 
 if not mp3.can_encode(): print("이 PC의 ffmpeg에는 MP3 만들기가 없음"); sys.exit(1)
 T = Track("노래: 하나/둘?", "가수", "앨범", 3000, kind="web", page_url="https://www.youtube.com/watch?v=abcdefghijk"); out = Path(H) / "내 음악"; art = str(ROOT / "tests/data/red900.png")
 left = lambda: [p.name for p in paths.cache_dir().glob("mp3-*")] + [p.name for p in out.glob("*part")]
-check("파일 이름: 쓸 수 없는 글자를 뺌", mp3.file_name(T) == "가수 - 노래 하나 둘" and mp3.file_name(Track("CON")) == "CON_" and mp3.file_name(Track("///")) == "Karly" and len(mp3.file_name(Track("가" * 500))) == 120 and mp3.file_name(Track("가수 - 곡", "가수")) == "가수 - 곡" and ".." not in mp3.file_name(Track("../../x")), mp3.file_name(Track("../../x")))
+check("파일 이름: 쓸 수 없는 글자를 뺌", mp3.file_name(T) == "가수 - 노래 하나 둘" and mp3.file_name(Track("CON")) == "CON_" and mp3.file_name(Track("///")) == "Maru" and len(mp3.file_name(Track("가" * 500))) == 120 and mp3.file_name(Track("가수 - 곡", "가수")) == "가수 - 곡" and ".." not in mp3.file_name(Track("../../x")), mp3.file_name(Track("../../x")))
 said = []; p = mp3.save(T, out, art, threading.Event(), said.append); q = probe_file(str(p))
 check("저장: 진짜 MP3, 제목과 가수와 커버", p.name == "가수 - 노래 하나 둘.mp3" and q.title == T.title and q.artist == "가수" and q.album == "앨범" and abs(q.duration_ms - 3000) < 120 and q.fmt.startswith("MP3") and b"APIC" in p.read_bytes()[:4096], q)
 check("얼마나 받았는지 알림, 임시 파일은 안 남음", any("50%" in s for s in said) and not left(), said); b = p.read_bytes(); p2 = mp3.save(T, out, None, threading.Event()); check("있는 파일은 덮어쓰지 않음", p2.name.endswith("(2).mp3") and p.read_bytes() == b)

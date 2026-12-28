@@ -33,6 +33,7 @@ log = logging.getLogger("karly.gate")
 VER = {"proto": PROTO, "app_version": APP_VERSION}
 HEADER = struct.Struct(">II")
 FRAME_MS = 20
+START_FRAMES = 30              # 칼리는 0.6초 분량이 모이면 틀기 시작함
 PREBUFFER_FRAMES = 50          # 처음 1초 분량은 한꺼번에 보내 칼리 버퍼를 채움
 BLOCKED = 4003                 # 접속구가 여러 번 틀린 곳을 잠시 막을 때의 닫는 번호
 DENIED_S = 60.0                # 쓸 수 없다는 답을 받은 뒤 다시 물어보는 간격(허가되면 저절로 열리게)
@@ -462,6 +463,10 @@ class ShareRun:
         self.broke_at = 0.0          # 끊겼거나 칼리가 이어받은 때
         self.replaced = False        # 앱이 다른 곡으로 바꾸거나 끝내려고 멈춘 곡
         self._seek_to: Optional[int] = None
+        # 내 PC에서도 듣기(along.py)에 알려 줌: 곧 이 자리부터 나감, 이 자리의 소리가 이때 통화방에서 남
+        self.on_load: Callable[[int], None] = lambda pos: None
+        self.on_begin: Callable[[int, float], None] = lambda pos, when: None
+        self._begun, self._from = False, int(start_ms)
         self._ok = asyncio.Event()
         self._done = asyncio.Event()
         self.task: Optional[asyncio.Task] = None
@@ -685,6 +690,8 @@ class ShareRun:
                 await self._find()
                 if self._stop:
                     return
+                if not self._begun:
+                    self.on_load(pos)
                 await self._send_from(pos, fade_in_s)
                 return
             except AudioError as e:
@@ -706,13 +713,19 @@ class ShareRun:
                 await self.stop()
                 return
 
+    def _tell_begin(self) -> None:
+        if not self._begun:
+            self._begun = True
+            self.on_begin(self._from, max(self._t0, time.monotonic()))
+
     async def _move(self) -> int:
         pos_ms, self._seek_to = self._seek_to, None
         self.played_ms = self.sent_ms = pos_ms
         self._mark(pos_ms, False)
         self._old_pongs = self._pings
-        self._seq, self._t0 = 0, time.monotonic()
+        self._seq, self._t0, self._begun = 0, time.monotonic(), False
         await self._send({"type": "seek", "pos_ms": pos_ms})
+        self.on_load(pos_ms)
         return pos_ms
 
     async def _send_from(self, pos_ms: int, fade_in_s: float) -> None:
@@ -721,6 +734,8 @@ class ShareRun:
             if self._seek_to is not None:                # 음원을 찾는 동안 자리를 옮김
                 pos_ms = await self._move()
             first = self._seq
+            if not first:
+                self._from = pos_ms
             restarted = False
             fades = (fade_in_s, self.half_s) if self.half_s else ()
             fade_in_s = 0.0                              # 자리를 옮긴 뒤에는 바로 제 크기로
@@ -762,9 +777,12 @@ class ShareRun:
                 await self.ws.send_bytes(HEADER.pack(self._seq, line.at(n * FRAME_MS)) + opus)
                 self.sent_ms = line.at((n + 1) * FRAME_MS)
                 self._seq += 1
+                if self._seq == START_FRAMES:
+                    self._tell_begin()
             if restarted:
                 continue
             if not self._stop:
+                self._tell_begin()                           # 모을 만큼도 안 되는 짧은 곡
                 await self._send({"type": "eof"})            # 끝까지 보냄. 칼리가 다 틀면 finished가 옴
             break
 

@@ -149,7 +149,8 @@ function renderNow() {
   else { ci.hidden = bi.hidden = true; ci.removeAttribute("src"); bi.removeAttribute("src"); S.glow = false; noTint(); }
   showGlow();
   const b = $("np-badges"); b.replaceChildren();
-  if (S.songId !== t?.id) { S.songAt = S.songId === undefined ? 0 : Date.now(); S.songId = t?.id ?? null; }      // 막 바뀐 곡이면 준비한다는 소식이 곧 옴
+  if (S.songId !== t?.id) { for (const n of document.querySelectorAll("#cover-label .was")) n.remove();      // 앞 곡의 커버를 덮어 둔 것. 움직임이 어떻게 끝났든, 어느 화면에서 바꿨든 새 곡에는 안 남음
+    S.songAt = S.songId === undefined ? 0 : Date.now(); S.songId = t?.id ?? null; }      // 막 바뀐 곡이면 준비한다는 소식이 곧 옴
   const soon = t && !s.together && t.kind === "web" && (s.player.preparing || Date.now() - S.songAt < 600 || (s.player.playing && !t.fmt));
   const later = (text, extra = "") => { if (soon) b.append(el("span", {class: `badge later${extra}`, "aria-hidden": "true", text})); };      // 열고 나면 나올 딱지의 자리를 미리 비워 둠
   if (t) {

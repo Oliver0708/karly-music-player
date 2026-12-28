@@ -56,7 +56,7 @@ if sys.platform != "win32":
     sys.modules.update({"System": System, "System.Windows": Win, "System.Windows.Forms": Forms, "System.Drawing": Draw}); down = [0]
     N.WIN, N.MAC = True, False; k = K32(); A._k32 = lambda: k
     show = N.attach(w, True, lambda: did.append("quit")); w.events.before_show.fire(); icon = N._icon
-    check("윈도우: 아이콘이 생김", icon.Visible and icon.Icon == ("icon-violet.ico", 16) and form.Icon == ("icon-violet.ico", 0) and icon.Text == "Karly Music Player" and N.window_args(True) == {"hidden": True} and N.window_args(False) == {})
+    check("윈도우: 아이콘이 생김", icon.Visible and icon.Icon == ("icon-violet.ico", 16) and form.Icon == ("icon-violet.ico", 0) and icon.Text == "Maru" and N.window_args(True) == {"hidden": True} and N.window_args(False) == {})
     real, Draw.Icon = Draw.Icon, None; other = NS(Icon="그림", FormClosing=Ev(), FormClosed=Ev()); N._tray(NS(native=other), show, None, lambda: "violet"); check("윈도우: 그림을 못 읽어도 아이콘은 있음", N._icon.Icon == "그림" and N._icon.Visible and len(bad) == 1, bad); bad.clear(); N._icon = icon; Draw.Icon = real
     now = ["bright"]; N.set_picture(w, lambda: now[0]); check("윈도우: 고른 그림이 창과 작은 아이콘에", form.Icon == ("icon-bright.ico", 0) and icon.Icon == ("icon-bright.ico", 16) and not bad, bad)
     now[0] = "없는것"; N.set_picture(w, lambda: now[0]); check("윈도우: 못 읽으면 처음 그림", form.Icon == ("icon-violet.ico", 0) and icon.Icon == ("icon-violet.ico", 16) and len(bad) == 1, bad); bad.clear()
