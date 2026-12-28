@@ -31,7 +31,7 @@ const MOODS = (() => {
       seg("커버", [["", "첫 곡 커버", async () => { if (!m.own) return; if (m.bg === "cover" && first) await send(home, first, false); else await set(home, {own: false, ...(m.bg === "cover" ? {bg: ""} : {})}); }], ["own", m.own ? "다른 사진" : "내 사진", () => pick(home)]], m.own ? "own" : ""),
       seg("배경", [["", "내 화면 그대로", () => set(home, {bg: ""})], ["color", "색", () => { if (bg !== "color") set(home, {bg: COLORS[1][0]}); }], ["cover", "이 커버로", () => (m.own ? set(home, {bg: "cover"}) : send(home, first, false)), !m.own && !first ? "첫 곡의 커버를 아직 몰라요. 한 번 듣거나 내 사진을 골라 주세요." : ""]], bg));
     if (bg === "color") box.append(dots(COLORS, m.bg, "배경 색", (c) => set(home, {bg: c}))); box.append(seg("포인트 색", [["", "내 화면 그대로", () => set(home, {accent: ""})], ["color", "색", () => { if (!m.accent) set(home, {accent: POINTS[0][0]}); }]], m.accent ? "color" : "")); if (m.accent) box.append(dots(POINTS, m.accent, "포인트 색", (c) => set(home, {accent: c})));
-    if (S.snap.settings.moods === false) box.append(el("p", {class: "muted small", text: "설정의 내 테마에서 플레이리스트의 분위기 쓰기를 꺼 두어서, 곡을 틀어도 바뀌지 않아요."}));
+    if (S.snap.settings.moods === false) box.append(el("p", {class: "muted small", text: "설정의 화면에서 플레이리스트의 분위기 쓰기를 꺼 두어서, 곡을 틀어도 바뀌지 않아요."}));
     box.append(el("div", {class: "row"}, el("button", {type: "button", class: "btn small", "data-fk": "mood|done", text: "다 됐어요", onclick: () => { S.moodSee = ""; renderPick(); moodCheck(true); }}), any ? el("button", {type: "button", class: "btn ghost small", "data-fk": "mood|drop", text: "분위기 빼기", onclick: () => call("mood_drop", {home})}) : "")); return box;
   }
   return {button, card, cover, url, ref};

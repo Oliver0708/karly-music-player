@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="/ui/app.css">
 <link rel="stylesheet" href="/ui/scroll.css">
 <link rel="stylesheet" href="/ui/jacket.css">
+<link rel="stylesheet" href="/ui/set.css">
 <link rel="stylesheet" href="/ui/emoji.css">
 <link rel="preload" href="/ui/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
 </head>
@@ -240,147 +241,168 @@
     </section>
 
     <section class="view" id="view-settings" hidden>
-      <h2>설정</h2>
-      <div class="card">
-        <h3>내 연결</h3>
-        <p class="set-conn"><span class="dot" id="set-dot"></span><b id="set-conn"></b></p>
-        <div class="row" id="again-row" hidden><button class="btn ghost" data-act="reconnect">다시 연결</button><span class="muted small" id="again-text" role="status"></span></div>
-        <div class="row" id="account-row"></div>
-        <label>이 기기 이름<span class="field"><input id="s-device_name" type="text" placeholder="예: 내 노트북"><button class="btn ghost" data-act="save_field" data-key="device_name">저장</button></span></label>
+      <div class="set-stick"><button class="icon-btn" id="set-back" data-act="set_home" aria-label="설정 목록으로" title="설정 목록으로" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button></div>
+      <div class="set-top"><h2 id="set-title" tabindex="-1">설정</h2><input id="set-find" type="search" placeholder="설정 찾기" aria-label="설정 찾기" autocomplete="off"></div>
+      <div id="set-home" class="set-home">
+        <button class="set-go" data-act="set_open" data-pane="me"><span class="set-ic me"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.6" r="3.6"/><path d="M5 19.4c.6-3.500 3.400-5.400 7-5.400s6.400 1.900 7 5.400"/></svg></span><span class="ck"><b>내 계정</b><small id="me-say">연결, 로그인, 기기 이름</small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+        <button class="set-go" data-act="set_open" data-pane="look"><span class="set-ic look"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.200a7.800 7.800 0 1 0 0 15.600c1.500 0 1.900-1 1.500-2-.5-1.300.2-2.400 1.600-2.400h1.700c1.800 0 3-1.300 3-3.200 0-4.500-3.500-8-7.800-8z"/><path d="M8 11.200h.01M11 8h.01M15.200 8.800h.01"/></svg></span><span class="ck"><b>화면</b><small>배경, 색, 글자, 움직임, 테마</small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+        <button class="set-go" data-act="set_open" data-pane="sound"><span class="set-ic sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 13v-2M8.300 16.200V7.800M12 19V5M15.700 16.200V7.800M19.500 13v-2"/></svg></span><span class="ck"><b>소리와 재생</b><small>겹치기, 소리 크기, 취향, 유튜브</small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+        <button class="set-go" data-act="set_open" data-pane="party"><span class="set-ic party"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14.500V12a7 7 0 0 1 14 0v2.500"/><path d="M5 14h2.600v5H6.500A1.500 1.500 0 0 1 5 17.500zM19 14h-2.600v5h1.100a1.500 1.500 0 0 0 1.500-1.500z"/></svg></span><span class="ck"><b>다 같이 듣기</b><small>원음으로 듣기, 이어 듣기, 내 PC의 곡</small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+        <button class="set-go" data-act="set_open" data-pane="seen"><span class="set-ic seen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.500 12s3.200-6.200 8.500-6.200 8.500 6.200 8.500 6.200-3.200 6.200-8.500 6.200S3.500 12 3.500 12z"/><circle cx="12" cy="12" r="2.500"/></svg></span><span class="ck"><b>친구에게 보이는 것</b><small>앱을 켠 것, 듣는 곡, 입장 요청</small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+        <button class="set-go" data-act="set_open" data-pane="chat"><span class="set-ic chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.500h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4 3.300v-3.300H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z"/><path d="M8 9.500h8M8 12.700h5"/></svg></span><span class="ck"><b>채팅과 링크</b><small>알림 소리, 미리보기, 링크 모양</small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+        <button class="set-go" data-act="set_open" data-pane="app"><span class="set-ic app"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.800" y="5" width="16.400" height="14" rx="2.200"/><path d="M3.800 9.200h16.400M6.700 7.100h.01M9.200 7.100h.01"/></svg></span><span class="ck"><b>앱과 창</b><small>켜고 닫기, 작은 플레이어, 새 버전</small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+        <button class="set-go" data-act="set_open" data-pane="store"><span class="set-ic store"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6.500" rx="7" ry="2.700"/><path d="M5 6.500v11c0 1.500 3.100 2.700 7 2.700s7-1.200 7-2.700v-11M5 12c0 1.500 3.100 2.700 7 2.700s7-1.200 7-2.700"/></svg></span><span class="ck"><b>저장 공간과 지우기</b><small>캐시, 이 PC에서 모두 지우기</small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
       </div>
-      <div class="card">
-        <h3>내 테마</h3>
-        <ul class="themes" id="themes"></ul>
-        <div class="row"><button class="btn ghost" id="theme-copy" data-act="theme_copy">지금 모습 코드 복사</button><button class="btn ghost" data-act="theme_get">코드로 받기</button></div>
-        <p class="muted small">배경, 포인트 색, 재생 화면 모양, 앱 아이콘과 세밀하게에서 고른 모습을 함께 저장해요. 글자 크기와 움직임은 안 바뀌어요. 사진은 코드에 들어가지 않아요.</p>
-        <label class="check sw-row"><span class="ck"><b>플레이리스트의 분위기 쓰기</b></span><input type="checkbox" id="s-moods"></label>
-        <p class="muted small">플레이리스트를 열고 분위기를 누르면 목록마다 배경과 포인트 색을 정할 수 있어요.</p>
+      <div class="pane" id="set-me" data-pane="me" data-name="내 계정" hidden>
+        <h3 class="pane-h">내 계정</h3>
+        <div class="card sect">
+          <div class="si set-group" data-words="연결 다시 연결 칼리"><div class="set-line"><p class="set-conn"><span class="dot" id="set-dot"></span><b id="set-conn"></b></p><span class="row" id="again-row" hidden><button class="btn ghost small" data-act="reconnect">다시 연결</button></span></div><span class="muted small" id="again-text" role="status"></span></div>
+          <div class="si set-group" data-words="로그인 로그아웃 계정"><div class="set-line" id="account-row"></div></div>
+          <div class="si"><label>이 기기 이름<span class="field"><input id="s-device_name" type="text" placeholder="예: 내 노트북"><button class="btn ghost" data-act="save_field" data-key="device_name">저장</button></span></label></div>
+        </div>
       </div>
-      <div class="card">
-        <h3>화면</h3>
-        <div class="set-group">
+      <div class="pane" id="set-look" data-pane="look" data-name="화면" hidden>
+        <h3 class="pane-h">화면</h3>
+        <div class="card sect"><h4>색과 모양</h4>
+          <div class="si set-group" data-words="배경 색 하늘 사진 시간 따라 흐리게 바탕">
         <div class="set-label">배경</div>
         <div class="seg" role="group" aria-label="배경 종류">
           <button data-act="bg_mode" data-mode="default">기본</button><button data-act="bg_mode" data-mode="color">색</button><button data-act="bg_mode" data-mode="sky">하늘</button><button data-act="bg_mode" data-mode="image">사진</button>
         </div>
         <div id="bg-color-row" class="swatches" hidden></div>
         <div id="sky-row" class="sky-row" hidden>
-          <label class="check sw-row"><span class="ck"><b>시간 따라 바뀌기</b></span><input type="checkbox" id="s-sky_clock"></label>
+          <label class="check sw-row" for="s-sky_clock"><span class="ck"><b>시간 따라 바뀌기</b></span><input type="checkbox" id="s-sky_clock"></label>
           <p class="muted small" id="sky-note" hidden>이 컴퓨터의 시계에 맞춰 천천히 바뀌어요. 아래에서 하나를 고르면 그 하늘로 멈춰요.</p>
           <div id="skies" class="skies" role="group" aria-label="하늘"></div>
         </div>
         <div id="bg-image-row" class="bg-image-row" hidden>
           <div class="row"><button class="btn ghost" data-act="pick_bg">다른 사진 고르기</button><button class="btn ghost" data-act="clear_bg">사진 빼기</button></div>
-          <label class="check sw-row"><span class="ck"><b>사진 흐리게</b></span><input type="checkbox" id="s-bg_blur"></label>
+          <label class="check sw-row" for="s-bg_blur"><span class="ck"><b>사진 흐리게</b></span><input type="checkbox" id="s-bg_blur"></label>
         </div>
-        </div>
-        <input type="file" id="bg-file" accept="image/*" hidden><input type="file" id="mood-file" accept="image/*" hidden>
-        <div class="set-group"><div class="set-label">포인트 색</div>
+        </div><input type="file" id="bg-file" accept="image/*" hidden><input type="file" id="mood-file" accept="image/*" hidden>
+          <div class="si set-group" data-words="강조 색"><div class="set-label">포인트 색</div>
           <div class="seg" role="group" aria-label="포인트 색"><button data-act="taste" data-set="accent" data-v="">기본</button><button data-act="taste" data-set="accent" data-v="color">색</button><button data-act="taste" data-set="accent" data-v="cover">앨범 색</button></div>
           <div id="accent-row" class="swatches" hidden></div>
           <p class="muted small" id="accent-note" hidden>곡이 바뀌면 앨범커버에서 색을 가져와요. 흑백 커버는 은색, 커버가 없는 곡은 기본 색이에요.</p></div>
-        <div class="set-group"><div class="set-label">재생 화면 모양</div>
+          <div class="si set-group" data-words="레코드 커버"><div class="set-label">재생 화면 모양</div>
           <div class="seg" role="group" aria-label="재생 화면 모양"><button data-act="taste" data-set="now_shape" data-v="record">레코드</button><button data-act="taste" data-set="now_shape" data-v="square">네모 커버</button><button data-act="taste" data-set="now_shape" data-v="cover">커버만 크게</button></div></div>
-        <div class="set-group"><div class="set-label">움직임</div>
-          <div class="seg" role="group" aria-label="움직임"><button data-act="taste" data-set="motion" data-v="off">끄기</button><button data-act="taste" data-set="motion" data-v="normal">보통</button><button data-act="taste" data-set="motion" data-v="more">많이</button></div>
-          <p class="muted small">끄기를 고르면 레코드도 멈춰요. 지나가는 소식은 아래에서 따로 꺼요.</p></div>
-        <div class="set-pair">
+          <div class="si set-group"><div class="set-label">앱 아이콘</div><div class="icons" role="group" aria-label="앱 아이콘"><button data-act="taste" data-set="app_icon" data-v="violet"><svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="url(#ic-dark)"/><use href="#ic-disc"/><circle cx="256" cy="256" r="132" fill="url(#ic-violet)"/><use href="#ic-bars"/></svg>보라</button><button data-act="taste" data-set="app_icon" data-v="pink"><svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="url(#ic-dark)"/><use href="#ic-disc"/><circle cx="256" cy="256" r="132" fill="url(#ic-pink)"/><use href="#ic-bars"/></svg>분홍보라</button><button data-act="taste" data-set="app_icon" data-v="bright"><svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="url(#ic-pink)"/><use href="#ic-disc"/><circle cx="256" cy="256" r="132" fill="url(#ic-pink)"/><use href="#ic-bars"/></svg>밝은 바탕</button></div><p class="muted small">앱이 켜져 있는 동안 바뀌어요. <button type="button" class="why" aria-expanded="false">자세히</button></p><p class="muted small why-t" hidden>시작 메뉴와 꺼 둔 앱의 그림은 보라 그대로예요.</p></div>
+        </div>
+        <div class="card sect"><h4>글자와 움직임</h4>
+          <div class="si" data-words="글씨 크기"><div class="set-pair">
           <div class="set-group"><div class="set-label">제목 글자</div>
             <div class="seg" role="group" aria-label="제목 글자 크기"><button data-act="taste" data-set="title_size" data-v="s">작게</button><button data-act="taste" data-set="title_size" data-v="m">보통</button><button data-act="taste" data-set="title_size" data-v="l">크게</button><button data-act="taste" data-set="title_size" data-v="xl">아주 크게</button></div></div>
           <div class="set-group"><div class="set-label">가사 글자</div>
             <div class="seg" role="group" aria-label="가사 글자 크기"><button data-act="taste" data-set="lyric_size" data-v="s">작게</button><button data-act="taste" data-set="lyric_size" data-v="m">보통</button><button data-act="taste" data-set="lyric_size" data-v="l">크게</button><button data-act="taste" data-set="lyric_size" data-v="xl">아주 크게</button></div></div>
+        </div></div>
+          <div class="si set-group" data-words="애니메이션 효과"><div class="set-label">움직임</div><div class="seg" role="group" aria-label="움직임"><button data-act="taste" data-set="motion" data-v="off">끄기</button><button data-act="taste" data-set="motion" data-v="normal">보통</button><button data-act="taste" data-set="motion" data-v="more">많이</button></div><p class="muted small">끄기를 고르면 레코드도 멈춰요.</p></div>
         </div>
-        <div class="set-group"><div class="set-label">앱 아이콘</div>
-          <div class="icons" role="group" aria-label="앱 아이콘"><button data-act="taste" data-set="app_icon" data-v="violet"><svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="url(#ic-dark)"/><use href="#ic-disc"/><circle cx="256" cy="256" r="132" fill="url(#ic-violet)"/><use href="#ic-bars"/></svg>보라</button><button data-act="taste" data-set="app_icon" data-v="pink"><svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="url(#ic-dark)"/><use href="#ic-disc"/><circle cx="256" cy="256" r="132" fill="url(#ic-pink)"/><use href="#ic-bars"/></svg>분홍보라</button><button data-act="taste" data-set="app_icon" data-v="bright"><svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="url(#ic-pink)"/><use href="#ic-disc"/><circle cx="256" cy="256" r="132" fill="url(#ic-pink)"/><use href="#ic-bars"/></svg>밝은 바탕</button></div>
-          <p class="muted small">앱이 켜져 있는 동안 바뀌어요. 시작 메뉴와 꺼 둔 앱의 그림은 보라 그대로예요.</p></div>
-        <div class="row" id="beside-row" hidden><button class="btn small ghost" id="beside-btn" data-act="beside">디스코드 옆에 붙이기</button><span class="muted small">좁은 창으로 디스코드 옆을 따라다녀요. 창을 끌어 옮기면 떨어져요.</span></div>
-        <label class="check sw-row" id="own-bar-row" hidden><span class="ck"><b>맨 위 창틀을 앱 색으로 그리기</b></span><input type="checkbox" id="s-own_bar"></label>
-        <p class="muted small" id="own-bar-why" hidden>이 컴퓨터에서는 원래 창틀로 보여요.</p>
-        <div class="set-group" id="close-row" hidden><div class="set-label">창을 닫으면</div>
-          <div class="seg" role="group" aria-label="창을 닫으면"><button data-act="close_to" data-to="">물어보기</button><button data-act="close_to" data-to="tray">창만 닫기</button><button data-act="close_to" data-to="quit">완전히 종료</button></div></div>
-        <div class="set-group" id="mini-row" hidden><div class="set-label">작은 플레이어 크기</div>
-          <div class="seg" role="group" aria-label="작은 플레이어 크기"><button data-act="mini_size" data-to="small">작게</button><button data-act="mini_size" data-to="big">크게</button></div>
-          <p class="muted small">시계 옆의 {앱} 아이콘을 누르면 나오는 플레이어예요.</p></div>
-        <label class="check sw-row"><span class="ck"><b>맨 아래에 소식 보이기</b></span><input type="checkbox" id="s-ticker"></label>
-        <label class="check sw-row"><span class="ck"><b>채팅 위에 안내 한 줄 보이기</b></span><input type="checkbox" id="s-chat_tip"></label>
-        <div class="row"><button class="btn ghost" data-act="arrange">메뉴와 칸 옮기기</button><button class="btn ghost" data-act="fine">세밀하게</button><button class="btn ghost" data-act="look_start">화면을 처음 모양으로</button></div>
-        <p class="muted small">글씨가 안 보일 만큼 바뀌었으면 Ctrl+Alt+0(맥은 ⌘⌥0)을 눌러도 처음 모양으로 돌아와요.</p>
+        <div class="card sect"><h4>내 테마</h4>
+          <div class="si" data-words="테마 코드 저장 공유"><ul class="themes" id="themes"></ul><div class="row"><button class="btn ghost" id="theme-copy" data-act="theme_copy">지금 모습 코드 복사</button><button class="btn ghost" data-act="theme_get">코드로 받기</button></div><p class="muted small">지금 모습을 짧은 코드로 친구와 나눠요. <button type="button" class="why" aria-expanded="false">자세히</button></p><p class="muted small why-t" hidden>배경, 포인트 색, 재생 화면 모양, 앱 아이콘과 세밀하게에서 고른 모습을 함께 저장해요. 글자 크기와 움직임은 안 바뀌어요. 사진은 코드에 들어가지 않아요.</p></div>
+          <div class="si"><label class="check sw-row" for="s-moods"><span class="ck"><b id="n-moods">플레이리스트의 분위기 쓰기</b><small>목록마다 배경과 포인트 색을 따로 정해요 <button type="button" class="why" aria-expanded="false">자세히</button></small></span><input type="checkbox" id="s-moods" aria-labelledby="n-moods"></label><p class="muted small why-t" hidden>플레이리스트를 열고 분위기를 누르면 정할 수 있어요.</p></div>
+        </div>
+        <div class="card sect"><h4>더 바꾸기</h4>
+          <div class="si" data-words="소식 보이기 왼쪽 메뉴 탭 채팅 칸"><button class="set-go" data-act="arrange"><span class="ck"><b>메뉴와 칸 옮기기</b><small>순서 바꾸기, 숨기기, 맨 아래 소식 줄</small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div>
+          <div class="si" data-words="튕김 빠르기 홈 막대"><button class="set-go" data-act="fine"><span class="ck"><b>세밀하게</b><small>모서리, 줄 간격, 움직임 하나씩, 레코드 색</small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div>
+          <div class="si" data-words="초기화 되돌리기"><button class="btn ghost" data-act="look_start">화면을 처음 모양으로</button><p class="muted small">글씨가 안 보일 때는 Ctrl+Alt+0(맥은 ⌘⌥0)을 눌러도 돌아와요.</p></div>
+        </div>
       </div>
-      <div class="card">
-        <h3>소리</h3>
-        <label>곡이 저절로 넘어갈 때 겹치기<span class="field fade"><input id="s-fade_s" type="range" min="0" max="15" step="1" value="5"><output id="fade-num" for="s-fade_s">5초</output></span></label>
-        <p class="muted small" id="fade-note"></p>
-        <label class="check sw-row"><span class="ck"><b>소리 크기 맞추기</b></span><input type="checkbox" id="s-even"></label>
-        <p class="muted small">곡마다 다른 소리 크기를 비슷하게 맞춰요. 곡 전체를 똑같은 만큼만 키우거나 줄여서, 곡 안의 큰 소리와 작은 소리는 원래대로예요. 내 PC에서 들을 때만이고, 통화방으로 보내는 소리는 칼리가 늘 맞춰요.</p>
-        <div class="set-group" id="route-row"><div class="set-label">유튜브에서 곡을 받는 길</div>
-          <div class="seg" role="group" aria-label="유튜브에서 곡을 받는 길" aria-describedby="route-note"><button data-act="yt_route" data-to="1">루트 1</button><button data-act="yt_route" data-to="2">루트 2</button><button data-act="yt_route" data-to="3">루트 3</button></div>
-          <ul class="muted small routes" id="route-note">
+      <div class="pane" id="set-sound" data-pane="sound" data-name="소리와 재생" hidden>
+        <h3 class="pane-h">소리와 재생</h3>
+        <div class="card sect"><h4>소리</h4>
+          <div class="si" data-words="페이드 크로스페이드 이어"><label>곡이 저절로 넘어갈 때 겹치기<span class="field fade"><input id="s-fade_s" type="range" min="0" max="15" step="1" value="5"><output id="fade-num" for="s-fade_s">5초</output></span></label><p class="muted small"><span id="fade-note"></span> <button type="button" class="why" aria-expanded="false">자세히</button></p><p class="muted small why-t" hidden>다음을 누르거나 멈출 때는 바로 바뀌어요. 공유 중에는 겹치지 않고, 끝이 작아졌다가 다음 곡이 커지며 시작해요.</p></div>
+          <div class="si" data-words="볼륨 음량"><label class="check sw-row" for="s-even"><span class="ck"><b id="n-even">소리 크기 맞추기</b><small>곡마다 다른 소리 크기를 비슷하게 해요 <button type="button" class="why" aria-expanded="false">자세히</button></small></span><input type="checkbox" id="s-even" aria-labelledby="n-even"></label><p class="muted small why-t" hidden>곡 전체를 똑같은 만큼만 키우거나 줄여서, 곡 안의 큰 소리와 작은 소리는 원래대로예요. 내 PC에서 들을 때만이고, 통화방으로 보내는 소리는 칼리가 늘 맞춰요.</p></div>
+        </div>
+        <div class="card sect" id="taste-card"><h4>내 취향</h4>
+          <div class="si"><label class="check sw-row" for="s-learn"><span class="ck"><b id="n-learn">들은 곡으로 취향 배우기</b><small>연관 재생과 오늘의 추천에 써요. 배운 것은 이 PC에만 있어요 <button type="button" class="why" aria-expanded="false">자세히</button></small></span><input type="checkbox" id="s-learn" aria-labelledby="n-learn"></label><p class="muted small why-t" hidden>하트를 누른 곡, 끝까지 들은 곡, 금방 넘긴 곡을 봐요. 배운 것은 다른 곳으로 보내지 않아요. 끄면 더 배우지 않고, 배운 것은 그대로 둬요.</p></div>
+          <div class="si set-group" id="stops-row" hidden><div class="set-label">그만 듣기로 한 것</div><div class="stops" id="stops"></div></div>
+          <div class="si"><button class="btn ghost" data-act="wipe_taste">배운 취향 지우기</button></div>
+        </div>
+        <div class="card sect"><h4>유튜브와 저장</h4>
+          <div class="si"><label class="check sw-row" for="s-video_ok"><span class="ck"><b id="n-video_ok">유튜브 플레이어로 영상 보기</b><small>유튜브가 이 PC의 인터넷 주소와 본 영상을 알게 돼요 <button type="button" class="why" aria-expanded="false">자세히</button></small></span><input type="checkbox" id="s-video_ok" aria-labelledby="n-video_ok"></label><p class="muted small why-t" hidden>끄면 영상을 켤 때 다시 물어봐요.</p></div>
+          <div class="si" id="mp3-row"><label class="check sw-row" for="s-mp3"><span class="ck"><b id="n-mp3">곡 메뉴에 'MP3로 저장' 보이기</b><small>내 음악 폴더나 다운로드 폴더에 저장해요 <button type="button" class="why" aria-expanded="false">자세히</button></small></span><input type="checkbox" id="s-mp3" aria-labelledby="n-mp3"></label><p class="muted small why-t" hidden>내 음악 폴더를 골랐으면 거기에, 안 골랐으면 다운로드 폴더에 둬요. 저장한 파일은 앱을 지워도 남아요.</p></div>
+          <details class="si fold" id="route-row" data-words="루트 막힘 받는 길"><summary><b>유튜브에서 곡을 받는 길</b><small id="route-now"></small></summary><div class="set-group"><div class="seg" role="group" aria-label="유튜브에서 곡을 받는 길" aria-describedby="route-note"><button data-act="yt_route" data-to="1">루트 1</button><button data-act="yt_route" data-to="2">루트 2</button><button data-act="yt_route" data-to="3">루트 3</button></div><ul class="muted small routes" id="route-note">
             <li><b>루트 1</b> 음질이 조금 더 좋아요. 가끔 막혀서 1~3초 늦게 나와요. 지금까지 쓰던 길이에요.</li>
             <li><b>루트 2</b> 다른 길을 먼저 써요. 음질이 조금 낮고, 정말 덜 막히는지는 써 봐야 알아요.</li>
             <li><b>루트 3</b> 두 길에 같이 물어서 먼저 열리는 걸로 틀어요. 곡마다 음질이 조금 다르고, 두 배로 물어서 오히려 더 막힐 수도 있어요.</li>
-          </ul>
-          <p class="muted small">어느 길이든 막히면 다른 길로 다시 찾아요. 지금 곡과 이미 준비한 다음 곡은 그대로이고, 그 뒤부터 바뀌어요.</p></div>
-        <label class="check sw-row" id="mp3-row"><span class="ck"><b>곡 메뉴에 'MP3로 저장' 보이기</b><small>내 음악 폴더에 저장하고, 안 골랐으면 다운로드 폴더에 둬요. 저장한 파일은 앱을 지워도 남아요</small></span><input type="checkbox" id="s-mp3"></label>
-        <div class="set-group"><div class="set-label">가사와 건너뛸 구간을 찾는 곳</div>
-          <p class="muted small">가사는 LRCLIB에서 찾고, 한국 노래가 없으면 애플의 곡 검색에서 영어 제목을 알아내 한 번 더 찾아요(곡 이름, 가수를 보내요). 건너뛸 구간과 가사를 맞출 구간은 SponsorBlock에서 찾아요(영상 번호를 그대로 보내지 않아요).</p></div>
+          </ul><p class="muted small">어느 길이든 막히면 다른 길로 다시 찾아요. 지금 곡과 이미 준비한 다음 곡은 그대로이고, 그 뒤부터 바뀌어요.</p></div></details>
+          <details class="si fold" data-words="LRCLIB SponsorBlock 광고"><summary><b>가사와 건너뛸 구간을 찾는 곳</b></summary><p class="muted small">가사는 LRCLIB에서 찾고, 한국 노래가 없으면 애플의 곡 검색에서 영어 제목을 알아내 한 번 더 찾아요(곡 이름, 가수를 보내요). 건너뛸 구간과 가사를 맞출 구간은 SponsorBlock에서 찾아요(영상 번호를 그대로 보내지 않아요).</p></details>
+        </div>
       </div>
-      <div class="card" id="taste-card">
-        <h3>내 취향</h3>
-        <label class="check sw-row"><span class="ck"><b>들은 곡으로 취향 배우기</b></span><input type="checkbox" id="s-learn"></label>
-        <p class="muted small">하트를 누른 곡, 끝까지 들은 곡, 금방 넘긴 곡을 보고 연관 재생과 오늘의 추천을 골라요. 배운 것은 이 PC에만 있고 다른 곳으로 보내지 않아요. 끄면 더 배우지 않고, 배운 것은 그대로 둬요.</p>
-        <div class="set-group" id="stops-row" hidden><div class="set-label">그만 듣기로 한 것</div><div class="stops" id="stops"></div></div>
-        <div class="row"><button class="btn ghost" data-act="wipe_taste">배운 취향 지우기</button></div>
+      <div class="pane" id="set-party" data-pane="party" data-name="다 같이 듣기" hidden>
+        <h3 class="pane-h">다 같이 듣기</h3>
+        <div class="card sect"><h4>듣는 동안</h4>
+          <div class="si"><label class="check sw-row" for="s-hear_while_sharing"><span class="ck"><b id="n-hear_while_sharing">내 PC에서도 원음으로 듣기</b><small>통화방 소리와 거의 같이 나와요. 조금 어긋날 수 있어요</small></span><input type="checkbox" id="s-hear_while_sharing" aria-labelledby="n-hear_while_sharing"></label></div>
+          <div class="si"><label class="check sw-row" for="s-resume_after_share"><span class="ck"><b id="n-resume_after_share">끝나면 듣던 자리부터 이어 듣기</b><small>서버 재생이나 같이 듣기를 끝냈을 때예요. 끄면 그 자리에 멈춰 있어요</small></span><input type="checkbox" id="s-resume_after_share" aria-labelledby="n-resume_after_share"></label></div>
+        </div>
+        <div class="card sect"><h4>내 PC에만 있는 곡</h4>
+          <div class="si" data-words="파일 업로드"><label class="check sw-row" for="s-upload_local"><span class="ck"><b id="n-upload_local">칼리에 미리 올려 두기</b><small>내가 끊겨도 칼리가 이어서 틀 수 있어요 <button type="button" class="why" aria-expanded="false">자세히</button></small></span><input type="checkbox" id="s-upload_local" aria-labelledby="n-upload_local"></label><p class="muted small why-t" hidden>100MB까지 올리고, 다 틀면 칼리가 지워요.</p></div>
+          <div class="si"><label class="check sw-row" for="s-fallback_search"><span class="ck"><b id="n-fallback_search">못 올린 곡은 유튜브에서 찾기</b><small>같은 곡을 찾아 대체 링크로 써요</small></span><input type="checkbox" id="s-fallback_search" aria-labelledby="n-fallback_search"></label></div>
+        </div>
       </div>
-      <div class="card">
-        <h3>다 같이 듣기</h3>
-        <label class="check sw-row"><span class="ck"><b>같은 서버 사람에게 내가 {앱}를 켠 걸 보이고 같이 듣자는 초대 받기</b><small>끄면 목록에 안 보이고 초대도 안 와요</small></span><input type="checkbox" id="s-show_me"></label>
-        <label class="check sw-row"><span class="ck"><b>지금 듣는 곡을 같은 서버 사람에게 보여 주기</b><small>제목과 가수만 보여요. 멈추면 사라지고, 내 PC에 있는 곡은 이름이 안 나가요. 고른 사람과 같이 듣는 동안에는 곡이 안 보여요</small></span><input type="checkbox" id="s-now_shown"></label>
-        <p class="muted small" id="now-shown-why" hidden></p>
-        <label class="check sw-row"><span class="ck"><b>입장 요청 받기</b><small>내 곡이 보이거나 고른 사람과 같이 듣는 동안 와요. 같이 듣는 동안에는 '같이 듣는 중'만 보이고, 곡과 누가 있는지는 안 보여요. 끄면 요청 버튼이 없어요</small></span><input type="checkbox" id="s-party_asks"></label>
-        <label class="check sw-row"><span class="ck"><b>유튜브 플레이어로 영상 보기</b><small>켜면 유튜브가 이 PC의 인터넷 주소와 본 영상을 알게 돼요. 끄면 영상을 켤 때 다시 물어봐요</small></span><input type="checkbox" id="s-video_ok"></label>
-        <label class="check sw-row"><span class="ck"><b>서버 재생이나 같이 듣기를 끝내면 듣던 자리부터 내 PC에서 이어 듣기</b><small>끄면 그 자리에 멈춰 있어요</small></span><input type="checkbox" id="s-resume_after_share"></label>
-        <label class="check sw-row"><span class="ck"><b>내 PC에만 있는 곡은 칼리에 미리 올려 두기</b><small>100MB까지, 다 틀면 칼리가 지움. 끊겨도 칼리가 이어서 틀 수 있게</small></span><input type="checkbox" id="s-upload_local"></label>
-        <label class="check sw-row"><span class="ck"><b>올리지 못한 곡은 유튜브에서 같은 곡을 찾아 대체 링크로 쓰기</b></span><input type="checkbox" id="s-fallback_search"></label>
-        <label class="check sw-row"><span class="ck"><b>다 같이 듣는 동안 내 PC에서도 원음으로 듣기</b><small>통화방 소리와 거의 같이 나와요. 조금 어긋날 수 있어요</small></span><input type="checkbox" id="s-hear_while_sharing"></label>
+      <div class="pane" id="set-seen" data-pane="seen" data-name="친구에게 보이는 것" hidden>
+        <h3 class="pane-h">친구에게 보이는 것</h3>
+        <div class="card sect"><h4>같은 서버 사람에게</h4>
+          <div class="si"><label class="check sw-row" for="s-show_me"><span class="ck"><b id="n-show_me">내가 {앱}를 켠 걸 보이고 초대 받기</b><small>끄면 목록에 안 보이고 초대도 안 와요</small></span><input type="checkbox" id="s-show_me" aria-labelledby="n-show_me"></label></div>
+          <div class="si"><label class="check sw-row" for="s-now_shown"><span class="ck"><b id="n-now_shown">지금 듣는 곡 보여 주기</b><small>제목과 가수만 보여요 <button type="button" class="why" aria-expanded="false">자세히</button></small></span><input type="checkbox" id="s-now_shown" aria-labelledby="n-now_shown"></label><p class="muted small why-t" hidden>멈추면 사라지고, 내 PC에 있는 곡은 이름이 안 나가요. 고른 사람과 같이 듣는 동안에는 곡이 안 보여요.</p><p class="muted small" id="now-shown-why" hidden></p></div>
+          <div class="si"><label class="check sw-row" for="s-party_asks"><span class="ck"><b id="n-party_asks">입장 요청 받기</b><small>같이 듣고 싶다는 요청이 와요. 끄면 요청 버튼이 없어요 <button type="button" class="why" aria-expanded="false">자세히</button></small></span><input type="checkbox" id="s-party_asks" aria-labelledby="n-party_asks"></label><p class="muted small why-t" hidden>내 곡이 보이거나 고른 사람과 같이 듣는 동안 와요. 같이 듣는 동안에는 '같이 듣는 중'만 보이고, 곡과 누가 있는지는 안 보여요.</p></div>
+        </div>
+        <div class="card sect" id="presence-row"><h4>디스코드에서</h4>
+          <div class="si" data-words="상태 활동"><label class="check sw-row" for="s-presence"><span class="ck"><b id="n-presence">디스코드 프로필에 지금 듣는 곡 띄우기</b><small>내 프로필을 볼 수 있는 사람에게 곡 이름과 가수가 보여요 <button type="button" class="why" aria-expanded="false">자세히</button></small></span><input type="checkbox" id="s-presence" aria-labelledby="n-presence"></label><p class="muted small why-t" hidden>내 PC에 있는 파일과 고른 사람끼리 듣는 곡은 안 보여요. 이 PC의 디스코드 앱이 켜져 있어야 해요.</p></div>
+        </div>
       </div>
-      <div class="card">
-        <h3>디스코드 상태와 채팅</h3>
-        <div class="set-group" id="chat-sound-row"><div class="set-label">채팅 알림 소리</div>
-          <div class="seg" role="group" aria-label="채팅 알림 소리"><button data-act="chat_sound" data-to="off">끄기</button><button data-act="chat_sound" data-to="mine">나에게 온 것만</button><button data-act="chat_sound" data-to="all">모두</button></div>
-          <div class="row chime-vol"><span class="muted small">크기</span><input id="s-chat_sound_vol" type="range" min="0" max="100" step="5" value="40" aria-label="채팅 알림 소리 크기"><output id="chime-num" for="s-chat_sound_vol">40%</output><button class="btn ghost small" data-act="chime_test">들어 보기</button></div>
-          <p class="muted small">나에게 온 것은 내 글에 단 답장과 고른 사람끼리의 채팅이에요. 보고 있는 채팅에서는 안 울려요. 이 PC에서만 들리고 통화방에는 안 나가요.</p>
-          <p class="muted small" id="chime-old" hidden>칼리가 옛 버전이라 답장은 알 수 없어요. 고른 사람끼리의 채팅만 울려요.</p></div>
-        <label class="check sw-row" id="discord-start-row" hidden><span class="ck"><b>디스코드를 켜면 {앱}도 최소화해서 열기</b><small>{앱}를 직접 끄면 쉬고, 다시 열면 살아나요</small></span><input type="checkbox" id="s-discord_start"></label>
-        <p class="muted small" id="discord-start-why" hidden></p>
-        <label class="check sw-row" id="presence-row"><span class="ck"><b>디스코드 프로필에 지금 듣는 곡 띄우기</b><small>내 프로필을 볼 수 있는 사람에게 곡 이름과 가수가 보이고, 내 PC에 있는 파일과 고른 사람끼리 듣는 곡은 안 보여요. 이 PC의 디스코드 앱이 켜져 있어야 해요</small></span><input type="checkbox" id="s-presence"></label>
-        <label class="check sw-row"><span class="ck"><b>채팅 링크 미리보기</b><small>유튜브처럼 잘 알려진 사이트만, 내 앱이 직접 열어 제목만 읽어요</small></span><input type="checkbox" id="s-link_previews"></label>
-        <label>링크 복사 모양 (비우면 곡의 원래 링크)<span class="field"><input id="s-share_link_template" type="text" placeholder="{title} · {artist} {url}"><button class="btn ghost" data-act="save_field" data-key="share_link_template">저장</button></span></label>
+      <div class="pane" id="set-chat" data-pane="chat" data-name="채팅과 링크" hidden>
+        <h3 class="pane-h">채팅과 링크</h3>
+        <div class="card sect"><h4>채팅</h4>
+          <div class="si set-group" id="chat-sound-row" data-words="벨"><div class="set-label">채팅 알림 소리</div><div class="seg" role="group" aria-label="채팅 알림 소리"><button data-act="chat_sound" data-to="off">끄기</button><button data-act="chat_sound" data-to="mine">나에게 온 것만</button><button data-act="chat_sound" data-to="all">모두</button></div>
+            <div class="row chime-vol"><span class="muted small">크기</span><input id="s-chat_sound_vol" type="range" min="0" max="100" step="5" value="40" aria-label="채팅 알림 소리 크기"><output id="chime-num" for="s-chat_sound_vol">40%</output><button class="btn ghost small" data-act="chime_test">들어 보기</button></div><p class="muted small">나에게 온 것은 답장과 고른 사람끼리의 채팅이에요. <button type="button" class="why" aria-expanded="false">자세히</button></p><p class="muted small why-t" hidden>보고 있는 채팅에서는 안 울려요. 이 PC에서만 들리고 통화방에는 안 나가요.</p></div>
+          <p class="muted small" id="chime-old" hidden>칼리가 옛 버전이라 답장은 알 수 없어요. 고른 사람끼리의 채팅만 울려요.</p>
+          <div class="si"><label class="check sw-row" for="s-chat_tip"><span class="ck"><b id="n-chat_tip">채팅 위에 안내 한 줄 보이기</b></span><input type="checkbox" id="s-chat_tip" aria-labelledby="n-chat_tip"></label></div>
+        </div>
+        <div class="card sect"><h4>링크</h4>
+          <div class="si"><label class="check sw-row" for="s-link_previews"><span class="ck"><b id="n-link_previews">채팅 링크 미리보기</b><small>유튜브처럼 잘 알려진 사이트만 보여 줘요 <button type="button" class="why" aria-expanded="false">자세히</button></small></span><input type="checkbox" id="s-link_previews" aria-labelledby="n-link_previews"></label><p class="muted small why-t" hidden>내 앱이 직접 열어 제목만 읽어요.</p></div>
+          <div class="si"><label>링크 복사 모양<span class="field"><input id="s-share_link_template" type="text" placeholder="{title} · {artist} {url}"><button class="btn ghost" data-act="save_field" data-key="share_link_template">저장</button></span></label><p class="muted small">비우면 곡의 원래 링크를 복사해요.</p></div>
+        </div>
       </div>
-      <details class="card adv" id="adv">
+      <div class="pane" id="set-app" data-pane="app" data-name="앱과 창" hidden>
+        <h3 class="pane-h">앱과 창</h3>
+        <div class="card sect"><h4>켜고 닫기</h4>
+          <div class="si" id="discord-start-row" hidden data-words="자동 실행 시작"><label class="check sw-row" for="s-discord_start"><span class="ck"><b id="n-discord_start">디스코드를 켜면 {앱}도 최소화해서 열기</b><small>{앱}를 직접 끄면 쉬고, 다시 열면 살아나요</small></span><input type="checkbox" id="s-discord_start" aria-labelledby="n-discord_start"></label></div>
+          <p class="muted small" id="discord-start-why" hidden></p>
+          <div class="si set-group" id="close-row" hidden data-words="종료 X 트레이"><div class="set-label">창을 닫으면</div><div class="seg" role="group" aria-label="창을 닫으면"><button data-act="close_to" data-to="">물어보기</button><button data-act="close_to" data-to="tray">창만 닫기</button><button data-act="close_to" data-to="quit">완전히 종료</button></div></div>
+          <div class="si" data-words="업데이트"><label class="check sw-row" for="s-auto_update"><span class="ck"><b id="n-auto_update">새 버전을 알아서 받아 두기</b><small>앱을 껐다 켜면 바뀌어요. 끄면 알려 주기만 해요</small></span><input type="checkbox" id="s-auto_update" aria-labelledby="n-auto_update"></label></div>
+        </div>
+        <div class="card sect" id="win-sect"><h4>창 모양</h4>
+          <div class="si set-line" id="beside-row" hidden data-words="좁은 창"><span class="ck"><b>디스코드 옆에 붙이기</b><small>좁은 창으로 따라다녀요. 창을 끌어 옮기면 떨어져요</small></span><button class="btn small ghost" id="beside-btn" data-act="beside">붙이기</button></div>
+          <div class="si set-group" id="mini-row" hidden><div class="set-label">작은 플레이어 크기</div><div class="seg" role="group" aria-label="작은 플레이어 크기"><button data-act="mini_size" data-to="small">작게</button><button data-act="mini_size" data-to="big">크게</button></div><p class="muted small">시계 옆의 {앱} 아이콘을 누르면 나오는 플레이어예요.</p></div>
+          <div class="si" id="own-bar-row" hidden><label class="check sw-row" for="s-own_bar"><span class="ck"><b id="n-own_bar">맨 위 창틀을 앱 색으로 그리기</b></span><input type="checkbox" id="s-own_bar" aria-labelledby="n-own_bar"></label></div><p class="muted small" id="own-bar-why" hidden>이 컴퓨터에서는 원래 창틀로 보여요.</p>
+        </div>
+        <details class="card sect adv si" id="adv">
         <summary>고급 설정 <span class="muted small">보통은 만지지 않아도 돼요</span></summary>
         <label>디스코드 앱 ID (상태 표시용)<input id="s-discord_client_id" type="text" readonly placeholder="비어 있으면 디스코드 프로필에 곡을 안 띄워요"></label>
         <label>새 버전 확인 주소<input id="s-update_url" type="text" readonly placeholder="비어 있어요. 칼리가 알려 줘요"></label>
         <label>받는 곳<input id="s-download_url" type="text" readonly placeholder="비어 있어요. 칼리가 알려 줘요"></label>
         <div class="row"><button class="btn ghost" id="adv-edit" data-act="adv_edit">고치기</button><button class="btn" id="adv-save" data-act="adv_save" hidden>저장</button><button class="btn ghost" id="adv-cancel" data-act="adv_cancel" hidden>취소</button></div>
       </details>
-      <!-- 비상용: 안내소가 멈췄을 때만. 맨 아래의 버전 글자를 다섯 번 누르면 나옴(정리용으로 숨긴 것이고, 지키는 것은 없음) -->
+      </div>
+      <div class="pane" id="set-store" data-pane="store" data-name="저장 공간과 지우기" hidden>
+        <h3 class="pane-h">저장 공간과 지우기</h3>
+        <div class="card sect"><h4>저장 공간</h4>
+          <div class="si set-line" data-words="캐시 용량 비우기"><span class="ck"><b>캐시</b><small id="cache-size"></small></span><button class="btn small ghost" data-act="clear_cache">비우기</button></div>
+          <div class="si" data-words="캐시"><p class="muted small">앨범커버, 이모지, 프로필 그림, 가사를 또 받지 않게 둔 것이에요. 비워도 로그인, 설정, 즐겨찾기, 플레이리스트, 맞춰 둔 가사 싱크는 그대로 남고, 그림은 볼 때 다시 받아요.</p></div>
+        </div>
+        <div class="card sect danger-card"><h4>이 PC에서 지우기</h4>
+          <div class="si" data-words="삭제 제거 언인스톨"><p class="muted small">로그인, 설정, 즐겨찾기, 플레이리스트, 캐시, 기록을 모두 지우고 앱을 닫아요. <span class="wipe-app"></span> MP3로 저장한 노래와 그림은 내 파일이라 그대로 남아요.</p><button class="btn danger" data-act="wipe">모두 지우고 닫기</button></div>
+        </div>
+      </div>
+      <p class="muted small" id="set-none" role="status" hidden></p>
+      <p class="muted small" id="version-line"></p>
+      <!-- 비상용: 안내소가 멈췄을 때만. 버전 글자를 다섯 번 누르면 나옴(정리용으로 숨긴 것이고, 지키는 것은 없음) -->
       <div class="card" id="emg" hidden>
         <h3>비상용: 칼리에 직접 연결하기</h3>
         <p class="muted small">칼리 관리자에게 받은 한 줄이 있을 때만 써요. 보통은 로그인만 하면 저절로 연결돼요.</p>
         <form id="emg-form" class="first-gate"><label>받은 한 줄<input id="emg-input" type="text" placeholder="그대로 붙여넣어요" autocomplete="off"></label><button class="btn" type="submit">연결</button></form>
         <div class="row"><button class="btn ghost" data-act="check_gate">연결 확인</button><button class="btn ghost" id="adv-undo" data-act="connect_undo" hidden>전에 쓰던 연결로 되돌리기</button><span class="muted small" id="gate-check"></span></div>
-      </div>
-      <div class="card">
-        <h3>저장 공간</h3>
-        <p class="muted small">앨범커버, 이모지, 프로필 그림, 가사를 또 받지 않게 이 PC에 작게 저장해 둬요. 비워도 로그인, 설정, 즐겨찾기, 플레이리스트, 맞춰 둔 가사 싱크는 그대로 남고, 그림은 볼 때 다시 받아요.</p>
-        <div class="row"><button class="btn ghost" data-act="clear_cache">캐시 초기화</button><span class="muted small" id="cache-size"></span></div>
-      </div>
-      <label class="check sw-row"><span class="ck"><b>새 버전을 알아서 받아 두기</b><small>앱을 껐다 켜면 적용돼요. 끄면 알려 주기만 해요</small></span><input type="checkbox" id="s-auto_update"></label>
-      <p class="muted small" id="version-line"></p>
-      <div class="card danger-card">
-        <h3>이 PC에서 지우기</h3>
-        <p class="muted small">로그인, 설정, 즐겨찾기, 플레이리스트, 캐시, 기록을 모두 지우고 앱을 닫아요. <span class="wipe-app"></span> MP3로 저장한 노래와 그림은 내 파일이라 그대로 남아요.</p>
-        <button class="btn danger" data-act="wipe">모두 지우고 닫기</button>
       </div>
     </section>
   </main><i class="list-end" id="list-end" aria-hidden="true"></i></div>
@@ -663,7 +685,7 @@
   <div class="dialog small">
     <h2>무엇을 그만 틀까요?</h2>
     <p class="stop-song" id="stop-song"></p>
-    <p class="muted">연관 재생과 오늘의 추천에서만 빠져요. 직접 고르거나 내 목록에 있으면 그대로 나와요. 설정의 내 취향에서 다시 풀 수 있어요.</p>
+    <p class="muted">연관 재생과 오늘의 추천에서만 빠져요. 직접 고르거나 내 목록에 있으면 그대로 나와요. 설정의 소리와 재생에서 다시 풀 수 있어요.</p>
     <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">취소</button><button class="btn ghost" id="stop-all"></button><button class="btn" id="stop-one">이 곡만</button></div>
   </div>
 </div>
@@ -741,6 +763,7 @@
 <script src="/ui/fine.js"></script>
 <script src="/ui/emoji.js"></script>
 <script src="/ui/app.js"></script>
+<script src="/ui/set.js"></script>
 <script src="/ui/video.js"></script>
 <script src="/ui/themes.js"></script>
 <script src="/ui/moods.js"></script>

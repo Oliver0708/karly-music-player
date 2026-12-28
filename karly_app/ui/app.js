@@ -561,7 +561,7 @@ async function openStop(song, who) {
   };
   $("stop-song").textContent = [s.title, who || s.artist].filter(Boolean).join(" · "); $("stop-one").onclick = () => stop("stop_song"); $("stop-all").hidden = !who; $("stop-all").textContent = `${who}의 곡 모두`; $("stop-all").onclick = () => stop("stop_singer"); show("stop-modal"); $("stop-one").focus();
 }
-// 설정의 '내 취향'
+// 설정 > 소리와 재생의 '내 취향'
 function renderLearn() {
   const s = S.snap, x = s?.taste; if (!x) return; const box = $("stops"); $("stops-row").hidden = !x.stops.length;
   box.replaceChildren(...x.stops.map((r) => { const name = r.singer || [r.title, r.artist].filter(Boolean).join(" · "); return el("button", {class: "chip-btn stop-chip", "aria-label": `${name} 풀기`, title: "누르면 다시 나와요", onclick: () => call("taste_act", {op: "unstop", song: r})}, el("span", {text: name}), crossIcon()); }));
@@ -1697,7 +1697,7 @@ function renderPeople() {
 const FIELD_KEYS = ["device_name", "share_link_template"];                       // 칸마다 저장 버튼
 const ADV_KEYS = ["discord_client_id", "update_url", "download_url"];             // 고급 설정: '고치기'를 눌러야 바뀜
 const CHECK_KEYS = ["even", "learn", "video_ok", "show_me", "now_shown", "party_asks", "resume_after_share", "upload_local", "fallback_search", "hear_while_sharing", "presence", "link_previews", "mp3", "discord_start", "auto_update"];   // 누르면 바로 저장
-const LOOK_CHECKS = ["bg_blur", "sky_clock", "ticker", "chat_tip", "own_bar", "moods"];
+const LOOK_CHECKS = ["bg_blur", "sky_clock", "chat_tip", "own_bar", "moods"];        // 소식 줄(ticker)은 메뉴와 칸 옮기기에
 const DIRTY = new Set();                                                          // 쓰는 중인 칸은 새 값으로 덮지 않음
 function renderDiscordStart() {             // 디스코드와 함께 열리기: 못 쓰는 앱이면 안 보임. 알림은 답할 때까지 켤 때마다 보임
   const s = S.snap.settings, a = S.snap.app?.autostart;
@@ -1712,7 +1712,7 @@ function renderSettings() {
   renderDiscordStart(); $("presence-row").hidden = !s.discord_client_id;      // 앱 ID가 없으면 켤 수 없는 것이라 안 보임
   for (const k of FIELD_KEYS) if (!DIRTY.has(k)) $(`s-${k}`).value = s[k] || "";
   for (const k of [...CHECK_KEYS, ...LOOK_CHECKS]) $(`s-${k}`).checked = !!s[k];
-  const why = !s.show_me ? "위의 '내가 {앱}를 켠 걸 보이기'를 켜야 쓸 수 있어요." : S.snap.conn?.state === "online" && !(S.snap.features || []).includes("now_song") ? "칼리 쪽을 새로 넣으면 쓸 수 있어요." : "";
+  const why = !s.show_me ? "위의 '내가 {앱}를 켠 걸 보이고 초대 받기'를 켜야 쓸 수 있어요." : S.snap.conn?.state === "online" && !(S.snap.features || []).includes("now_song") ? "칼리 쪽을 새로 넣으면 쓸 수 있어요." : "";
   $("s-now_shown").disabled = !s.show_me; $("now-shown-why").textContent = why; $("now-shown-why").hidden = !why; renderNowAsk();
   if (!S.advEdit) {
     for (const k of ADV_KEYS) $(`s-${k}`).value = s[k] || "";
@@ -1730,14 +1730,15 @@ function renderSettings() {
   $("close-row").hidden = !S.snap.app?.stay;
   if (document.activeElement !== $("lib-folder")) $("lib-folder").value = s.music_dir || "";
   const row = $("account-row"); row.replaceChildren();
-  if (s.logged_in) row.append(el("span", {class: "muted small", text: `로그인됨${S.snap.me?.name ? ` (${S.snap.me.name})` : ""}`}),
+  if (s.logged_in) row.append(el("span", {class: "muted small", text: S.snap.me?.name ? `${S.snap.me.name} 로그인됨` : "로그인됨"}),
     el("button", {class: "btn ghost small", text: "이 기기 로그아웃", onclick: async () => { await call("logout"); toast("로그아웃했어요."); }}));
   else row.append(el("button", {class: "btn discord small", text: "로그인", onclick: () => setView("lock")}));
-  $("version-line").textContent = `지금 버전 ${S.snap.app.version}`;
+  $("version-line").textContent = `지금 버전 ${S.snap.app.version}`; $("route-now").textContent = `루트 ${["2", "3"].includes(s.yt_route) ? s.yt_route : "1"}`;
+  $("me-say").textContent = s.logged_in ? [S.snap.me?.name, $("set-conn").textContent].filter(Boolean).join(" · ") : "로그인하면 친구와 같이 들어요";
 }
 function showFade() {
   const n = Number($("s-fade_s").value); $("fade-num").textContent = n ? `${n}초` : "끔";
-  $("fade-note").textContent = n ? "끝나 가는 곡이 작아지면서 다음 곡이 커져요. 다음을 누르거나 멈출 때는 바로 바뀌어요. 공유 중에는 겹치지 않고, 끝이 작아졌다가 다음 곡이 커지며 시작해요." : "곡이 끝까지 나온 뒤 다음 곡이 시작돼요.";
+  $("fade-note").textContent = n ? "끝나 가는 곡이 작아지면서 다음 곡이 커져요." : "곡이 끝까지 나온 뒤 다음 곡이 시작돼요.";
 }
 function renderLib() {
   const list = $("lib-list"); list.replaceChildren(); const q = $("lib-filter").value.trim().toLowerCase();
@@ -2010,7 +2011,7 @@ function renderSlim() {
 // 디스코드 옆에 붙이기: 되는 컴퓨터에서만 보임
 function renderBeside() {
   const b = S.snap?.app?.beside, small = !!b?.small; $("more-beside").hidden = !b; $("more-beside-t").textContent = small ? "원래 크기로" : "디스코드 옆에 붙이기"; $("more-beside-s").textContent = b?.on ? "붙어 있어요" : small ? "" : "좁은 창으로";
-  $("slim-beside").hidden = !small; $("slim-again").hidden = !small || b.on; $("beside-row").hidden = !b; $("beside-btn").textContent = small ? "원래 크기로" : "디스코드 옆에 붙이기";
+  $("slim-beside").hidden = !small; $("slim-again").hidden = !small || b.on; $("beside-row").hidden = !b; $("beside-btn").textContent = small ? "원래 크기로" : "붙이기";
 }
 function togglePanel(name) { const was = MO.folding(); turnPanel(name); MO.folded(was); }
 function turnPanel(name) {
@@ -2238,7 +2239,7 @@ function setView(v) {
   if (v === "queue") { paintSel(); drawLeft(); }
   if (v === "lyrics") { LY.key = ""; lySync(false); $("main").scrollTop = 0; }
   if ((v === "lyrics" || v === "now") && S.snap) renderLyrics();
-  if (v === "settings") showCache();
+  if (v === "settings") { if (from !== v && from !== "arrange" && from !== "fine") ACTIONS.set_fresh?.(); showCache(); }
   if (v === "find") { renderFind(); $("find-input").focus(); $("find-input").select?.(); }
   if (v === "mine") { S.openSinger = null; MINE.full = MINE.seen = ""; renderMine(); loadMine(); }
   if (v === "pick") { renderPick(); call("lib_refresh"); if (S.pickTab === "chart") loadChart(); }          // 디스코드에서 바꾼 것도 보이게 열 때 한 번 새로 받음
@@ -2248,14 +2249,14 @@ function setView(v) {
 // 보고 있는 화면의 메뉴를 한 번 더 누름: 맨 위로(대기열은 지금 나오는 곡으로). 다시 받거나 닫지 않음. 가수를 열어 둔 내 기록은 전처럼 목록으로 돌아감
 function again(v) {
   if (v !== S.view || locked() || v === "mine" && (S.openSinger != null || MINE.full)) return false;
-  if (v === "find") $("find-input").focus({preventScroll: true}); if (S.peek === "side") { S.peek = null; applyPanels(); } goTop(); return true;
+  if (v === "settings" && S.setAt) { ACTIONS.set_home(); return true; } if (v === "find") $("find-input").focus({preventScroll: true}); if (S.peek === "side") { S.peek = null; applyPanels(); } goTop(); return true;
 }
 function goTop() {
   const m = $("main"), li = S.view === "queue" && (document.querySelector("#queue-now:not([hidden])") || document.querySelector("#queue-list li.current")), y = li?.offsetParent ? li.getBoundingClientRect().top - m.getBoundingClientRect().top + m.scrollTop - 16 : 0; S.scrolled = true;
   const to = Math.max(0, Math.min(y, m.scrollHeight - m.clientHeight)); if (!MO.play("top", () => MO.glideTop(m, to))) m.scrollTop = to;
 }
 // 메뉴마다(음악 고르기는 탭마다) 보던 자리. 앱을 켜 둔 동안만. 목록이 나중에 오는 화면은 온 다음에 한 번 더(seeAgain)
-function placeOf(v) { return v === "pick" ? `pick:${S.pickTab || firstTab()}` : v; }
+function placeOf(v) { return v === "pick" ? `pick:${S.pickTab || firstTab()}` : v === "settings" && S.setAt ? `settings:${S.setAt}` : v; }
 function seeAgain(v) { const want = S.tops?.[placeOf(v)], m = $("main"); if (S.view === v && want && m.scrollTop < want && Date.now() - S.viewAt < 4000 && !S.scrolled) m.scrollTop = want; }
 $("main").addEventListener("wheel", () => { S.scrolled = true; }, {passive: true});
 // 목록 아래의 스며드는 끝: 아래에 더 있을 때만
@@ -2278,7 +2279,7 @@ function setAdv(on) {
   if (!on) renderSettings();
 }
 const sizeText = (n) => n < 1e6 ? `${Math.round(n / 1e3)}KB` : n < 1e9 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)}MB` : `${(n / 1e9).toFixed(1)}GB`;
-async function showCache(r) { r = r || await call("cache_info"); if (r.ok) $("cache-size").textContent = `지금 ${sizeText(r.bytes)} 쓰는 중`; }
+async function showCache(r) { r = r || await call("cache_info"); if (r.ok) $("cache-size").textContent = `지금 ${sizeText(r.bytes)} 쓰고 있어요`; }
 function show(id) { endAsk(); $(id).hidden = false; }
 function hide(id) { $(id).hidden = true; }
 // 지우거나 신고하기 전에 한 번 묻는 창. there: 아직 있는지, back: 누른 버튼이 다시 그려졌으면 키보드가 돌아갈 곳, go: 할 일
@@ -2394,7 +2395,7 @@ const ACTIONS = {
     S.picks.clear(); hide("share-modal"); renderRooms(); toast(r.message || (more ? "초대를 더 보냈어요." : watching() ? "초대를 보냈어요. 받으면 같이 봐요." : "초대를 보냈어요. 받으면 같이 들려요.")); },
   party_leave: () => call("party_leave"),
   now_yes: async () => { const r = await call("save_settings", {changes: {now_shown: true}}); toast(r.ok ? "켰어요. 이제 듣는 곡이 친구에게 보여요." : r.message); },
-  now_no: async () => { const r = await call("save_settings", {changes: {now_shown: false}}); toast(r.ok ? "안 보여 줄게요. 설정의 다 같이 듣기에서 켤 수 있어요." : r.message); },
+  now_no: async () => { const r = await call("save_settings", {changes: {now_shown: false}}); toast(r.ok ? "안 보여 줄게요. 설정의 친구에게 보이는 것에서 켤 수 있어요." : r.message); },
   copy_link: async () => { const r = await call("share_link"); if (!r.ok) return toast(r.message);
     if (await copyText(r.text) && !$("share-modal").hidden) return saidLink();                  // 공유 창에서는 그 버튼이 바로 대답함. 복사가 막힌 곳이면 글을 보여 주는 창으로
     const again = !$("copied-modal").hidden; $("copied-text").textContent = r.text; $("copied-note").textContent = r.note || "디스코드 채팅창에 붙여넣으면 돼요.";
@@ -2432,12 +2433,12 @@ const ACTIONS = {
     look(m === "color" ? {bg_mode: m, bg_color: s.bg_color || COLORS[1][0]} : m === "sky" ? {bg_mode: m, sky: s.sky || SKY.near().id} : {bg_mode: m}); },
   taste: (a) => { const k = a.dataset.set, v = a.dataset.v; look({[k]: k === "accent" && v === "color" ? POINTS[0][0] : v, ...(k === "motion" && v !== "off" ? {fine: without("spring")} : {})}); if (S.view === "fine") FINER.draw(); },
   fine: () => setView("fine"),
-  hide_chat_tip: () => { look({chat_tip: false}); toast("설정의 화면에서 다시 켤 수 있어요."); },
+  hide_chat_tip: () => { look({chat_tip: false}); toast("설정의 채팅과 링크에서 다시 켤 수 있어요."); },
   fine_start: (a) => FINER.reset(a.dataset.partOf), arrange: () => setView("arrange"), arrange_start: () => { look(ARRANGE_START); renderArrange(); toast("메뉴와 칸을 처음대로 돌렸어요."); },
   look_start: () => { const s = S.snap.settings, was = Object.fromEntries(Object.keys(LOOK_START).map((k) => [k, s[k] ?? LOOK_START[k]])); look(taste("motion") === "off" ? {...LOOK_START, motion: "off"} : LOOK_START); if (S.view === "arrange") renderArrange(); toast("화면을 처음 모양으로 돌렸어요. 저장한 테마와 사진은 남아 있어요.", "되돌리기", () => { look(was); if (S.view === "arrange") renderArrange(); }, "look"); },
   pick_bg: () => $("bg-file").click(), clear_bg: () => call("clear_background"),
   open_news: () => openNews(),
-  hide_ticker: () => { if (tickerLine(S.snap, S.updateDismissed)?.update) { S.updateDismissed = true; return renderUpdate(); } look({ticker: false}); toast("설정의 화면에서 다시 켤 수 있어요."); },
+  hide_ticker: () => { if (tickerLine(S.snap, S.updateDismissed)?.update) { S.updateDismissed = true; return renderUpdate(); } look({ticker: false}); toast("설정의 화면, 메뉴와 칸 옮기기에서 다시 켤 수 있어요."); },
   reconnect: async (a) => { a.disabled = true; $("again-text").textContent = "연결하는 중…"; try { const r = await call("recheck"); $("again-text").textContent = r.online ? "연결됐어요." : r.message; } finally { a.disabled = false; } },
   check_gate: async () => { $("gate-check").textContent = "확인 중…"; const r = await call("check_gate"); $("gate-check").textContent = r.message; },
   update_now: async () => { hide("required-modal"); if (!S.snap.update.available && ["newest", "unknown", "failed"].includes(S.snap.update.state)) return askUpdate(); const r = await call("update_now"); if (!r.ok) toast(r.message); },
@@ -2527,7 +2528,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && S.sel && !modal && !typing && !S.bell && !S.boxOpen && ["more-panel", "out-panel"].every((id) => $(id).hidden)) return selEnd();      // 떠 있는 칸이 있으면 그것부터 닫고, 다음 Esc에
   if (e.key === "Escape") { const bell = S.bell && S.roomEls.get(S.bell)?.bell; if (bell) { openBell(null); return bell.focus(); }
     const free = !modal && !typing && !S.boxOpen && ["more-panel", "out-panel"].every((id) => $(id).hidden);      // 열려 있는 것이 없을 때만 가사 화면을 닫음
-    if (S.openRow && ![...document.querySelectorAll(".modal")].some((m) => !m.hidden)) openSong(null); EMO.close(); openMore(false); if (!$("out-panel").hidden) { openOut(false); $("out-btn").focus(); } if (S.boxOpen) { openShareBox(false); $("share-pill").focus(); } ACTIONS.close_modal(); if (S.peek) { S.peek = null; applyPanels(); } else if (S.view === "lyrics" && free) { setView("now"); $("lyrics").focus({preventScroll: true}); } } });
+    if (S.openRow && ![...document.querySelectorAll(".modal")].some((m) => !m.hidden)) openSong(null); EMO.close(); openMore(false); if (!$("out-panel").hidden) { openOut(false); $("out-btn").focus(); } if (S.boxOpen) { openShareBox(false); $("share-pill").focus(); } ACTIONS.close_modal(); if (S.peek) { S.peek = null; applyPanels(); } else if (S.view === "lyrics" && free) { setView("now"); $("lyrics").focus({preventScroll: true}); } else if (S.view === "settings" && S.setAt && !modal && !S.boxOpen && (free || /^(checkbox|range)$/.test(document.activeElement.type))) ACTIONS.set_home(); } });
 for (const k of CHECK_KEYS) $(`s-${k}`).addEventListener("change", (e) => call("save_settings", {changes: {[k]: e.target.checked}}));
 for (const k of MORE_CHECKS) $(`m-${k}`).addEventListener("change", (e) => call("save_settings", {changes: {[k]: e.target.checked}}));
 for (const k of LOOK_CHECKS) $(`s-${k}`).addEventListener("change", (e) => look({[k]: e.target.checked}));

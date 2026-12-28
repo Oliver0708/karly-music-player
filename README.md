@@ -24,7 +24,7 @@
 | 설정(고른 배경 사진 포함) | ~/Library/Application Support/Karly | %APPDATA%\Karly |
 | 칼리가 마지막으로 확인한 때(`access.json`) | 설정과 같은 폴더 | 설정과 같은 폴더 |
 | 최근에 들은 링크 곡 50개, 링크 곡을 들은 횟수와 장르(1000곡까지), 날짜별로 들은 시간과 곡(40일까지), 해마다 들은 시간과 달마다 곡별 횟수, 가사 싱크와 고른 가사, 곡의 소리 크기(4000곡까지), 끝까지 들은 곡과 금방 넘긴 곡(추천 차례에만 씀), 만든 테마와 플레이리스트별 분위기, 이 PC에만 둔 즐겨찾기와 플레이리스트, 직접 붙여넣어 연 다른 사이트의 링크 | 설정과 같은 폴더 | 설정과 같은 폴더 |
-| 캐시(앨범커버와 그림, 가사 200곡까지). 설정의 **캐시 초기화**로 비움 | ~/Library/Caches/Karly | %LOCALAPPDATA%\Karly\Cache |
+| 캐시(앨범커버와 그림, 가사 200곡까지). 설정의 **저장 공간과 지우기**에서 비움 | ~/Library/Caches/Karly | %LOCALAPPDATA%\Karly\Cache |
 | 새 버전으로 바꾸는 동안만: 받은 파일, 옆에 둔 새 앱과 옛 앱 | 캐시의 update, 앱 옆의 `.karly-new.app`, `.karly-old.app` | 캐시의 update, 설치 폴더 옆의 `.karly-new`, `.karly-old` |
 | 디스코드가 켜지면 여는 감시 기능(앱을 직접 끄면 바로 사라짐) | ~/Library/LaunchAgents/com.karly.player.discord.plist, 설정 폴더의 `Karly Music Player` | 레지스트리 HKCU의 Run에 `Karly Music Player` 한 줄 |
 | 기록 | ~/Library/Logs/Karly | %LOCALAPPDATA%\Karly\Logs |
