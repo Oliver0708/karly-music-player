@@ -5,7 +5,7 @@ on:
       old: {description: "옛 앱을 묶은 run 번호(주소 끝의 숫자)", required: true}
       new: {description: "새 앱을 묶은 run 번호", required: true}
       few: {description: "바뀐 부분만 받아야 하는 옛 앱(부품표를 아는 버전부터)", type: boolean, default: false}
-      where: {description: "어디서(맥은 차례가 오래 걸려서 따로)", type: choice, options: [all, windows, mac], default: all}
+      where: {description: "어디서(맥은 차례가 오래 걸려서 따로)", type: choice, options: [all, windows, intel, apple], default: all}
 permissions:
   contents: read
   actions: read
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.where == 'windows' && '[{"os":"windows-latest","art":"Karly-windows"}]' || inputs.where == 'mac' && '[{"os":"macos-15","art":"Karly-mac-apple"},{"os":"macos-15-intel","art":"Karly-mac-intel"},{"os":"macos-26","art":"Karly-mac-apple"}]' || '[{"os":"macos-15","art":"Karly-mac-apple"},{"os":"macos-15-intel","art":"Karly-mac-intel"},{"os":"macos-26","art":"Karly-mac-apple"},{"os":"windows-latest","art":"Karly-windows"}]') }}
+        include: ${{ fromJSON(inputs.where == 'windows' && '[{"os":"windows-latest","art":"Karly-windows"}]' || inputs.where == 'intel' && '[{"os":"macos-15-intel","art":"Karly-mac-intel"}]' || inputs.where == 'apple' && '[{"os":"macos-15","art":"Karly-mac-apple"},{"os":"macos-26","art":"Karly-mac-apple"}]' || '[{"os":"macos-15","art":"Karly-mac-apple"},{"os":"macos-26","art":"Karly-mac-apple"},{"os":"macos-15-intel","art":"Karly-mac-intel"},{"os":"windows-latest","art":"Karly-windows"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env: {PYTHONUTF8: "1"}
