@@ -236,6 +236,9 @@ def main() -> int:
         check("설정이 그대로", kept.get("volume") == 0.33 and kept.get("bg_color") == "#123456", str(kept))
         print("  새 앱:", [x.split(" INFO ")[-1] for x in text().splitlines() if "시작 (" in x][-1:], flush=True)
         # 이미 나간 옛 앱의 기록은 고칠 수 없으니 보여 주기만 하고, 새 앱의 기록만 봄
+        check("쓰던 사람에게는 동의를 묻지 않음", "동의를 물음" not in text())
+        if not MAC:
+            check("윈도우의 앱 목록에 새 버전으로 적힘", tag.lstrip("v") in sh("reg", "query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KarlyMusicPlayer", "/v", "DisplayVersion"))
         lines = text().splitlines()
         cut = next((i for i, x in enumerate(lines) if f"{NAME} {tag.lstrip('v')} 시작 (" in x), len(lines))
         wrong = [[x for x in part if any(w in x for w in (" ERROR ", " CRITICAL ", "Traceback"))] for part in (lines[:cut], lines[cut:])]

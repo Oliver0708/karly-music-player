@@ -118,6 +118,8 @@ namespace Karly
             Version was, mine = Version.Parse(Info.Version);
             if (Version.TryParse(before ?? "", out was) && was > mine)
                 Say("더 새 버전이 깔려 있어요", Info.Fit("지금 쓰는 {앱}는 {전}이고, 이 파일은 {판}예요.\n그대로 두면 돼요."), Btn(Info.Fit("{앱} 켜기"), Open, "main"), Btn(Info.Fit("{판}로 바꾸기"), Ask));
+            else if (before == Info.Version)       // 받은 파일을 앱인 줄 알고 또 누른 사람
+                Say("이미 깔려 있어요", Info.Fit("{판}가 깔려 있어서 켜기만 하면 돼요.\n앱이 이상하면 다시 깔아 보세요. 로그인과 설정은 그대로 남아요."), Btn(Info.Fit("{앱} 켜기"), Open, "main"), Btn("다시 깔기", Ask), Btn("닫기", Close));
             else Ask();
         }
 

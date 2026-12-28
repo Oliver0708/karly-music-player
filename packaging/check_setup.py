@@ -1,5 +1,5 @@
 """윈도우 설치 파일(Karly-Music-Player.exe)을 친구들처럼 눌러 가며 봄. 빌드 컴퓨터에서만(설치 폴더, Karly 설정, 레지스트리를 건드림). pythonnet이 있어야 함.
-  python packaging/check_setup.py "exe" [--shots 폴더] [이름…]        이름을 주면 그 검사만 (fresh over cut full korean remove view2, 깔기만 하는 put)
+  python packaging/check_setup.py "exe" [--shots 폴더] [이름…]        이름을 주면 그 검사만 (fresh over old cut full korean remove view2, 깔기만 하는 put)
 창의 단추는 화면을 읽는 프로그램(UI Automation)이 누르는 방법으로 누름."""
 import os
 import shutil
@@ -115,7 +115,11 @@ class Win:
 
 def install(exe, place=HERE, agree="동의하고 설치", end="나중에 켜기"):
     w = Win([exe], place)
-    w.press(agree)
+    if "다시 깔기" in w.buttons():
+        w.press("다시 깔기")
+    if not w.press(agree):
+        w.close()
+        return False
     ok = w.see("다 됐어요", 240)
     w.press(end) if ok else print("  단추:", w.buttons(), flush=True)
     until(lambda: w.p.poll() is not None, 15)
@@ -132,10 +136,10 @@ def pids(place=HERE):
     return out.split()
 
 
-def opens(name, place=HERE, seconds=60, keep=False, args=()):
+def opens(name, place=HERE, seconds=60, keep=False):
     log = place.local / "Karly/Logs/karly.log"
     log.unlink(missing_ok=True)
-    p = subprocess.Popen([str(place.exe), *args], env=place.env, cwd=str(place.app))
+    p = subprocess.Popen([str(place.exe)], env=place.env, cwd=str(place.app))
     text = lambda: log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""      # noqa: E731
     up = until(lambda: "화면이 떴어요" in text() or p.poll() is not None, seconds)
     check(name, up and "화면이 떴어요" in text() and not any(w in text() for w in (" ERROR ", " CRITICAL ", "Traceback")), text())
@@ -199,7 +203,7 @@ def fresh(exe):
     time.sleep(1)
     # 앱 안의 '모두 지우고 닫기'
     subprocess.run([sys.executable, "-c", f"import keyring; keyring.set_password({FILE!r}, 'device-token', 'test')"], check=False)
-    p = opens("설치한 앱을 다시 켬", keep=True, args=("--wipe-test",))
+    p = subprocess.Popen([str(HERE.exe), "--wipe-test"], cwd=str(HERE.app))          # 창이 뜨면 스스로 '모두 지우고 닫기'를 함
     check("모두 지우고 닫기: 앱이 닫힘", until(lambda: p.poll() is not None, 60))
     check("모두 지우고 닫기: 앱 폴더까지 남는 것이 없음", until(lambda: not HERE.left(), 60), HERE.left())
     check("로그인도 지워짐", "Karly" not in subprocess.run(["cmdkey", "/list"], capture_output=True, text=True, errors="replace").stdout)
@@ -216,6 +220,8 @@ def over(exe):
     old = opens("깔린 앱을 켜 둠", keep=True)
     before = {str(f): f.stat().st_mtime_ns for f in HERE.app.rglob("*") if f.is_file()}
     w = Win([exe])
+    check("이미 깔려 있으면 켜기부터 권함", "이미 깔려 있어요" in w.text() and "Karly 켜기" in w.buttons(), w.text()); w.shot("09-이미-같은-버전")
+    w.press("다시 깔기"); w.see("다시 깔까요?")
     check("깔려 있고 켜져 있는 것을 앎", "다시 깔까요?" in w.text() and "켜져 있어요" in w.text(), w.text())
     w.shot("10-이미-있음")
     w.press("동의 안 해요")
@@ -250,7 +256,7 @@ def cut(exe):
     k = ctypes.windll.kernel32; k.CreateFileW.restype = ctypes.c_void_p
     h = k.CreateFileW(str(HERE.app / "_internal/python313.dll"), 0x80000000, 1, None, 3, 0, None)      # 지우기를 허락하지 않고 붙잡음
     was = HERE.exe.stat().st_ctime_ns
-    w = Win([exe]); w.press("동의하고 바꾸기")
+    w = Win([exe]); w.press("다시 깔기"); w.press("동의하고 바꾸기")
     check("다른 프로그램이 붙잡고 있으면 말함", w.see("바꾸지 못했어요", 300)); w.shot("21-못-바꿈")
     check("그때 쓰던 앱은 그대로", HERE.exe.stat().st_ctime_ns == was and not HERE.left(False), HERE.left(False))
     k.CloseHandle(ctypes.c_void_p(h)); w.close()
@@ -316,6 +322,35 @@ def put(exe):
     check("깔림", install(exe, agree="동의하고 바꾸기" if HERE.exe.exists() else "동의하고 설치"), HERE.left(False))
 
 
+def old(exe):
+    """이미 나간 앱(그때의 Install.cmd로 깐 것)이 켜져 있고 디스코드 감시도 도는 위에."""
+    import urllib.request
+    import zipfile
+    d = Path(tempfile.mkdtemp())
+    for v in ("0.2.1", "0.2.0", "0.1.10"):
+        z = d / f"{v}.zip"
+        urllib.request.urlretrieve(f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/v{v}/Karly-Music-Player-windows.zip", z)
+        zipfile.ZipFile(z).extractall(d / v)
+        subprocess.run(["cmd", "/c", "Install.cmd"], cwd=d / v / FILE, input=b"\n", capture_output=True, timeout=180)
+        (ROAM / "Karly").mkdir(exist_ok=True)
+        (ROAM / "Karly/settings.json").write_text('{"volume": 0.33, "bg_color": "#123456", "bg_mode": "color"}', encoding="utf-8")
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN) as k:
+            winreg.SetValueEx(k, FILE, 0, winreg.REG_SZ, f'"{HERE.exe}" --watch-discord')
+        watch = subprocess.Popen([str(HERE.exe), "--watch-discord"], cwd=os.environ["SystemRoot"])
+        app = opens(f"{v}이 깔려서 켜짐", keep=True)
+        w = Win([exe])
+        check(f"{v} 위: 바꿀지 묻고, 켜진 것을 앎", "바꿀까요?" in w.text() and "켜져 있어요" in w.text() and "플레이리스트는 그대로" in w.text(), w.text())
+        w.press("동의 안 해요"); w.see("그대로예요"); browsers_off()
+        check(f"{v} 위: 거절하면 앱도 감시도 그대로", app.poll() is None and watch.poll() is None and (HERE.app / "Install.cmd").exists() and "0.33" in (ROAM / "Karly/settings.json").read_text(encoding="utf-8"))
+        w.press("마음이 바뀌었어요"); w.press("동의하고 바꾸기")
+        check(f"{v} 위: 바뀜", w.see("다 됐어요", 240)); w.press("나중에 켜기")
+        check(f"{v} 위: 켜져 있던 앱과 감시가 끝남", until(lambda: app.poll() is not None and watch.poll() is not None, 5) and not pids(), pids())
+        check(f"{v} 위: 옛 설치 파일은 없고 설정과 디스코드 감시 설정은 남음", not (HERE.app / "Install.cmd").exists() and "0.33" in (ROAM / "Karly/settings.json").read_text(encoding="utf-8") and value(RUN, FILE) and not HERE.left(False), HERE.left(False))
+        opens(f"{v} 위: 새 앱이 켜짐")
+        check(f"{v} 위: 새 앱은 동의를 또 묻지 않음", "동의를 물음" not in (LOCAL / "Karly/Logs/karly.log").read_text(encoding="utf-8", errors="replace"))
+        check(f"{v} 위: 지우면 남는 것이 없음", not clean(), HERE.left())
+
+
 def view2(exe):
     """WebView2가 없는 윈도우 10처럼: 정말 지우고, 설치 파일이 Microsoft에서 받아 까는지."""
     own = next(iter(sorted(Path("C:/Program Files (x86)/Microsoft/EdgeWebView/Application").glob("*/Installer/setup.exe"))), None)
@@ -347,7 +382,7 @@ def main() -> int:
     if "--shots" in a:
         i = a.index("--shots"); shots = Path(a[i + 1]).absolute(); shots.mkdir(exist_ok=True); del a[i:i + 2]
     exe = Path(a[0]).absolute()
-    for name in a[1:] or ["fresh", "over", "cut", "full", "korean", "remove", "view2"]:
+    for name in a[1:] or ["fresh", "over", "old", "cut", "full", "korean", "remove", "view2"]:
         print("==", name, flush=True)
         t = time.time()
         try:

@@ -89,6 +89,8 @@ def main() -> None:
     testing = a.wipe_test or a.play_test or a.fade_test or a.size_test or a.bar_test or a.tray_test or a.swap_test or a.logout_test
     first = agree.First(not (a.settle or a.quiet or a.browser or testing) and agree.ask_now())      # 폴더를 만들기 전에 봄
     _logging()
+    if first.on:
+        logging.getLogger("karly").info("처음 켬: 안에 든 것을 보여 주고 동의를 물음")
     swap.report("begin")
     if sys.platform == "win32" and getattr(sys, "frozen", False) and not a.browser:     # 묶은 앱만: 코드로 돌릴 때는 오류를 그대로 보는 편이 나음
         from . import winready
