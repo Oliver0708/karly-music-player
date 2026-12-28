@@ -265,6 +265,32 @@ def sure_of(rows: list[tuple], t: Track, title: str) -> list[tuple]:
     return [c for c in rows if c[4]] or (close if alone else [])
 
 
+def abroad(t: Track, artist: str, title: str, cut_ms: int = 0) -> Optional[dict]:
+    """한국 노래가 영어 제목으로만 올라와 있을 때(벚꽃 엔딩 → Cherry Blossom Ending): 애플에서 길이가 같은 곡의 영어 이름을 알아내 한 번 더. 이름과 가수가 똑같고, 길이가 가깝고, 한국어 가사일 때만."""
+    if not t.duration_ms or not re.search(_HANGUL, title):
+        return None
+    try:
+        rows = get_json("https://itunes.apple.com/search?" + urllib.parse.urlencode({"term": f"{artist} {title}".strip()[:200], "country": "US", "media": "music", "entity": "song", "limit": 10})).get("results")
+    except (OSError, ValueError, AttributeError):
+        return None
+    names = []
+    for x in rows if isinstance(rows, list) else []:
+        if isinstance(x, dict) and min(abs((x.get("trackTimeMillis") or 0) - ms) for ms in (t.duration_ms, t.duration_ms - cut_ms)) <= NEAR_MS:
+            who, name = str(x.get("artistName") or ""), str(x.get("trackName") or "")
+            if key(who) and key(name) and not re.search(_HANGUL, name) and (who, name) not in names:
+                names.append((who, name))
+    for who, name in names[:2]:
+        try:
+            rows = get_json(API + "search?" + urllib.parse.urlencode({"track_name": name, "artist_name": who}))
+        except (OSError, ValueError):
+            return None
+        ok = [x for x in rows if isinstance(x, dict) and key(x.get("trackName") or "") == key(name) and key(x.get("artistName") or "") == key(who) and miss(x, t, cut_ms)[0] <= NEAR_MS
+              and parse(str(x.get("syncedLyrics") or "")) and tongue(_TIME.sub(" ", x["syncedLyrics"])) == "ko"] if isinstance(rows, list) else []
+        if ok:
+            return min(ok, key=lambda x: (bent(parse(x["syncedLyrics"])), miss(x, t, cut_ms)[0]))
+    return None
+
+
 def look(t: Track, cuts: list = ()) -> tuple[list[list], int, bool, list[str], bool]:
     """search에 더해, 시간 붙은 가사가 없을 때만 볼 것 둘: 시간 없는 가사의 줄, 연주곡인지. 같은 답에 들어 있어 더 묻지 않음."""
     cut_ms = sum(b - a for a, b in cuts)
@@ -302,6 +328,8 @@ def look(t: Track, cuts: list = ()) -> tuple[list[list], int, bool, list[str], b
             break
         if i == more - 1 and not r and not any(spare.values()):
             ask += more_tries(plain, t, ask)
+    if not r and ask and whole:
+        r = abroad(t, ask[0][0], ask[0][1], cut_ms)
     if not r:
         text = pick(list(spare["plainLyrics"].values()), t)[0]
         plain = plain_lines(text["plainLyrics"]) if text else []
