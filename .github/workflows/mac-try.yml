@@ -1,0 +1,27 @@
+name: mac-try      # 맥에서도 작은 파일 하나로 되는지 보는 시험(가지 small-setup)
+on:
+  push: {branches: [small-setup], paths: ["packaging/mac_try/**", ".github/workflows/mac-try.yml"]}
+permissions: {contents: read}
+jobs:
+  go:
+    strategy: {fail-fast: false, matrix: {os: [macos-15, macos-15-intel, macos-26]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env: {WANT_APPLE: 6dc6c907bcc8bae08b21a019efa77fb9975d0830857171925ac2eed937dcb94d, WANT_INTEL: 0d2911a1fcff8e4da797cdf60e33ed1f54d6d1585d665939acdcf0cb32569af8}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          A="Karly Music Player 설치.app"; mkdir -p "$A/Contents/MacOS" "$A/Contents/Resources"; cp packaging/icon.icns "$A/Contents/Resources/"
+          for a in arm64 x86_64; do swiftc -O -target $a-apple-macos11 packaging/mac_try/main.swift -o s-$a; done
+          lipo -create s-arm64 s-x86_64 -output "$A/Contents/MacOS/Setup"; strip -x "$A/Contents/MacOS/Setup"
+          cat > "$A/Contents/Info.plist" <<X
+          <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.karly.setup</string><key>CFBundleExecutable</key><string>Setup</string><key>CFBundleName</key><string>Karly 설치</string><key>CFBundlePackageType</key><string>APPL</string><key>LSMinimumSystemVersion</key><string>11.0</string><key>CFBundleIconFile</key><string>icon</string></dict></plist>
+          X
+          codesign --force -s - "$A"; ditto -c -k --keepParent "$A" small.zip; ls -l small.zip "$A/Contents/MacOS/Setup"
+          # 브라우저로 받은 것처럼 표시를 붙이면 맥이 뭐라 하는지, 그리고 지금의 큰 앱과 같은지
+          mkdir q; ditto -x -k small.zip q; xattr -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;" "q/$A"; spctl -a -vv "q/$A" 2>&1 | head -4 || true
+          time "$A/Contents/MacOS/Setup"
+          sleep 12; pgrep -fl "Karly Music Player.app/Contents/MacOS" || { echo "앱이 안 켜짐"; exit 1; }
+          grep -E "화면이 떴어요|동의를 물음|ERROR|Traceback" ~/Library/Logs/Karly/karly.log; xattr -p com.apple.quarantine "/Applications/Karly Music Player.app" 2>&1 | tail -1
+          spctl -a -vv "/Applications/Karly Music Player.app" 2>&1 | head -3 || true
