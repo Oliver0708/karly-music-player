@@ -429,7 +429,7 @@ function openPlModal(song, many) { S.plSong = song; S.plMany = many?.length > 1 
 async function moveGenre(s, to, back, all) {
   const song = {title: s.title, artist: s.artist, url: s.url}, r = await call("lib_act", {op: "genre_move", song, genre: to, ...(all ? {all: true} : {})}); if (!r.ok) return toast(r.message || "옮기지 못했어요.");
   if (all) return toast(to ? `${r.who} 노래 ${r.n}곡을 '${to}'로 옮겼어요. 앞으로 듣는 곡도 여기로 가요.` : `${r.who} 노래를 다시 알아서 나눠요.`, "되돌리기", async () => { const u = await call("lib_act", {op: "genre_move", song, genre: "", undo: true}); toast(u.ok ? "되돌렸어요." : "되돌리지 못했어요."); });
-  toast(to ? `'${to}'로 옮겼어요.` : "알아서 나누기로 되돌렸어요.", back === undefined ? "" : "되돌리기", () => moveGenre(s, back));
+  toast((to ? `'${to}'로 옮겼어요.` : "알아서 나누기로 되돌렸어요.") + (r.along ? ` 같은 가수나 채널의 ${r.along}곡도 같이 갔어요.` : ""), back === undefined ? "" : "되돌리기", () => moveGenre(s, back));
 }
 function openGenreModal(s, now) {
   const has = lib().mine.genres.filter((g) => g.name), n = (name) => has.find((g) => g.name === name)?.count || 0, names = [...new Set([...has.map((g) => g.name), ...(lib().mine.names || [])])], was = s.own ? now : "";

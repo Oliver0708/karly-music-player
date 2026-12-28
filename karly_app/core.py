@@ -1633,6 +1633,7 @@ class Core:
                 more = {"who": who, "n": n}
             else:
                 ok = self.plays.move(url, name)
+                more = {"along": self.plays.along}
             if ok and not name:
                 self._genre_more.set()                      # 아직 안 물어본 곡이면 이제 물어봄
             self._lib_changed()
