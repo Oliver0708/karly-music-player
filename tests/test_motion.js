@@ -1,7 +1,7 @@
 // 움직임(ui/motion.js): 켜고 끔, 하나만 끔, 오류가 나면 그것만 꺼짐, 창이 숨으면 끝남, 켜나 끄나 하는 일이 같음
-const assert = require("assert"), dom = require("./dom.js"); let raf = [], anims = [], motion = "normal", reduce = false, clock = 0;
+const assert = require("assert"), dom = require("./dom.js"); let raf = [], anims = [], motion = "normal", reduce = false, clock = 0, angle = 0;
 class Element {} ; const run = (kid) => { for (const a of anims.splice(0)) if (!a.dead) { a.dead = true; a.onfinish?.(); } };
-const more = {Element, requestAnimationFrame: (f) => raf.push(f), cancelAnimationFrame(n) { raf[n - 1] = null; }, performance: {now: () => clock}, getComputedStyle: () => ({display: "block", fontSize: "14px", rowGap: "0", getPropertyValue: () => "1"}), devicePixelRatio: 1,
+const more = {Element, requestAnimationFrame: (f) => raf.push(f), cancelAnimationFrame(n) { raf[n - 1] = null; }, performance: {now: () => clock}, getComputedStyle: () => ({rotate: `${angle}deg`, display: "block", fontSize: "14px", rowGap: "0", getPropertyValue: () => "1"}), devicePixelRatio: 1,
   window: {matchMedia: () => ({get matches() { return reduce; }, addEventListener() {}})}};
 Element.prototype.animate = () => {};
 const D = dom("S,MO,handle,countTo,setView,placeOf", more), {S, MO, Node, ctx, sent, timers, node} = D, doc = ctx.document; doc.documentElement ||= new Node("html"); doc.documentElement.dataset.motion = "normal";
@@ -35,4 +35,11 @@ MO.play("queue", () => MO.Q.start(d)); d.to = 4; d.y = 300; MO.play("queue", () 
 { const bar = node("bar-cover"), at = {x: 5, y: 5, w: 160}, body = doc.body, flying = () => body.kids.filter((k) => k.classList.contains("flyx")).length, due = () => { for (const [i, t] of timers.entries()) if (t) { timers[i] = null; t[0](); } }; S.view = "find"; timers.length = 0;
   MO.play("cover", () => MO.arrive({src: "a.jpg", from: at, round: true}, "find")); ok("날아가는 동안 작은 커버가 보임", flying() === 1 && bar.style.opacity !== 0 && !MO.bad.has("cover")); due(); const push = anims.at(-1); ok("닿으면 눌렸다 돌아옴", !flying() && push.node === bar && push.fr.scale.some((x) => parseFloat(x) < .96) && push.fr.scale.at(-1) === "1.0000 1.0000" && !bar.style.scale); run(); ok("끝나면 남는 것 없음", !MO.live.size);
   MO.play("cover", () => MO.arrive({src: "a.jpg", from: at, round: true}, "find")); MO.flyOff(); const c = anims.length; due(); ok("도중에 다른 화면으로 가면 안 눌림", !flying() && anims.length === c); MO.settle(); }
+// 레코드: 창이 잠깐 가려졌다 다시 보이면 이어서 돎(그 사이에 바뀐 것이 하나도 없어도). 브라우저가 멈춰 버려도 다음 소식에 다시
+{ const label = node("cover-label"), turning = () => anims.filter((a) => a.o.iterations === Infinity && !a.dead && a.node === label).length; S.view = "now"; S.snap.settings.now_shape = "record"; anims.length = 0; MO.deck({on: true, id: "a", speed: 1}); ok("틀면 돎", turning() === 1 && !MO.bad.has("rec"));
+  for (let i = 0; i < 5; i++) { anims.filter((a) => !a.dead).at(-1).currentTime = 700; doc.hidden = true; MO.settle(); ok("가려지면 안 돎", turning() === 0); const th = parseFloat(label.style.rotate); doc.hidden = false; MO.deck(); ok("다시 보이면 그 각도에서 이어 돎", turning() === 1 && Math.abs(parseFloat(label.style.rotate) - th) < .01); }
+  const a = anims.filter((a) => !a.dead && a.o.iterations === Infinity)[0]; a.dead = true; a.oncancel(); MO.line(.3, 200000); ok("멈춰 버려도 1초 안에 다시", turning() === 1); MO.line(.31, 200000); ok("하나만 돎", turning() === 1); MO.deck({on: false}); run(); ok("멈추면 안 돎", turning() === 0); MO.settle(); }
+// 돌아간 라벨의 둘러싼 네모는 진짜보다 큼: 날아가는 커버는 라벨의 진짜 크기로 앉음
+for (angle of [0, 30, 45, 80, 200, 315]) { const l = node("cover-label"), t = angle * Math.PI / 180, box = 164 * (Math.abs(Math.cos(t)) + Math.abs(Math.sin(t))); l.getBoundingClientRect = () => ({left: 0, top: 0, width: box, height: box}); if (!l.up) doc.body.append(l); S.view = "now"; MO.play("cover", () => MO.arrive({src: "a.jpg", from: {x: 5, y: 5, w: 40}, round: false}, "now"));
+  const c = doc.body.kids.at(-1).kids[0].kids[0], end = parseFloat(c.style.width) * parseFloat(c.style.scale || 1); ok(`판이 ${angle}도일 때 커버가 앉는 크기`, c.classList.contains("fly") && Math.abs(end - 164) < .5); MO.flyOff(); MO.settle(); } angle = 0;
 console.log(`움직임 시험 ${n}개 통과`);

@@ -24,7 +24,7 @@ const play = (id, fn) => on(id) && guard(id, fn);                               
 function after(ms, fn) { const c = {who, fn, t: 0}; c.t = setTimeout(() => { clocks.delete(c); guard(c.who, fn); }, ms); clocks.add(c); return c; }
 function drop(c) { if (c) { clearTimeout(c.t); clocks.delete(c); } }
 function end(a, tell = true) { if (!live.delete(a)) return; a.onfinish = a.oncancel = null; a.cancel(); if (tell && a.told) guard(a.who, a.told); }
-function settle() { for (const c of [...clocks]) { drop(c); guard(c.who, c.fn); } for (const a of [...live]) end(a); }      // 하던 움직임을 모두 끝난 모습으로
+function settle() { if (disc.l) disc.hold(disc.now()[0]); for (const c of [...clocks]) { drop(c); guard(c.who, c.fn); } for (const a of [...live]) end(a); }      // 하던 움직임을 모두 끝난 모습으로. 끝없이 도는 레코드는 그 각도로 내려놓고, 다시 보일 때 deck이 이어 돌림
 function run(node, frames, o) {
   if (!level()) { o.done?.(); return null; }
   const a = node.animate(frames, {easing: o.easing || "linear", fill: "backwards", duration: o.duration / (o.real ? 1 : U.sp), delay: (o.delay || 0) / (o.real ? 1 : U.sp), iterations: o.iterations || 1, ...(o.pseudo ? {pseudoElement: o.pseudo} : {})}); a.who = who; a.sp = o.real ? 1 : U.sp; a.told = o.done || null; live.add(a);
@@ -141,7 +141,7 @@ const plate = () => has("rec") && taste("now_shape") === "record", eyes = () => 
 function deck(x) {                                                                // app.js가 재생 상태가 바뀔 때마다, 화면을 옮길 때마다 부름
   if (!can || !S.snap) return; const was = {on: D.on, id: D.id, seen: D.seen}; if (x) Object.assign(D, x); D.seen = eyes(); if (D.id !== was.id) ring.fresh();
   const w = D.on ? Math.min(90, U.deg * (off("speed") ? 1 : D.speed)) : 0, show = plate(); $("cover").classList.toggle("deck", show); if (!show) { if (D.w !== null) { armT.forEach(drop); disc.hold(0, true); D.w = null; } return; }
-  const jump = D.w === null || !was.seen || !D.seen || !level(); if (D.w === w && !jump && D.id === was.id) return; if (D.w === w && was.seen === D.seen && D.id === was.id && (!w || disc.l)) return; const w0 = D.w; D.w = w;
+  const lost = w > 0 && !live.has(disc.l), jump = D.w === null || !was.seen || !D.seen || !level() || lost; if (D.w === w && !jump && D.id === was.id) return; if (D.w === w && was.seen === D.seen && D.id === was.id && !lost) return; const w0 = D.w; D.w = w;
   if (!D.seen) return disc.hold(disc.now()[0]);
   guard("rec", () => {
     if (jump) { disc.hold(disc.now()[0]); disc.go(w, 0); return arm(); }
@@ -196,7 +196,7 @@ function look() {                                                               
 }
 fix.seek = () => { for (const b of [LINE.seek, LINE.vol]) if (b) { b.held = false; b.box.classList.remove("drawn"); } };
 function bars() { const b = LINE.vol, i = $("volume"); if (b && !b.held) b.show(i.value / i.max); }
-function line(v, dur, loud) { LINE.v = v; if (loud != null) LINE.loud = loud; LINE.dur = dur; if (!can) return; if (LINE.seek && !S.seeking) LINE.seek.show(v); if (D.on && D.w !== null && D.seen && !armT.some((c) => clocks.has(c)) && !LINE.seek?.held && !mv($("arm-t"), "rotate").a) guard("rec", () => turn(groove(), false)); if (D.seen) guard("ring", () => ring.cut(v, LINE.loud)); step(); }
+function line(v, dur, loud) { LINE.v = v; if (loud != null) LINE.loud = loud; LINE.dur = dur; if (!can) return; if (D.w > 0 && D.seen && !live.has(disc.l) && level()) deck(); if (LINE.seek && !S.seeking) LINE.seek.show(v); if (D.on && D.w !== null && D.seen && !armT.some((c) => clocks.has(c)) && !LINE.seek?.held && !mv($("arm-t"), "rotate").a) guard("rec", () => turn(groove(), false)); if (D.seen) guard("ring", () => ring.cut(v, LINE.loud)); step(); }
 function step() {                                                                 // 소식은 1초마다 와서 그 사이를 이어 셈. 화면의 점 하나만큼 갈 때만 다시 그리고, 멈춰 있으면 아무것도 안 함
   clearTimeout(LINE.t); const b = LINE.seek; if (!b || !D.on || !LINE.dur || S.seeking || !on("seek") || S.snap?.video?.on) return;
   LINE.t = setTimeout(() => { if (!S.seeking && S.snap) b.show(clamp(songPos() / LINE.dur, 0, 1)); step(); }, clamp(LINE.dur / Math.max(1, b.W || 1) / (devicePixelRatio || 1) / (D.speed || 1), 200, 1000));
@@ -205,13 +205,14 @@ function step() {                                                               
 // ---- 날아가는 커버: 늘 하나뿐. 가로와 세로의 빠르기가 달라 휘어지고, 닿는 순간의 레코드 각도로 돌아서 붙음
 const F = {el: null, t: null, hide: null, give: null};
 function flyOff() { drop(F.t); drop(F.give); F.t = F.give = null; F.el?.remove(); if (F.hide) F.hide.style.opacity = ""; F.el = F.hide = null; }
-const rectOf = (n) => { const r = n.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width}; };
+// 돌고 있는 레코드의 라벨은 둘러싼 네모가 45도에서 1.41배까지 커짐: 도는 각도만큼 되돌려 진짜 크기를 셈
+const rectOf = (n) => { const r = n.getBoundingClientRect(), t = (parseFloat(getComputedStyle(n).rotate) || 0) * Math.PI / 180; return {x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width / (Math.abs(Math.cos(t)) + Math.abs(Math.sin(t)))}; };
 function fly(src, from, to, {round, hide, onto, was, ms = 400, land}) {      // hide: 닿을 때까지 숨길 칸 / onto: 그대로 있다가, 위에 내려앉으면 살짝 눌리는 칸
   flyOff(); const w = Math.max(from.w, to.w), X = F.el = el("div", {class: "flyx", "aria-hidden": "true"}), Y = el("div", {class: "flyx"}), C = el("div", {class: "fly"}, typeof src === "string" ? el("img", {src, alt: ""}) : null), dot = el("i"); if (typeof src !== "string") C.style.background = src.bg; C.append(dot); Y.append(C); X.append(Y); document.body.append(X); C.style.width = C.style.height = `${w}px`; C.style.margin = `${-w / 2}px`;
-  const sq = `${Math.min(50, 13 * U.r)}%`, r0 = was ? "50%" : sq, r1 = round ? "50%" : sq, slow = ms / 400; C.style.borderRadius = r1; run(C, {borderRadius: [r0, r1]}, {duration: 240}); run(dot, {opacity: round ? [0, 0, 1] : [1, 0]}, {duration: round ? ms : 160}); dot.style.opacity = round ? 1 : 0;
-  mv(X, "translate").set([from.x, 0]).to([to.x, 0], {r: .37 * slow}); mv(Y, "translate").set([0, from.y]).to([0, to.y], {r: .28 * slow}); mv(C, "scale").set(from.w / w).to(to.w / w, {r: .35 * slow}); mv(C, "rotate").set(was ? near(disc.now()[0]) : 0).to(round && plate() ? near(disc.at((disc.l ? (disc.l.currentTime || 0) / 1000 : 0) + ms / 1000 / U.sp)[0]) : 0, {r: .37 * slow});
+  const sq = `${Math.min(50, 13 * U.r)}%`, r0 = was ? "50%" : sq, r1 = round ? "50%" : sq, slow = ms / 400, due = onto ? ms : ms * 1.12; C.style.borderRadius = r1; run(C, {borderRadius: [r0, r1]}, {duration: 240}); run(dot, {opacity: round ? [0, 0, 1] : [1, 0]}, {duration: round ? ms : 160}); dot.style.opacity = round ? 1 : 0;
+  mv(X, "translate").set([from.x, 0]).to([to.x, 0], {r: .33 * slow}); mv(Y, "translate").set([0, from.y]).to([0, to.y], {r: .26 * slow}); mv(C, "scale").set(from.w / w).to(to.w / w, {r: .31 * slow}); mv(C, "rotate").set(was ? near(disc.now()[0]) : 0).to(round && plate() ? near(disc.at((disc.l ? (disc.l.currentTime || 0) / 1000 : 0) + due / 1000 / U.sp)[0]) : 0, {r: .37 * slow});
   if (onto) { run(C, {opacity: [1, 1, 0], offset: [0, .8, 1]}, {duration: ms}); F.give = soon(ms * .8, () => mv(onto, "scale").to(1, {v: -3.2, r: .32, z: .5})); }
-  if (hide) { hide.style.opacity = 0; F.hide = hide; } F.t = soon(ms, () => { flyOff(); land?.(); });
+  if (hide) { hide.style.opacity = 0; F.hide = hide; } F.t = soon(due, () => { flyOff(); land?.(); });      // due: 스프링이 1점 안으로 가라앉은 뒤에 진짜 커버로 바꿔야 튀지 않음
 }
 const coverOf = () => { const i = $("cover-img"); return i.hidden || !i.getAttribute("src") ? {bg: $("cover-label").style.background || "#22202c"} : i.getAttribute("src"); };
 // 메뉴를 옮길 때: 지금 곡의 커버가 레코드에서 목록의 그 줄(없으면 재생바의 커버 위)로, 돌아올 때는 거꾸로
