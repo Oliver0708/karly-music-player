@@ -1,0 +1,9 @@
+name: probe      # 어느 맥이 비어 있는지만 봄
+on: {push: {branches: [next-0.2.4], paths: [".github/workflows/probe.yml"]}}
+permissions: {}
+jobs:
+  go:
+    strategy: {fail-fast: false, matrix: {os: [macos-14, macos-15, macos-26]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 2
+    steps: [{run: "sw_vers; uname -m"}]
