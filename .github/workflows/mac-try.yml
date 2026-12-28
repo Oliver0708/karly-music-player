@@ -3,7 +3,14 @@ on:
   push: {branches: [small-setup], paths: ["packaging/setup_mac/**", "packaging/build_setup_mac.sh", "packaging/check_small_mac.py", "packaging/check_ax.swift", ".github/workflows/mac-try.yml"]}
 permissions: {contents: read}
 jobs:
+  compile:       # 먼저 묶이는지만. 맥은 몇 대뿐이라 안 묶이는 것으로 여럿을 쓰지 않게
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 packaging/set_release.py "$GITHUB_REPOSITORY" && bash packaging/build_setup_mac.sh
   go:
+    needs: compile
     strategy:
       fail-fast: false
       matrix: {os: [macos-15], what: ["look", "fresh cancel", "resume", "wrong away", "over full", "race home load"], include: [{os: macos-15-intel, what: "fresh resume load"}, {os: macos-26, what: "fresh over"}]}

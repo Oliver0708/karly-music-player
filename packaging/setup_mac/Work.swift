@@ -36,8 +36,8 @@ enum Info {                                 // 묶을 때 넣은 값(Resources/i
     static func text(_ k: String) -> String { lock.lock(); defer { lock.unlock() }; return texts[k] ?? embedded(k) }
     static func get(_ k: String) -> String { lock.lock(); defer { lock.unlock() }; return d[k] ?? "" }
     static func num(_ k: String) -> Int64 { Int64(get(k)) ?? 0 }
-    static var name: String { get("name") }
-    static var version: String { get("version") }
+    static var name: String { Info.get("name") }
+    static var version: String { Info.get("version") }
     static var before = ""                  // {전}: 지금 깔려 있는 버전
     static func mb(_ n: Int64) -> String { "\((n + 500_000) / 1_000_000)MB" }
 

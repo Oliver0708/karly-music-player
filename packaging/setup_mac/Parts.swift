@@ -26,7 +26,7 @@ func set(_ t: NSTextField, _ s: String, _ size: CGFloat, _ color: NSColor, _ bol
 
 final class Btn: NSButton {
     let go: () -> Void, look: String
-    init(_ title: String, _ look: String = "soft", _ go: @escaping () -> Void) {
+    init(_ title: String, _ look: String, _ go: @escaping () -> Void) {
         self.go = go; self.look = look
         super.init(frame: .zero)
         let ink = ["main": "#120A2A", "red": "#FFB3BC", "link": "#C4B2FF"][look] ?? "#ECEAF2"
@@ -43,6 +43,7 @@ final class Btn: NSButton {
         }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
     }
+    convenience init(_ title: String, _ go: @escaping () -> Void) { self.init(title, "soft", go) }
     required init?(coder: NSCoder) { nil }
     @objc private func press() { go() }
     override func mouseEntered(with e: NSEvent) { alphaValue = 0.86 }
