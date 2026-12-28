@@ -28,7 +28,8 @@ class Ring:
         self.ri, self.ro, self.base = rate_in, rate_out, rate_in / rate_out
         self.margin = MARGIN_MS
         self.on, self.low, self.seen, self.eps, self.gaps, self.jumps = False, 1e9, 0, 0.0, 0, 0
-        self.path: list = []            # (나간 자리, 통의 자리, 걸음): 잴 때만 적음
+        self.path: list = []            # (나간 자리, 통의 자리, 걸음): keep일 때만 적음
+        self.keep = False
         self.out = 0
 
     def put(self, x) -> None:
@@ -68,7 +69,7 @@ class Ring:
                 self.pos = float(self.w)
                 self.out += n
                 return y
-        if len(self.path) < 200_000:
+        if self.keep:
             self.path.append((self.out, self.pos, step))
         y = self._cut(n, step)
         self.pos += n * step
@@ -299,12 +300,12 @@ def ways(sd) -> list:
         i = names.index("Windows WASAPI")
         out = [("fast", i, {}), ("raw", i, {"raw": True}), ("alone", i, {"exclusive": True})]
     if "MME" in names:
-        out.append(("old", names.index("MME"), {}))
+        out.append(("old", names.index("MME"), {"old": True, "latency": "high", "block": 2048}))
     return out
 
 
 def extra(sd, how: dict):
-    if sys.platform != "win32" or not how:
+    if sys.platform != "win32" or not (how.get("exclusive") or how.get("raw")):
         return None
     s = sd.WasapiSettings(exclusive=bool(how.get("exclusive")))
     if how.get("raw"):
@@ -315,8 +316,8 @@ def extra(sd, how: dict):
 class Live:
     """마이크와 스피커를 열어 돌림. with로 쓰고, 나가면 마이크가 바로 꺼짐."""
 
-    def __init__(self, sd, mic: int, out: int, how: dict | None = None, speaker: bool = True, latency="low"):
-        self.sd, self.err = sd, ""
+    def __init__(self, sd, mic: int, out: int, how: dict | None = None, speaker: bool = True):
+        self.sd, self.how = sd, how or {}
         a, b = sd.query_devices(mic), sd.query_devices(out)
         self.ri, self.ro = int(a["default_samplerate"]), int(b["default_samplerate"])
         x = extra(sd, how or {})
@@ -340,18 +341,18 @@ class Live:
                 d[:, :2] = y
         self.i = self.o = None
         try:
-            self.i = self._open(sd.InputStream, mic, self.ri, a["max_input_channels"], (1, 2), hear, x, latency)
-            self.o = self._open(sd.OutputStream, out, self.ro, b["max_output_channels"], (2, 1), say, x, latency)
+            self.i = self._open(sd.InputStream, mic, self.ri, a["max_input_channels"], (1, 2), hear, x, self.how)
+            self.o = self._open(sd.OutputStream, out, self.ro, b["max_output_channels"], (2, 1), say, x, self.how)
         except Exception:
             self.close()
             raise
 
     @staticmethod
-    def _open(kind, dev, rate, most, want, fn, x, latency):
+    def _open(kind, dev, rate, most, want, fn, x, how):
         err = None
         for ch in dict.fromkeys([c for c in want if c <= most] + [most]):
             try:
-                return kind(samplerate=rate, device=dev, channels=ch, dtype="float32", blocksize=0 if sys.platform == "win32" else 256, latency=latency, callback=fn, extra_settings=x)
+                return kind(samplerate=rate, device=dev, channels=ch, dtype="float32", blocksize=how.get("block", 0 if sys.platform == "win32" else 256), latency=how.get("latency", "low"), callback=fn, extra_settings=x)
             except Exception as e:
                 err = err or e
         raise err or OSError("no channels")
@@ -363,6 +364,14 @@ class Live:
 
     def __exit__(self, *a):
         self.close()
+
+    @property
+    def alive(self) -> bool:
+        """둘 다 돌고 있는지(장치가 빠지면 멈춤)."""
+        try:
+            return bool(self.i.active and self.o.active)
+        except Exception:
+            return False
 
     def close(self):
         for s in (self.o, self.i):
@@ -379,7 +388,7 @@ class Live:
     def measure(self, times: int = 6, gap: float = 0.5, stop=lambda: False) -> dict:
         """딱 소리를 times번 내고 늦음을 잼. 재는 동안 목소리는 안 내보냄."""
         v = self.v
-        v.mute = True
+        v.mute, v.ring.keep = True, True
         time.sleep(0.9)                                               # 통이 자리를 잡을 때까지
         k, first = tick(self.ro), v.ring.out + int(self.ro * 0.1)
         marks = [first + int(i * gap * self.ro) for i in range(times)]
@@ -388,7 +397,7 @@ class Live:
         while time.monotonic() < until and not stop():
             time.sleep(0.02)
         got = delays(v, marks)
-        v.click, v.mute = [], False
+        v.click, v.mute, v.ring.keep, v.ring.path = [], False, False, []
         ok = sorted(x for x in got if x is not None)
         return {"heard": len(ok), "of": times, "ms": round(ok[len(ok) // 2], 1) if ok else None, "from": round(ok[0], 1) if ok else None, "to": round(ok[-1], 1) if ok else None,
                 "says_in": round(self.i.latency * 1000, 1), "says_out": round(self.o.latency * 1000, 1), "margin": v.ring.margin, "gaps": v.ring.gaps,
