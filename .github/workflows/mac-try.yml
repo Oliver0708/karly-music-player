@@ -1,0 +1,29 @@
+name: mac-try      # 맥의 작은 설치 파일을 만드는 동안만 쓰는 것(가지 small-setup). 0.2.2의 앱으로 빨리 묶어서 봄
+on:
+  push: {branches: [next-0.2.4], paths: ["packaging/setup_mac/**", "packaging/build_setup_mac.sh", "packaging/check_small_mac.py", "packaging/check_ax.swift", ".github/workflows/mac-try.yml"]}
+permissions: {contents: read}
+jobs:
+  go:
+    strategy:
+      fail-fast: false
+      matrix: {include: [{os: macos-15-intel, what: "look"}]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env: {PYTHONUTF8: "1", KARLY_QUICK: "1", OLD_APP: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: |
+          sed -i '' 's/^APP_VERSION = .*/APP_VERSION = "0.2.2"/' karly_app/__init__.py      # 받아 온 앱이 0.2.2라서
+          python packaging/set_release.py "$GITHUB_REPOSITORY"
+          time bash packaging/build_setup_mac.sh
+          python -m pip install -q numpy
+          Z="Karly-Music-Player-mac-$(uname -m | sed 's/x86_64/intel/;s/arm64/apple/').zip"
+          curl -sSL -o "packaging/dist/$Z" "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.2.2/$Z"
+          python packaging/parts_table.py mac "packaging/dist/$Z"
+      - run: |
+          r=0; python packaging/check_small_mac.py packaging/dist --shots shots ${{ matrix.what }} || r=$?
+          for f in shots/*.mov; do [ -e "$f" ] && avconvert -s "$f" -o "${f%.mov}.mp4" -p Preset960x540 --replace >/dev/null 2>&1 && rm "$f"; done; ls -l shots 2>/dev/null || true
+          for f in shots/*; do [ -f "$f" ] && { echo "@@ $(basename "$f")"; base64 -b 4000 -i "$f"; echo "@@ end"; }; done
+          exit $r
