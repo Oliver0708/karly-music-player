@@ -28,7 +28,7 @@ from .carry import SITES as FALLBACK_SITES, Carry
 from .charts import Charts
 from .chime import Chimer
 from .loudness import Loudness
-from .lyrics import LyricStore, by_hand, song_key
+from .lyrics import LyricStore, bent, by_hand, parse, song_key
 from .media import Track
 from .party import Party
 from .video import Video
@@ -177,7 +177,7 @@ class Core:
         self._worn: Optional[tuple] = None         # 테마를 쓰기 전의 화면(되돌리기 한 번)
         self.charts = Charts()
         self._charting = asyncio.Lock()            # 차트에 한 번에 하나씩만 물음
-        self.lyrics: dict = {"track_id": None, "state": "off", "lines": [], "offset_ms": 0, "plain": [], "instrumental": False, "picked": False}
+        self.lyrics: dict = {"track_id": None, "state": "off", "lines": [], "offset_ms": 0, "plain": [], "instrumental": False, "picked": False, "bent": False}
         self._lyric_track: Optional[Track] = None
         self._lyric_rows: tuple = ("", {})         # 직접 찾기에서 마지막으로 찾은 것
         self._lyric_cut = 0                        # 지금 가사를 영상 시간으로 옮길 때 끼운 길이
@@ -1258,7 +1258,7 @@ class Core:
         self._lyric_cut = cut_ms
         self.lyrics = {"track_id": t.id if t else None, "state": state, "lines": lines or [],
                        "offset_ms": self.lyric_store.offset(t, cut_ms) if t else 0, "plain": plain or [], "instrumental": instrumental,
-                       "picked": bool(t) and song_key(t) in self.lyric_store.picks}
+                       "picked": bool(t) and song_key(t) in self.lyric_store.picks, "bent": bool(lines) and bent(lines)}
         self.emit("lyrics", self.lyrics)
 
     # ---- 가사 직접 찾기: 곡 이름과 가수를 적어 찾고 하나를 고름. 그 곡은 다음에도 고른 가사로
@@ -1278,7 +1278,7 @@ class Core:
         now = self.lyric_store.picks.get(song_key(t))
         words = lambda r: re.sub(r"\s+", " ", re.sub(r"\[[\d:.]*\]", " ", str(r.get("syncedLyrics") or r.get("plainLyrics") or ""))).strip()[:60]
         return {"ok": True, **said, "ms": t.duration_ms, "rows": [{"id": r["id"], "title": str(r.get("trackName") or r.get("name") or "")[:120], "artist": str(r.get("artistName") or "")[:80], "album": str(r.get("albumName") or "")[:80],
-                "ms": round(float(r["duration"]) * 1000) if isinstance(r.get("duration"), (int, float)) else 0, "timed": bool(r.get("syncedLyrics")), "first": words(r), "on": r["id"] == now} for r in rows]}
+                "ms": round(float(r["duration"]) * 1000) if isinstance(r.get("duration"), (int, float)) else 0, "timed": bool(r.get("syncedLyrics")), "bent": bool(r.get("syncedLyrics")) and bent(parse(r["syncedLyrics"])), "first": words(r), "on": r["id"] == now} for r in rows]}
 
     async def lyric_pick(self, track_id: str = "", id: int = 0) -> dict:
         t, (of, rows) = self._lyric_track, self._lyric_rows

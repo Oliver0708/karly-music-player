@@ -241,7 +241,7 @@ function bigLyrics() {
   const lines = state === "ok" ? ly.lines : [], plain = state === "none" ? ly.plain || [] : [], n = lines.length || plain.length;
   $("ly-find").hidden = !["ok", "none"].includes(state); $("ly-find").textContent = n ? "다른 가사 찾기" : "직접 찾기"; $("ly-sync-btn").hidden = !lines.length; if (!lines.length) lySync(false); $("ly-sync-num").textContent = `싱크 ${secs(ly.offset_ms || 0)}`;
   $("view-lyrics").classList.toggle("bare", !n);                                       // 가사가 없으면 커버를 크게
-  lySay({empty: "곡을 틀면 여기에 가사가 나와요", off: "가사 보기를 꺼 두었어요", loading: "가사를 찾는 중…", error: "지금은 가사 서비스에 닿지 않아요"}[state] || (lines.length ? "" : plain.length ? "이 곡은 시간이 없는 가사예요" : ly.instrumental ? "연주곡이에요" : "이 곡의 가사를 찾지 못했어요"),
+  lySay({empty: "곡을 틀면 여기에 가사가 나와요", off: "가사 보기를 꺼 두었어요", loading: "가사를 찾는 중…", error: "지금은 가사 서비스에 닿지 않아요"}[state] || (lines.length ? ly.bent && !ly.picked ? "뒤로 갈수록 시간이 어긋날 수 있는 가사예요" : "" : plain.length ? "이 곡은 시간이 없는 가사예요" : ly.instrumental ? "연주곡이에요" : "이 곡의 가사를 찾지 못했어요"),
     state === "off" ? "가사 보기 켜기" : state === "error" || state === "none" && !plain.length && !ly.instrumental ? "다시 찾기" : "");
   const key = n ? [t.id, n, lines[0], lines[n - 1], plain[0]].join("|") : "";
   if (LY.key !== key) { LY.key = key; LY.i = -2; lyFollow(true);
@@ -278,7 +278,7 @@ async function lyricFind(title = "", artist = "") {
   const r = await call("lyric_search", {title, artist}); if (n !== LF.n) return; $("lf-go").disabled = false; if (!title && r.title) { $("lf-title").value = r.title; $("lf-artist").value = r.artist || ""; }
   if (!r.ok) { $("lf-note").textContent = r.message || "지금은 찾지 못했어요."; return; } LF.of = r.track_id;
   $("lf-note").textContent = r.rows.length ? `이 곡은 ${fmt(r.ms)}이에요. 길이가 가까운 것이 맞을 때가 많아요.` : "찾은 가사가 없어요. 가수를 비우거나 이름을 짧게 해서 다시 찾아 보세요.";
-  $("lf-list").replaceChildren(...r.rows.map((x) => { const b = el("button", {type: "button", class: x.on ? "on" : "", "aria-pressed": String(x.on)}, el("span", {class: "lf-main"}, el("b", {text: x.title}), el("small", {text: [x.artist, x.album].filter(Boolean).join(" · ")}), el("small", {class: "lf-first", text: x.first})), el("span", {class: "lf-side"}, el("span", {class: r.ms && Math.abs(x.ms - r.ms) <= 3000 ? "near" : "", text: x.ms ? fmt(x.ms) : ""}), el("small", {text: x.timed ? "시간 있음" : "글만"})));
+  $("lf-list").replaceChildren(...r.rows.map((x) => { const b = el("button", {type: "button", class: x.on ? "on" : "", "aria-pressed": String(x.on)}, el("span", {class: "lf-main"}, el("b", {text: x.title}), el("small", {text: [x.artist, x.album].filter(Boolean).join(" · ")}), el("small", {class: "lf-first", text: x.first})), el("span", {class: "lf-side"}, el("span", {class: r.ms && Math.abs(x.ms - r.ms) <= 3000 ? "near" : "", text: x.ms ? fmt(x.ms) : ""}), el("small", {text: !x.timed ? "글만" : x.bent ? "어긋날 수 있음" : "시간 있음"})));
     b.addEventListener("click", async () => { const got = await call("lyric_pick", {track_id: LF.of, id: x.id}); if (!got.ok) { $("lf-note").textContent = got.message || "고르지 못했어요."; return; } $("lf-modal").hidden = true; toast(x.timed ? "이 곡은 이 가사로 보여 줄게요." : "시간이 없는 가사예요. 크게 보기에서 볼 수 있어요."); }); return el("li", {}, b); }));
 }
 $("lf-form").addEventListener("submit", (e) => { e.preventDefault(); const t = $("lf-title").value.trim(); if (!t) { $("lf-note").textContent = "곡 이름을 적어 주세요."; $("lf-title").focus(); return; } lyricFind(t, $("lf-artist").value.trim()); });

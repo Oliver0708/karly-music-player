@@ -68,6 +68,49 @@ def miss(row: dict, t: Track, cut_ms: int = 0) -> tuple[float, bool]:
     return (music, True) if cut_ms and music < whole else (whole, False)
 
 
+# -------------------------------------------------------------------- 시간이 도중에 어긋난 가사
+BEND_MS, COVER = 1500, 0.6          # 되풀이되는 두 줄의 사이가 이만큼 다르면 어긋난 것, 다른 가사가 같은 노래라고 볼 만큼 겹치는 글
+
+
+def bent(lines: list) -> bool:
+    """서비스에 올라온 가사 가운데 앞은 맞는데 뒤로 가며 시간이 어긋난 것. 후렴처럼 되풀이되는 두 줄의 사이는 늘 같아야 하는데 여러 곳에서 다르거나, 여러 줄을 ' / '로 욱여넣은 것.
+    진짜 가사 516개 가운데 8개만 걸림. 확실한 것은 아니므로 더 나은 가사가 있을 때 바꾸고, 없으면 그대로 보이며 알려 주기만 함."""
+    rows, gaps = [(ms, key(x)) for ms, x in lines if x], {}
+    for (a, x), (b, y) in zip(rows, rows[1:]):
+        if x and x != y:
+            gaps.setdefault((x, y), []).append(b - a)
+    twice = [g for g in gaps.values() if len(g) > 1]
+    bad = sum(max(g) - min(g) > BEND_MS for g in twice)
+    return bad >= 2 and bad >= len(twice) * 0.4 or sum(" / " in x for _, x in lines) >= 3
+
+
+def shares(lines: list, other: list) -> float:
+    """lines의 글이 other에도 얼마나 있는지(0~1). 줄을 나눈 자리가 달라도 됨."""
+    text = "".join(key(x) for _, x in other)
+    mine = [p for _, x in lines for p in map(key, x.split(" / ")) if p]
+    return sum(len(p) for p in mine if p in text) / max(1, sum(map(len, mine)))
+
+
+def straighter(r: dict, pool: list, t: Track, cut_ms: int) -> dict:
+    """고른 가사가 도중에 어긋난 것이면 같은 노래의 멀쩡한 가사로. 먼저 찾아 둔 것에서, 없으면 같은 음반에서 한 번 더(제목이 영어로 올라와 있을 때가 많음). 없으면 그대로."""
+    mine = parse(r["syncedLyrics"])
+    if not bent(mine):
+        return r
+
+    def best(rows) -> Optional[dict]:
+        ok = [x for x in rows if x is not r and miss(x, t, cut_ms)[0] <= NEAR_MS and not bent(other := parse(str(x.get("syncedLyrics") or ""))) and len(other) >= 8 and shares(mine, other) >= COVER]
+        return min(ok, key=lambda x: miss(x, t, cut_ms)[0], default=None)
+    found = best([c[2] for c in pool if c[4]])
+    who, album = str(r.get("artistName") or ""), str(r.get("albumName") or "")
+    if not found and who and album:
+        try:
+            rows = get_json(API + "search?" + urllib.parse.urlencode({"q": f"{who} {album}"}))
+        except (OSError, ValueError):
+            rows = []
+        found = best([x for x in rows if isinstance(x, dict) and key(x.get("artistName") or "") == key(who)] if isinstance(rows, list) else [])
+    return found or r
+
+
 # -------------------------------------------------------------------- 어느 말로 부른 노래인지
 _KANA, _HANGUL, _HAN = r"[\u3041-\u3096\u30a1-\u30fa]", r"[\uac00-\ud7a3\u3131-\u318e]", r"[\u3400-\u4dbf\u4e00-\u9fff]"
 _WORDS = re.compile(r"[a-z']+")
@@ -263,7 +306,7 @@ def look(t: Track, cuts: list = ()) -> tuple[list[list], int, bool, list[str], b
         text = pick(list(spare["plainLyrics"].values()), t)[0]
         plain = plain_lines(text["plainLyrics"]) if text else []
         return [], 0, whole, plain, bool(spare["instrumental"]) and not plain
-    lines, moved = placed(r, t, cuts)
+    lines, moved = placed(straighter(r, list(pool.values()), t, cut_ms), t, cuts)
     return lines, moved, whole, [], False
 
 
@@ -287,7 +330,15 @@ def by_hand(title: str, artist: str, t: Track) -> list[dict]:
                 found.setdefault(r["id"], r)
         if len(found) >= 8:
             break
-    return sorted(found.values(), key=lambda r: (not r.get("syncedLyrics"), miss(r, t)[0] if t.duration_ms else 0))[:30]
+    odd = next((r for r in found.values() if r.get("syncedLyrics") and miss(r, t)[0] <= FAR_MS and bent(parse(r["syncedLyrics"]))), None)
+    if odd and odd.get("albumName"):                # 시간이 어긋난 가사: 같은 음반에 다른 이름으로 올라온 같은 노래도
+        try:
+            for r in get_json(API + "search?" + urllib.parse.urlencode({"q": f"{odd.get('artistName') or ''} {odd['albumName']}".strip()})) or []:
+                if isinstance(r, dict) and type(r.get("id")) is int and shares(parse(odd["syncedLyrics"]), parse(str(r.get("syncedLyrics") or ""))) >= COVER:
+                    found.setdefault(r["id"], r)
+        except (OSError, ValueError):
+            pass
+    return sorted(found.values(), key=lambda r: (not r.get("syncedLyrics"), bool(r.get("syncedLyrics")) and bent(parse(r["syncedLyrics"])), miss(r, t)[0] if t.duration_ms else 0))[:30]
 
 
 def doubtful(lines: list, t: Track) -> bool:
@@ -332,7 +383,7 @@ class LyricStore:
             kept = (old["lines"], int(old.get("cut_ms", 0)), [str(x)[:300] for x in old.get("plain") or []][:500], old.get("instrumental") is True)
             fresh = time.time() - old["at"] < MISS_S and "plain" in old and old.get("by", 1) >= FOUND_BY and not again      # 0.1.10까지 저장한 '없음'에는 plain이 없음: 한 번만 다시
             if same and (old["lines"] or fresh):
-                if not old["lines"] or old.get("by", 1) >= FOUND_BY or not doubtful(old["lines"], t):
+                if not old["lines"] or old.get("by", 1) >= FOUND_BY or not (doubtful(old["lines"], t) or bent(old["lines"])):
                     return kept
                 if want is None:
                     want = old.get("cuts", [])
@@ -346,6 +397,8 @@ class LyricStore:
             if kept is None or again:
                 raise
             return kept                                              # 지금은 물어볼 수 없음: 있던 것을 보이고 다음에 다시
+        if kept and kept[0] and bent(kept[0]) and lines != kept[0] and self.offset(t, kept[1]):
+            self.set_offset(t, 0, kept[1])                           # 어긋난 가사에 손으로 맞춰 둔 값이 바른 가사에 더해지지 않게
         self._keep(p, {"at": int(time.time()), "lines": lines, "cuts": want or [], "cut_ms": cut_ms, "by": FOUND_BY if whole else 1,
                        **({} if lines else {"plain": plain, "instrumental": instrumental})})
         return lines, cut_ms, plain, instrumental
