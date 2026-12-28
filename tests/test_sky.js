@@ -13,7 +13,7 @@ const document = {hidden: false, getElementById: (id) => els[id] ??= mk(), creat
 class Day extends Date { getHours() { return Math.floor(clock / 60); } getMinutes() { return clock % 60; } }
 const ctx = {document, Date: Day, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: (f, ms) => { ticks.push([f, ms]); return ticks.length; }, clearInterval: (n) => stopped.push(n), clearTimeout() {}, fetch: async () => ({json: async () => ({ok: true})}),
   window: {innerWidth: 1200, innerHeight: 750, devicePixelRatio: 1, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
-vm.createContext(ctx); vm.runInContext(["motion.js", "sky.js", "app.js", "video.js"].map(page).join("\n") + "\n;globalThis.T={S,SKY,contrast,lum,mix,rgb,applyLook,renderSkies,ACTIONS,LOOK_VARS,LOOK_START};", ctx);
+vm.createContext(ctx); vm.runInContext(["motion.js", "sky.js", "app.js", "video.js"].map(page).join("\n") + "\n;globalThis.T={S,SKY,contrast,lum,mix,rgb,applyLook,renderSkies,ACTIONS,LOOK_VARS,LOOK_START};", ctx); drawn = 0;      // 켜질 때 이모지 칸이 글자 폭을 재려고 쓰는 것은 안 셈
 const T = ctx.T, {S, SKY} = T, sent = [];
 
 assert.equal(SKY.SKIES.length, 10); assert.equal(new Set(SKY.SKIES.map((k) => k.id)).size, 10); SKY.SKIES.forEach((k, i) => assert(!i || k.m > SKY.SKIES[i - 1].m, "시각 차례"));
