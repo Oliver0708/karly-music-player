@@ -203,6 +203,7 @@ def main() -> int:
     data.mkdir(parents=True, exist_ok=True)
     # 0.1.8부터는 켜지고 20초 뒤에 알아서 받음. 느린 Mac에서는 그것이 먼저 시작되어 버튼이 눌린 줄 알았으므로, Mac에서는 꺼 두고 버튼만 봄(윈도우는 켠 채로)
     (data / "settings.json").write_text(json.dumps({"volume": 0.33, "bg_color": "#123456", "bg_mode": "color", **({"auto_update": False} if MAC else {})}), encoding="utf-8")
+    (data / "access.json").write_text(json.dumps({"at": int(time.time()), "who": ""}), encoding="utf-8")      # 한 번 확인된 사람처럼: 그래야 디스코드 감시가 있어서, 바꾼 뒤에도 남는지 볼 수 있음
     log.unlink(missing_ok=True)
     server = github(d, zip_, tag, asked)
     old = None
