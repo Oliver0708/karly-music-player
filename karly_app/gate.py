@@ -22,7 +22,7 @@ from typing import Awaitable, Callable, Optional
 import aiohttp
 from aiohttp import web
 
-from . import APP_VERSION, PROTO, login_page
+from . import APP_VERSION, PROTO, front, login_page
 from .encoder import opus_frames
 from .media import WHY_TEXT, AudioError, Track, clean_error, forget_address
 from .names import SHORT, fit
@@ -82,7 +82,8 @@ class GateLink:
     """늘 켜 두는 연결. 끊기면 1, 2, 5, 10, 30초 간격으로 다시 붙습니다."""
 
     def __init__(self, get_url: Callable[[], str], get_pin: Callable[[], str], get_token: Callable[[], Optional[str]],
-                 emit: Emit):
+                 emit: Emit, get_front: Callable[[], tuple] = lambda: ("", "")):
+        self.get_front = get_front                       # 안내소의 (주소, 칼리의 신분 지문)
         self.get_url, self.get_pin, self.get_token, self.emit = get_url, get_pin, get_token, emit
         self.ws: Optional[aiohttp.ClientWebSocketResponse] = None
         self.hello: dict = {}
@@ -125,7 +126,7 @@ class GateLink:
         while True:
             url, token = self.get_url(), self.get_token()
             if not url:
-                self._set("off", message="설정에서 칼리 접속 주소를 넣어 주세요.")
+                self._set("off", message="디스코드로 로그인해 주세요.")
             elif not token:
                 self._set("login")
             else:
@@ -290,6 +291,14 @@ class GateLink:
     async def oauth_info(self) -> dict:
         return await self._one_shot({"type": "oauth_info"})
 
+    async def ask_front(self, payload: dict) -> dict:
+        """안내소를 거쳐 칼리에게. 안 되면 front.FrontError."""
+        return await front.ask(*self.get_front(), {**payload, **VER})
+
+    async def where(self, token: str) -> dict:
+        """알던 주소로 안 닿을 때: 칼리가 지금 쓰는 주소. 허가된 서버에 없으면 그 까닭."""
+        return await self.ask_front({"type": "where", "token": token})
+
     async def login(self, device: str, browser=webbrowser.open, timeout_s: float = 180) -> dict:
         """디스코드 로그인 창: 브라우저에서 승인 → PC 안 주소(127.0.0.1)로 code가 돌아옴 → 칼리에게 넘김.
         Client Secret은 칼리 쪽에만 있어서 앱은 모름."""
@@ -316,7 +325,17 @@ class GateLink:
 
     async def _login_window(self, got, device, browser, timeout_s, closed) -> dict:
         where = self.get_url(), self.get_pin()           # 로그인을 시작한 접속구. 도중에 주소를 바꾸면 그만둠
-        info = await self.oauth_info()
+        # 칼리의 주소를 알면 바로, 모르거나 안 닿으면 안내소를 거쳐서. 이미 쓰던 사람은 안내소가 꺼져 있어도 다시 로그인할 수 있음
+        info, near = None, bool(where[0])
+        if near:
+            try:
+                info = await self.oauth_info()
+            except (aiohttp.ClientError, OSError, asyncio.TimeoutError, ValueError):
+                if not front.ready(*self.get_front()):
+                    raise
+                near = False
+        if info is None:
+            info = await self.ask_front({"type": "oauth_info"})
         if got.done():
             return {"type": "login_failed", "reason": "replaced"}
         if info.get("type") in ("gate_outdated", "update_required", "blocked"):
@@ -326,7 +345,7 @@ class GateLink:
             return {"type": "login_failed", "reason": "oauth_off"}
         if not info.get("check"):                        # 0.1.8까지의 접속구: 로그인 방식이 다름. 이미 한 로그인은 그대로 씀
             return {"type": "login_failed", "reason": "gate_login_old"}
-        kind, name = gate_id(*where)
+        kind, name = gate_id(*where) if near else ("front", self.get_front()[1])
         seed = secrets.token_urlsafe(32)
         state = secrets.token_urlsafe(16)
 
@@ -359,7 +378,8 @@ class GateLink:
             return {"type": "login_failed", "reason": "cancelled"}
         if where != (self.get_url(), self.get_pin()):
             return {"type": "login_failed", "reason": "moved"}
-        done = await self._one_shot({"type": "login", "code": res["code"], "device": device, "check": seed, "to": kind})
+        ask = {"type": "login", "code": res["code"], "device": device, "check": seed, "to": kind}
+        done = await (self._one_shot(ask) if near else self.ask_front(ask))
         return done if where == (self.get_url(), self.get_pin()) else {"type": "login_failed", "reason": "moved"}
 
     async def logout(self) -> bool:

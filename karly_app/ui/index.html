@@ -80,11 +80,6 @@
         <span class="logo lock-logo" aria-hidden="true"></span>
         <h2 id="lock-title" role="status">칼리에게 확인하는 중이에요</h2>
         <p class="muted" id="lock-text"></p>
-        <button class="btn discord wide" id="lock-connect" data-act="connect" hidden>디스코드에서 연결하기</button>
-        <form id="lock-gate" class="lock-form" hidden>
-          <label>칼리 접속 주소<input id="lock-gate-input" type="text" placeholder="서버에서 받은 한 줄을 그대로 붙여넣어요" autocomplete="off"></label>
-          <button class="btn wide" type="submit">연결</button>
-        </form>
         <button class="btn discord wide" id="lock-login" data-act="login" hidden>디스코드로 로그인</button>
         <button class="btn wide" id="lock-update" data-act="update_now" hidden>업데이트</button>
         <button class="btn wide" id="lock-again" data-act="recheck" hidden>다시 확인</button>
@@ -93,7 +88,7 @@
           <summary>관리자에게 받은 연결 코드가 있어요</summary>
           <form id="pair-form" class="add-row"><input id="pair-code" inputmode="numeric" maxlength="6" placeholder="6자리 코드"><button class="btn" type="submit">연결</button></form>
         </details>
-        <div class="lock-more"><button class="link-btn" id="lock-out" data-act="lock_out" hidden>다른 계정으로 로그인</button><button class="link-btn" id="lock-addr" data-act="lock_addr" hidden>접속 주소 바꾸기</button><button class="link-btn" id="lock-undo" data-act="connect_undo" hidden>전에 쓰던 주소로 되돌리기</button><button class="link-btn" data-view="settings">설정</button></div>
+        <div class="lock-more"><button class="link-btn" id="lock-out" data-act="lock_out" hidden>다른 계정으로 로그인</button><button class="link-btn" id="lock-undo" data-act="connect_undo" hidden>전에 쓰던 연결로 되돌리기</button><button class="link-btn" data-view="settings">설정</button></div>
       </div>
     </section>
 
@@ -217,11 +212,7 @@
       <div class="card">
         <h3>내 연결</h3>
         <p class="set-conn"><span class="dot" id="set-dot"></span><b id="set-conn"></b></p>
-        <button class="btn discord" id="first-connect" data-act="connect" hidden>디스코드에서 연결하기</button>
-        <form id="first-gate" class="first-gate" hidden>
-          <label>칼리 접속 주소<input id="first-gate-input" type="text" placeholder="서버에서 받은 한 줄을 그대로 붙여넣어요" autocomplete="off"></label>
-          <button class="btn" type="submit">연결</button>
-        </form>
+        <div class="row" id="again-row" hidden><button class="btn ghost" data-act="reconnect">다시 연결</button><span class="muted small" id="again-text" role="status"></span></div>
         <div class="row" id="account-row"></div>
         <label>이 기기 이름<span class="field"><input id="s-device_name" type="text" placeholder="예: 내 노트북"><button class="btn ghost" data-act="save_field" data-key="device_name">저장</button></span></label>
       </div>
@@ -306,15 +297,19 @@
         <label>링크 복사 모양 (비우면 곡의 원래 링크)<span class="field"><input id="s-share_link_template" type="text" placeholder="{title} · {artist} {url}"><button class="btn ghost" data-act="save_field" data-key="share_link_template">저장</button></span></label>
       </div>
       <details class="card adv" id="adv">
-        <summary>연결과 고급 설정 <span class="muted small">보통은 만지지 않아도 돼요</span></summary>
-        <p class="muted small">칼리 관리자가 알려 준 값이에요. 바꾸면 칼리와 연결이 끊길 수 있어요. 접속 주소와 지문은 화면을 찍어 올려도 새지 않게 가려 둬요.</p>
-        <label>칼리 접속 주소<input id="s-gate_url" type="text" readonly autocomplete="off"></label>
-        <label>인증서 지문<input id="s-pin" type="text" readonly autocomplete="off"></label>
+        <summary>고급 설정 <span class="muted small">보통은 만지지 않아도 돼요</span></summary>
         <label>디스코드 앱 ID (상태 표시용)<input id="s-discord_client_id" type="text" readonly placeholder="비어 있으면 디스코드 프로필에 곡을 안 띄워요"></label>
         <label>새 버전 확인 주소<input id="s-update_url" type="text" readonly placeholder="비어 있어요. 칼리가 알려 줘요"></label>
         <label>받는 곳<input id="s-download_url" type="text" readonly placeholder="비어 있어요. 칼리가 알려 줘요"></label>
-        <div class="row"><button class="btn ghost" id="adv-edit" data-act="adv_edit">고치기</button><button class="btn" id="adv-save" data-act="adv_save" hidden>저장</button><button class="btn ghost" id="adv-cancel" data-act="adv_cancel" hidden>취소</button><button class="btn ghost" data-act="check_gate">연결 확인</button><button class="btn ghost" data-act="connect">디스코드에서 다시 받기</button><button class="btn ghost" id="adv-undo" data-act="connect_undo" hidden>전에 쓰던 주소로 되돌리기</button><span class="muted small" id="gate-check"></span></div>
+        <div class="row"><button class="btn ghost" id="adv-edit" data-act="adv_edit">고치기</button><button class="btn" id="adv-save" data-act="adv_save" hidden>저장</button><button class="btn ghost" id="adv-cancel" data-act="adv_cancel" hidden>취소</button></div>
       </details>
+      <!-- 비상용: 안내소가 멈췄을 때만. 맨 아래의 버전 글자를 다섯 번 누르면 나옴(정리용으로 숨긴 것이고, 지키는 것은 없음) -->
+      <div class="card" id="emg" hidden>
+        <h3>비상용: 칼리에 직접 연결하기</h3>
+        <p class="muted small">칼리 관리자에게 받은 한 줄이 있을 때만 써요. 보통은 로그인만 하면 저절로 연결돼요.</p>
+        <form id="emg-form" class="first-gate"><label>받은 한 줄<input id="emg-input" type="text" placeholder="그대로 붙여넣어요" autocomplete="off"></label><button class="btn" type="submit">연결</button></form>
+        <div class="row"><button class="btn ghost" data-act="check_gate">연결 확인</button><button class="btn ghost" id="adv-undo" data-act="connect_undo" hidden>전에 쓰던 연결로 되돌리기</button><span class="muted small" id="gate-check"></span></div>
+      </div>
       <div class="card">
         <h3>저장 공간</h3>
         <p class="muted small">앨범커버, 이모지, 프로필 그림, 가사를 또 받지 않게 이 PC에 작게 저장해 둬요. 비워도 로그인, 설정, 즐겨찾기, 플레이리스트, 맞춰 둔 가사 싱크는 그대로 남고, 그림은 볼 때 다시 받아요.</p>
@@ -516,16 +511,6 @@
     <div class="pl-choices" id="pl-choices"></div>
     <form class="add-row" id="pl-new-form"><input id="pl-new" type="text" maxlength="100" placeholder="새 플레이리스트 이름" autocomplete="off"><select id="pl-new-where" aria-label="어디에 둘지"><option value="karly">칼리 봇에도</option><option value="pc">이 PC에서만</option></select><button class="btn" type="submit">만들고 담기</button></form>
     <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">닫기</button></div>
-  </div>
-</div>
-
-<!-- 디스코드에서 칼리 주소 받기(connect_link.py) -->
-<div class="modal" id="connect-modal" hidden role="dialog" aria-modal="true" aria-labelledby="cn-title">
-  <div class="dialog small cn">
-    <h2 id="cn-title" tabindex="-1"></h2>
-    <p class="muted" id="cn-text" role="status"></p>
-    <div class="cn-nums" id="cn-nums" hidden></div>
-    <div class="dialog-actions" id="cn-row"></div>
   </div>
 </div>
 

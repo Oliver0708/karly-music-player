@@ -2,7 +2,7 @@
 
 혼자 들을 때는 내 PC에서 원음(하이레스)으로 듣고, **음악 공유**를 누르면 링크를 복사하거나 디스코드 봇 칼리로 통화방에서 다 같이 듣는 데스크톱 앱입니다. Mac과 윈도우에서 씁니다.
 
-칼리가 있는 디스코드 서버의 친구들이 쓰려고 만든 앱입니다. 접속 주소를 받아 디스코드로 로그인해야 열립니다.
+칼리가 있는 디스코드 서버의 친구들이 쓰려고 만든 앱입니다. 디스코드로 로그인하면 저절로 연결됩니다.
 
 ## 쓸 수 있는 사람
 
@@ -53,14 +53,14 @@ bash uninstall_dev.sh             # .venv와 앱이 남긴 것 지우기
 
 `.github/workflows/build.yml`이 Mac 둘(애플칩, 인텔)과 윈도우용을 묶고, 묶은 앱이 스스로 검사(`--selftest`)를 통과해야 결과를 남깁니다. Actions에서 돌릴 때 '릴리스 초안도 만들기'를 켜면 받는 페이지 초안까지 만들고, 공개는 사람이 합니다.
 
-직접 묶을 때는 `packaging/build_mac.sh`나 `packaging\build_windows.ps1`을 씁니다. 접속 주소와 지문은 `defaults.json`에 넣지 않습니다. 들어 있으면 GitHub 묶기가 멈춥니다.
+직접 묶을 때는 `packaging/build_mac.sh`나 `packaging\build_windows.ps1`을 씁니다. 칼리의 접속 주소와 그 지문은 `defaults.json`에 넣지 않습니다. 들어 있으면 GitHub 묶기가 멈춥니다.
 
 ## 폴더
 
 ```
 karly_app/    앱 (core 중심, gate 칼리 연결, player 재생, media 곡 정보, encoder 인코딩, timeline 배속과 건너뛰기,
               related 연관 재생, plays 들은 횟수, days 날짜별 기록, genres 장르, search 곡 찾기, lyrics 가사, sponsor 광고 구간,
-              library 즐겨찾기와 플레이리스트, video 유튜브 영상 같이 보기, charts 인기차트, carry 칼리가 이어서 트는 대기열, connect_link 앱 연결하기, chime 알림 소리, names 앱 이름, updater 새 버전 찾기와 받기, swap 앱 바꾸기와 되돌리기, autostart 디스코드 감시, native 최소화와 작업표시줄 아이콘, mp3 MP3로 저장(이 파일만 지우면 빠짐), ui 화면)
+              library 즐겨찾기와 플레이리스트, video 유튜브 영상 같이 보기, charts 인기차트, carry 칼리가 이어서 트는 대기열, front 처음 로그인할 때 칼리를 찾아 주는 안내소, chime 알림 소리, names 앱 이름, updater 새 버전 찾기와 받기, swap 앱 바꾸기와 되돌리기, autostart 디스코드 감시, native 최소화와 작업표시줄 아이콘, mp3 MP3로 저장(이 파일만 지우면 빠짐), ui 화면)
 packaging/    묶기
 uninstall/    설치와 지우기
 tests/        시험

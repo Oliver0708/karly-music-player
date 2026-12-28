@@ -17,7 +17,7 @@ from typing import Awaitable, Callable, Optional
 
 import aiohttp
 
-from . import APP_VERSION, genres, media, news, paths, related, search, speaker, sponsor, updater
+from . import APP_VERSION, front, genres, media, news, paths, related, search, speaker, sponsor, updater
 from .access import WHY, Access
 from .cache import ImageCache, emoji_url
 from .days import Days
@@ -26,7 +26,6 @@ from .library import PC_SONGS, PCLists, RemoteCopy, clean_song, same, track_of
 from .carry import SITES as FALLBACK_SITES, Carry
 from .charts import Charts
 from .chime import Chimer
-from .connect_link import Connector
 from .lyrics import LyricStore
 from .media import Track
 from .party import Party
@@ -111,7 +110,7 @@ class Core:
         speaker.choose(self.settings.get("output"))
         speaker.on_move = lambda: self.emit("outputs", {})
         self.gate = GateLink(lambda: self.settings.get("gate_url"), lambda: self.settings.get("pin"),
-                             self.vault.get, self._on_gate_event)
+                             self.vault.get, self._on_gate_event, lambda: (self.settings.get("front"), self.settings.get("front_pin")))
         self.order = PlayOrder(self.settings)      # 대기열, 반복, 섞기
         self._started = 0.0                        # 지금 곡을 틀기 시작한 시각
         self._readying: Optional[Track] = None     # 겹치려고 미리 주소를 찾는 중인 다음 곡
@@ -173,8 +172,8 @@ class Core:
         self.party = Party(self)        # 고른 사람하고만 같이 듣기
         self.chimer = Chimer(self)     # 채팅 알림 소리
         self.carry = Carry(self)       # 넘기거나 끈 뒤 칼리가 남은 대기열까지 이어서 틀기
-        self.connector = Connector(lambda: (self.settings.get("gate_url"), self.settings.get("pin")), self._reach,
-                                   lambda url, pin: self.save_settings({"gate_url": url, "pin": pin}), lambda d: self.emit("connect", d))
+        self._look_job: Optional[asyncio.Task] = None
+        self._look_at, self._looks = 0.0, 0                    # 안 닿는 칼리의 주소를 안내소에 물어볼 때와 물어본 횟수(_look_again)
         self.showing = Showing(self)    # 지금 듣는 곡을 친구에게 보여 주기
         self.window_ops: dict[str, Callable[[], None]] = {}   # 앱 창: close, hide, icon (main.py가 채움)
         self.bar: Optional[bool] = None                       # 맨 위 줄: 앱이 그림(True), 원래 제목 줄(False), 이 컴퓨터에는 없음(None). frame.py
@@ -197,7 +196,6 @@ class Core:
         """앱을 닫을 때: 다 같이 듣는 중이면 칼리에게 넘기고(handoff) 끔."""
         self.stop_mp3()
         self.days.close()
-        await self.connector.close()
         await self.party.shutdown()
         if self.together and self.together.get("run") and self.together["run"].phase in ("live", "paused"):
             await self._hand(self.together["run"])
@@ -205,7 +203,7 @@ class Core:
         if not await asyncio.to_thread(self.player.quit):
             logging.getLogger("karly").warning("스피커가 제때 닫히지 않았어요")
         self.presence.shutdown()
-        for task in (self._tick, self._genre_task, self._next_job, self._rel_task, self._rel_more, *self._cover_jobs):
+        for task in (self._tick, self._genre_task, self._next_job, self._rel_task, self._rel_more, self._look_job, *self._cover_jobs):
             if task:
                 task.cancel()
         await self.gate.stop()
@@ -269,6 +267,7 @@ class Core:
         while True:
             await asyncio.sleep(1.0)
             self.access.tick()
+            self._look_again()
             self.player.meter = self.settings.get("motion") != "off" and "ring" not in str(self.settings.get("motion_off"))
             loud = {"loud": self.player.loud} if self.player.meter and self.now_player is self.player and not self.video.on else {}
             self.emit("tick", {"player": {**self._player_state(), **loud}, "together": self._together_public(),
@@ -1785,6 +1784,8 @@ class Core:
                 self.updater.told(data.get("latest"), data.get("download"))
             self.emit("conn", data)
             self.access.saw(data)
+            if data.get("state") == "denied" and data.get("why") == "not_member":
+                self._left()
             if data.get("state") != "online":
                 self.party.offline()
                 self.carry.offline()
@@ -1912,7 +1913,16 @@ class Core:
             await asyncio.sleep(0.1)
             if i > 3 and self.conn.get("state") != "connecting":
                 break
-        return {"ok": self.access.open, "message": "" if self.access.open else "아직 그대로예요. 잠시 뒤 다시 해 주세요."}
+        why = ""
+        if self.conn.get("state") in ("offline", "connecting"):      # 주소가 바뀌었을 수 있음
+            was, why = self.settings.get("gate_url"), await self.find_karly()
+            if was != self.settings.get("gate_url"):
+                for i in range(100):
+                    await asyncio.sleep(0.1)
+                    if self.access.open and self.conn.get("state") == "online":
+                        break
+        on = self.conn.get("state") == "online"
+        return {"ok": self.access.open, "online": on, "message": "" if self.access.open and on else why or "아직 그대로예요. 잠시 뒤 다시 해 주세요."}
 
     def watch_again(self) -> None:
         """쓸 수 있게 되거나 막히면 디스코드 감시도 맞춤."""
@@ -2067,10 +2077,12 @@ class Core:
 
     # ---------------------------------------------------------------- 로그인
     async def login(self) -> dict:
-        if not self.settings.get("gate_url"):
-            return {"ok": False, "message": "설정에서 칼리 접속 주소를 먼저 넣어 주세요."}
+        if not self.settings.get("gate_url") and not front.ready(*self.gate.get_front()):
+            return {"ok": False, "message": front.TEXT["none"]}
         try:
             res = await self.gate.login(device_name(self.settings.get("device_name")), browser=self.browser)
+        except front.FrontError as e:
+            return {"ok": False, "reason": e.why, "message": e.text}
         except OSError as e:
             logging.getLogger("karly").warning("login failed: %s", type(e).__name__)            # 칼리의 주소는 안 남김
             if getattr(e, "errno", None) in (48, 98, 10048):     # 로그인용 포트가 사용 중(Mac, Linux, Windows)
@@ -2088,11 +2100,14 @@ class Core:
         return self._paired(res)
 
     def _paired(self, res: dict) -> dict:
-        if res.get("type") == "paired" and res.get("token"):
+        if res.get("type") == "paired" and res.get("token") and ("gate" not in res or front.place_of(res["gate"])[0]):
+            self._settle(res.get("gate"))
             self.vault.set(res["token"])
             self.gate.reconnect()
             self.emit("settings", self.public_settings())
             return {"ok": True}
+        if res.get("why") == "not_member" and self.settings.get("gate_url"):
+            self._left()
         reason = res.get("why") if res.get("why") in WHY else res.get("reason") or res.get("type")
         return {"ok": False, "reason": reason, "message": {
             **WHY,
@@ -2109,7 +2124,8 @@ class Core:
             "update_required": fit("{앱}가 옛 버전이에요. 새 버전을 받아 주세요."),
             "gate_outdated": "칼리 쪽 접속구가 옛 버전이에요.",
             "gate_login_old": "칼리 쪽 접속구를 먼저 새로 넣어야 로그인할 수 있어요. 칼리 관리자에게 알려 주세요.",
-            "moved": "로그인하는 사이에 칼리 접속 주소가 바뀌었어요. 다시 로그인해 주세요.",
+            "moved": "로그인하는 사이에 칼리와의 연결이 바뀌었어요. 다시 로그인해 주세요.",
+            "no_place": "칼리가 아직 새 친구를 받을 준비가 안 됐어요. 칼리 관리자에게 알려 주세요.",
         }.get(reason, "연결하지 못했어요.")}
 
     async def logout(self) -> dict:
@@ -2130,21 +2146,57 @@ class Core:
         self.emit("me", {"me": {}, "guilds": [], "features": []})
         return {"ok": True}
 
-    # ---------------------------------------------------------------- 디스코드에서 칼리 주소 받기(connect_link.py)
-    async def _reach(self, url: str, pin: str) -> tuple[bool, str]:
-        return await self.gate.check_health(url, pin)
+    # ---------------------------------------------------------------- 칼리 주소: 로그인할 때 저절로 들어오고, 떠나면 지움
+    def _settle(self, line) -> bool:
+        """칼리가 (안내소를 거쳐) 알려 준 자기 주소를 적음. 신분을 확인한 칼리의 말이라 로그인은 그대로 둠. 바뀐 것이 있으면 True."""
+        url, pin = front.place_of(line)
+        if not url or (url, pin) == (self.settings.get("gate_url"), self.settings.get("pin")):
+            return False
+        self.settings.update({"gate_url": url, "pin": pin, "gate_before": {}})
+        return True
 
-    async def connect_open(self) -> dict:
-        return await self.connector.open()
+    def _left(self) -> None:
+        """허가된 서버를 모두 떠난 사람: 칼리의 주소와 지문, 로그인을 이 PC에서 지움. 다시 들어오면 로그인만 하면 됨.
+        칼리가 꺼져 있거나 확인할 수 없을 때, 서버의 허가만 빠졌을 때는 부르지 않음."""
+        logging.getLogger("karly").info("허가된 서버를 떠나서 칼리 주소와 로그인을 지움")
+        self.settings.update({"gate_url": "", "pin": "", "gate_before": {}})
+        if self.vault.get():
+            self._on_gate_event("login_expired", {})
+        self.emit("settings", self.public_settings())
+        self.gate.reconnect()
 
-    async def connect_close(self) -> dict:
-        return await self.connector.close()
+    def _look_again(self) -> None:
+        """1초마다: 로그인은 돼 있는데 한참 안 닿으면 주소가 바뀌었는지 안내소에 물어봄. 1분, 10분, 30분, 그 뒤로 한 시간마다."""
+        now = time.monotonic()
+        if self.conn.get("state") not in ("offline", "connecting"):
+            self._look_at, self._looks = 0.0, 0
+        elif not self._look_at:
+            self._look_at = now + 60
+        elif now >= self._look_at:
+            self._looks += 1
+            self._look_at = now + (600, 1800, 3600)[min(self._looks, 3) - 1]
+            self._look_job = asyncio.ensure_future(self.find_karly())
 
-    async def connect_pick(self, num: str) -> dict:
-        return await self.connector.pick(str(num))
-
-    async def connect_go(self) -> dict:
-        return await self.connector.go()
+    async def find_karly(self) -> str:
+        """안내소를 거쳐 칼리의 지금 주소를 알아봄. 안 되면 까닭 한 줄. 주소는 어디에도 안 보임."""
+        token = self.vault.get()
+        if not token or not front.ready(*self.gate.get_front()):
+            return ""
+        try:
+            res = await self.gate.where(token)
+        except front.FrontError as e:
+            return e.text
+        if token != self.vault.get() or self.conn.get("state") == "online":      # 그 사이에 이어졌거나 로그인이 바뀜
+            return ""
+        if res.get("type") == "where" and self._settle(res.get("gate")):
+            self.gate.reconnect()
+        elif res.get("type") == "login_expired":
+            if res.get("why"):
+                self._on_gate_event("conn", {"state": "denied", "why": res["why"]})
+            else:
+                self._on_gate_event("login_expired", {})
+                self.gate.reconnect()
+        return ""
 
     async def connect_undo(self) -> dict:
         """바로 전에 쓰던 접속 주소로 되돌림."""

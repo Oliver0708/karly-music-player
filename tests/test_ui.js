@@ -37,6 +37,8 @@ for (let r = 0; r < 256; r += 51) for (let g = 0; g < 256; g += 51) for (let b =
   assert(T.contrast(p["--accent"], bg) >= 1.7 && T.contrast(p["--accent"], p["--accent-ink"]) > 4, `${bg} 재생 버튼`);
 }
 assert(worst >= 4.5, `글씨 대비 ${worst}`);
+// 여러 곡 고르기 막대는 배경과 상관없이 늘 어두움: 그 안의 버튼도 제 바탕색이 있어야 밝은 배경에서 흰 글씨가 안 묻힘
+{ const css = fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.css"), "utf8"), m = css.match(/\.sel-bar \.btn\.ghost\{background:(#\w{6});color:(#\w{6})/); assert(m && T.contrast(m[2], m[1]) >= 4.5, "고르기 막대의 버튼 글씨"); }
 // 사진: 가장 밝은 데(255)와 어두운 데 모두 막을 덮은 뒤 흐린 글씨(#c4c1d0)가 읽힘
 for (let v = 0; v <= 255; v += 15) { const a = T.shadeFor(v), c = Math.round(14 * a + v * (1 - a)).toString(16).padStart(2, "0"); assert(T.contrast("#c4c1d0", `#${c}${c}${c}`) >= 4.5, `사진 밝기 ${v}`); }
 // ---- 포인트 색: 아무 색이나 골라도 채운 곳은 바탕에서 보이고(3), 글씨와 그 위의 글씨는 읽힘(4.5). 기본, 색 배경, 사진 위 모두
@@ -169,9 +171,9 @@ S.snap.together = null; S.snap.queue = five; S.snap.index = 1; S.snap.player = {
 assert(T.coverKey({url: "https://youtu.be/abcdefghijk"}) === "abcdefghijk" && T.coverKey({kind: "web", page_url: "https://www.youtube.com/watch?v=abcdefghijk&t=3"}) === "abcdefghijk" && T.coverKey({kind: "file", src: "/a.mp3"}) === "f:/a.mp3" && T.coverKey({path: "/a.mp3"}) === "f:/a.mp3" && T.coverKey({title: "x"}) === "");
 assert(T.sizeText(0) === "0KB" && T.sizeText(12345) === "12KB" && T.sizeText(2_340_000) === "2.3MB" && T.sizeText(45_600_000) === "46MB");
 // ---- 잠금 화면: 상태마다 보일 것 하나씩, 3일 동안은 남은 시간
-const lk = (state, addr, x = {}) => { const l = T.lockLook({state, message: "", ...x}, addr); return ["gate", "login", "update", "again", "out", "addr"].filter((k) => l[k]).join(); };
-assert.deepStrictEqual(["checking", "setup", "login", "denied", "offline", "update_required", "gate_outdated"].map((s) => lk(s)), ["", "gate", "login,addr", "again,out,addr", "again,addr", "update,addr", "again,addr"]);
-assert(lk("login", true) === "gate" && lk("denied", true) === "gate,out" && T.lockLook({state: "denied", message: "까닭"}).text === "까닭" && T.lockLook({state: "x"}).title);
+const lk = (state, x = {}) => { const l = T.lockLook({state, message: "", ...x}); return ["login", "update", "again", "out"].filter((k) => l[k]).join(); };
+assert.deepStrictEqual(["checking", "setup", "login", "denied", "offline", "update_required", "gate_outdated"].map((s) => lk(s)), ["", "login", "login", "again,out", "again", "update", "again"]);
+assert(T.lockLook({state: "denied", message: "까닭"}).text === "까닭" && T.lockLook({state: "x"}).title);
 assert(T.graceText({state: "ok"}) === "" && T.graceText({state: "grace", left_h: 71}).includes("2일") && T.graceText({state: "grace", left_h: 5}).includes("5시간") && T.graceText({state: "grace", left_h: 0}));
 // ---- 공유 창: 칼리가 안 된다고 하면 버튼이 꺼지고, 되면 켜짐
 assert(!T.canShare({ok: false}) && T.canShare({ok: true}) && T.canShare({ok: null}) && !T.canShare(undefined));

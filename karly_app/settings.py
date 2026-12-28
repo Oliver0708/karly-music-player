@@ -12,6 +12,8 @@ DEFAULTS: dict[str, Any] = {
     "gate_url": "",            # 칼리 접속구 주소. 예) wss://주소:8765/karly#지문
     "pin": "",                 # 포트 방식 자체 인증서 지문(SHA-256 hex). 터널 방식은 비움
     "gate_before": {},         # 바로 전에 쓰던 접속 주소 {url, pin}. 잘못 바꿨을 때 되돌림
+    "front": "",               # 안내소(front.py): 칼리 주소를 모를 때 로그인을 이어 주는 곳. 앱에 같이 들어 있음
+    "front_pin": "",           # 안내소 너머의 칼리를 알아보는 신분 지문
     "auto_update": True,      # 새 버전을 뒤에서 받아 두고 앱을 끌 때 바꿈(updater.py)
     "update_url": "",          # 새 버전 확인 주소. 예) https://api.github.com/repos/<계정>/<저장소>/releases/latest
     "download_url": "",        # 새 버전 받는 곳(사람이 여는 페이지). 칼리가 알려 주는 값이 있으면 그걸 먼저 씀
@@ -79,6 +81,9 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
+OURS = ("front", "front_pin")  # 설정 파일에 안 적고 늘 이 앱에 든 값을 씀: 새 버전에서 바뀌었는데 옛 값이 남아 덮으면 로그인이 안 됨
+
+
 def _builtin() -> dict:
     try:
         with open(paths.resource("defaults.json"), encoding="utf-8") as f:
@@ -106,7 +111,7 @@ class Settings:
                 raise ValueError("설정이 아님")
             saved = {k: v for k, v in saved.items() if k not in DEFAULTS or _fits(v, DEFAULTS[k])}      # 종류가 다른 값은 그것만 버림
             # 비워 저장된 값은 앱에 같이 넣은 기본값(새 버전 확인 주소 등)을 덮지 않음
-            self.values.update({k: v for k, v in saved.items() if k in DEFAULTS and not (v == "" and self.values.get(k))})
+            self.values.update({k: v for k, v in saved.items() if k in DEFAULTS and k not in OURS and not (v == "" and self.values.get(k))})
             if "presence_asked" not in saved:               # 0.1.10까지: 그때는 켜져 있어도 앱 ID가 없어 한 번도 안 보였음. 스스로 꺼 둔 사람에게는 안 물음
                 self.values["presence"], self.values["presence_asked"] = False, saved.get("presence") is False
             if not saved.get("skips_chosen"):               # 0.1.7에서 올라옴: 한 번만 끔. 그 뒤에 고른 값은 이 표시와 같이 저장됨
@@ -139,5 +144,5 @@ class Settings:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.values, f, ensure_ascii=False, indent=1)
+            json.dump({k: v for k, v in self.values.items() if k not in OURS}, f, ensure_ascii=False, indent=1)
         os.replace(tmp, self.path)

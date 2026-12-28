@@ -3,7 +3,7 @@
 정하는 것은 칼리 접속구: 칼리가 허가한 서버에 한 곳이라도 같이 있는 사람만 받음. 앱은 그 답을 따르기만 하고 서버 목록은 모름.
 칼리에 닿지 않을 때는 마지막으로 확인된 때부터 GRACE_S 동안 혼자 듣기만 됨. 칼리가 안 된다고 한 사람에게는 그 시간도 없음.
 
-state  checking 묻는 중 | setup 접속 주소가 없음 | login 로그인해야 함 | ok 확인됨 | grace 칼리에 안 닿지만 얼마 전에 확인됨
+state  checking 묻는 중 | setup 처음이거나, 서버를 떠나 칼리 주소가 지워짐 | login 로그인해야 함 | ok 확인됨 | grace 칼리에 안 닿지만 얼마 전에 확인됨
        denied 쓸 수 없는 사람 | offline 확인할 수 없음 | update_required, gate_outdated 버전이 안 맞아 확인할 수 없음
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ ASK_S = 8.0                  # 켰을 때 칼리의 답이 이보다 늦으면, 
 STAMP_S = 600                # 연결돼 있는 동안 확인된 때를 이만큼마다 새로 적음
 WHY = {
     "not_approved": "칼리가 있는 서버에 있지만, 이 앱을 쓰도록 허가된 서버가 아니에요. 허가가 필요하면 칼리 관리자에게 물어봐 주세요.",
-    "not_member": "칼리와 같이 있는 서버가 없어요. 칼리가 있는 서버에 들어간 뒤 다시 로그인해 주세요.",
+    "not_member": "허가된 서버에 없어서 연결을 지웠어요. 그 서버에 다시 들어간 뒤 로그인하면 돼요.",
 }
 
 
@@ -102,11 +102,11 @@ class Access:
             self.forget()
             self._set("denied", WHY.get(conn.get("why"), WHY["not_member"]), conn.get("why") or "")
         elif st == "off":
-            self._set("setup")
+            self._set("setup", WHY["not_member"] if self.why == "not_member" else "", self.why if self.why == "not_member" else "")
         elif st == "login":
             self._set("login", WHY["not_member"] if self.why == "not_member" else message)
         elif st == "connecting":
-            if self.state in ("login", "setup"):
+            if self.state in ("login", "setup") or self.why == "not_member":
                 self._set("checking")
         elif self.left_s() > 0:
             self._set("grace")

@@ -84,7 +84,6 @@ function handle({kind, data}) {
       renderTogether(); renderNow(); renderConn(); break;
     case "rest": s.rest = data?.guild_id ? data : null; renderRest(); break;
     case "conn": s.conn = data; renderConn(); break;
-    case "connect": renderConnect(data); break;
     case "access": s.access = data; renderLock(); renderConn(); break;
     case "me": Object.assign(s, data); renderConn(); renderGuilds(); renderSettings(); break;
     case "chat": s.chat = data; renderChat(); renderPeople(); break;
@@ -950,7 +949,7 @@ function renderConn() {
   const s = S.snap; if (!s) return;
   const st = s.conn.state, me = s.me || {};
   const titles = {online: "칼리에 연결됨", connecting: "칼리에 연결하는 중", offline: "칼리에 연결할 수 없어요", login: "로그인이 필요해요", denied: "쓸 수 없는 계정이에요",
-    off: "칼리 접속 주소가 없어요", update_required: "새 버전이 필요해요", gate_outdated: "칼리 쪽이 옛 버전이에요"};
+    off: "아직 로그인하기 전이에요", update_required: "새 버전이 필요해요", gate_outdated: "칼리 쪽이 옛 버전이에요"};
   $("conn-title").textContent = titles[st] || "칼리 연결";
   $("conn-card").title = titles[st] || "";
   $("set-conn").textContent = titles[st] || "칼리 연결"; $("set-dot").className = "dot " + (st === "online" ? "ok" : st === "connecting" ? "warn" : "bad");
@@ -977,61 +976,28 @@ function askPresence() {
 async function sayPresence(on) { S.presAsk = 0; S.presDone = true; $("presence-ask").hidden = true; const r = await call("save_settings", {changes: {presence: on}}); if (!r.ok) toast(r.message); else if (on) toast("디스코드 프로필에 듣는 곡이 보여요. 설정에서 언제든 꺼요."); }
 // ---- 잠금 화면: 칼리가 확인해야 열림. 어느 화면을 보일지만 여기서 정하고, 막는 것은 앱(server.py)과 칼리가 함
 const LOCK = {checking: ["칼리에게 확인하는 중이에요", "잠깐이면 돼요."],
-  setup: ["칼리에 연결할게요", "디스코드에서 받아 오거나, 받은 접속 주소 한 줄을 붙여넣어 주세요. 처음 한 번만 하면 돼요."],
+  setup: ["디스코드로 로그인해 주세요", "로그인만 하면 저절로 연결돼요. 칼리가 허가한 서버에 있는 사람만 쓸 수 있고, 처음 한 번만 하면 돼요."],
   login: ["디스코드로 로그인해 주세요", "칼리가 허가한 서버에 있는 사람만 쓸 수 있어요. 한 번 로그인하면 다음부터는 저절로 열려요."],
   denied: ["이 계정으로는 쓸 수 없어요", ""], offline: ["지금은 확인할 수 없어요", "칼리에 연결할 수 없어요. 연결되면 저절로 열려요."],
   update_required: ["새 버전이 필요해요", "칼리가 이 버전을 더는 받지 않아요. 새 버전으로 바꿔 주세요."], gate_outdated: ["칼리 쪽이 옛 버전이에요", "칼리 관리자에게 알려 주세요."]};
 const locked = () => !!S.snap?.access && !S.snap.access.open;
 function graceText(a) { if (a?.state !== "grace") return ""; const h = a.left_h | 0, d = Math.floor(h / 24);
   return `혼자 듣기만 돼요. ${d ? `${d}일${h % 24 ? ` ${h % 24}시간` : ""}` : h ? `${h}시간` : "1시간"} 안에 칼리와 연결되면 그대로 이어져요.`; }
-function lockLook(a, addr) {
+function lockLook(a) {
   const [title, text] = LOCK[a.state] || LOCK.offline, st = a.state;
-  return {title, text: a.message || text, gate: st === "setup" || !!addr, connect: st === "setup" || st === "offline" || !!addr, login: st === "login" && !addr, update: st === "update_required", again: ["denied", "offline", "gate_outdated"].includes(st) && !addr,
-    out: st === "denied", addr: st !== "setup" && st !== "checking" && !addr};
+  return {title, text: a.message || text, login: st === "login" || st === "setup", update: st === "update_required", again: ["denied", "offline", "gate_outdated"].includes(st),
+    out: st === "denied"};
 }
 function renderLock() {
   const on = locked(), a = S.snap?.access, was = S.locked;                       // was: 처음에는 없음
   document.body.classList.toggle("locked", S.locked = on);
-  if (!on) { if (was !== false) { S.lockAddr = false; $("login-err").textContent = ""; if (was === undefined || S.view === "lock") setView(S.view === "lock" ? "now" : S.view); } return; }
-  if (S.lockState !== a.state) { S.lockState = a.state; S.lockAddr = false; $("login-err").textContent = ""; }
-  const l = lockLook(a, S.lockAddr);
+  if (!on) { if (was !== false) { $("login-err").textContent = ""; if (was === undefined || S.view === "lock") setView(S.view === "lock" ? "now" : S.view); } return; }
+  if (S.lockState !== a.state) { S.lockState = a.state; $("login-err").textContent = ""; }
+  const l = lockLook(a);
   $("lock-title").textContent = l.title; $("lock-text").textContent = l.text;
-  for (const [id, show] of [["lock-gate", l.gate], ["lock-connect", l.connect], ["lock-undo", !!S.snap.settings?.gate_before?.url && ["login", "denied", "offline"].includes(a.state)], ["lock-login", l.login], ["lock-pair", l.login], ["lock-update", l.update], ["lock-again", l.again], ["lock-out", l.out], ["lock-addr", l.addr]]) $(id).hidden = !show;
+  for (const [id, show] of [["lock-undo", !!S.snap.settings?.gate_before?.url && ["login", "denied", "offline"].includes(a.state)], ["lock-login", l.login], ["lock-pair", a.state === "login"], ["lock-update", l.update], ["lock-again", l.again], ["lock-out", l.out]]) $(id).hidden = !show;
   if (!was) { ACTIONS.close_modal(); closeTrays(); openMore(false); openOut(false); openShareBox(false); S.peek = null; if (S.view !== "settings") setView("lock"); }
 }
-// ---- 디스코드에서 연결하기: 앱이 기다리는 동안 디스코드의 버튼을 누르면 주소가 옴. 판단은 connect_link.py가 하고, 여기는 보이는 글과 단추만
-// 단추: [글, 할 일, 모양]. 맨 앞이 기본이라 처음에 초점이 감
-function connectLook(c) {
-  const paste = ["직접 붙여넣기", "connect_paste", "ghost"], stop = (t = "닫기") => [t, "close_modal", "ghost"], again = ["다시 하기", "connect", ""];
-  switch (`${c.step}:${c.kind}`) {
-    case "wait:": return {title: "디스코드에서 '앱 연결하기'를 눌러 주세요", text: "그 답에 나온 버튼을 누르면 여기로 돌아와요. 10분 동안 기다릴게요.", wait: true, btns: [stop("그만두기"), paste]};
-    case "pick:": return {title: "디스코드에 나온 숫자를 골라 주세요", text: "숫자가 다르면 다른 곳에서 온 주소일 수 있어요.", btns: [["여기 없어요", "connect_none", "ghost"]]};
-    case "check:": return {title: "칼리에 닿는지 보는 중이에요", text: "잠깐이면 돼요.", wait: true, btns: []};
-    case "ask:moved": return {title: "칼리 주소가 바뀌었네요", text: "같은 칼리예요. 새 주소로 이을까요? 로그인은 그대로예요.", btns: [["새 주소로 잇기", "connect_go", ""], stop("그대로 두기")]};
-    case "ask:other": return {title: "지금 쓰는 칼리와 다른 곳이에요", text: "칼리 관리자가 바꿨다고 했을 때만 바꾸세요. 바꾸면 다시 로그인해야 해요.", btns: [stop("그대로 두기"), ["바꾸기", "connect_go", "danger-ghost"]]};
-    case "done:same": return {title: "이미 연결돼 있어요", text: "지금 쓰는 칼리와 같은 주소예요.", btns: [stop()]};
-    case "done:new": return {title: "주소를 받았어요", text: "이제 디스코드로 로그인하면 돼요.", btns: [stop("계속하기")]};
-    case "done:moved": case "done:other": return {title: "새 주소로 바꿨어요", text: "안 이어지면 설정에서 전에 쓰던 주소로 되돌릴 수 있어요.", btns: [stop()]};
-    case "bad:late": return {title: "기다리는 시간이 지났어요", text: "", btns: [again, stop()]};
-    case "bad:wrong": return {title: "주소를 넣지 않았어요", text: "숫자가 다르면 다른 곳에서 온 주소일 수 있어요. 디스코드의 버튼을 다시 눌러서 해 주세요.", btns: [again, stop()]};
-    case "bad:reach": return {title: "그 주소에 닿지 않아요", text: `주소는 바꾸지 않았어요. ${c.text || ""}`.trim(), btns: [again, stop()]};
-    case "bad:port": return {title: "이 컴퓨터에서는 버튼으로 받을 수 없어요", text: "다른 프로그램이 같은 자리를 쓰고 있어요. 디스코드에 나온 한 줄을 복사해서 붙여넣어 주세요.", btns: [paste, stop()]};
-    case "bad:save": return {title: "주소를 넣지 못했어요", text: c.text || "", btns: [again, stop()]};
-    default: return null;
-  }
-}
-function renderConnect(c) {
-  const l = connectLook(c), m = $("connect-modal"), key = `${c.step}:${c.kind}`; S.connect = c;
-  if (!l) { m.hidden = true; S.connectKey = ""; return; }
-  if (!S.connectOpen) return;                                                   // 닫은 뒤에 늦게 온 것
-  $("cn-title").textContent = l.title; $("cn-text").textContent = l.text; $("cn-text").hidden = !l.text; m.classList.toggle("waiting", !!l.wait);
-  const nums = $("cn-nums"); nums.hidden = !c.nums?.length;
-  nums.replaceChildren(...(c.nums || []).map((n) => el("button", {class: "btn ghost", text: n, onclick: () => call("connect_pick", {num: n})})));
-  $("cn-row").replaceChildren(...l.btns.map(([text, act, look]) => el("button", {class: `btn ${look}`.trim(), text, onclick: () => ACTIONS[act]()})));
-  if (m.hidden) show("connect-modal");
-  if (S.connectKey !== key) { S.connectKey = key; (c.step === "ask" ? $("cn-row").firstChild : $("cn-title"))?.focus(); }
-}
-function endConnect() { if (S.connectOpen) { S.connectOpen = false; S.connectKey = ""; call("connect_close"); } }
 // 업데이트 버튼에 보일 것. on: 누를 수 있음, hot: 새 버전이 있음, why: 버튼 아래 한 줄, page: 직접 받기도 보여 줌
 const UPD_ICON = {down: "M12 4v11M7 10.5l5 5 5-5M5 20h14", check: "m5 12.5 4.5 4.5L19 7.5", again: "M20 11a8 8 0 1 0-2.3 6.2M20 5v6h-6"};
 // ask: 방금 "업데이트 확인"을 누름. checking(묻는 중, 적어도 0.6초), newest(없다는 답, 3초)
@@ -1468,7 +1434,6 @@ function renderPeople() {
 }
 const FIELD_KEYS = ["device_name", "share_link_template"];                       // 칸마다 저장 버튼
 const ADV_KEYS = ["discord_client_id", "update_url", "download_url"];             // 고급 설정: '고치기'를 눌러야 바뀜
-const SECRET_KEYS = ["gate_url", "pin"];                                          // 고급 설정: 값은 화면에 안 보여 줌
 const CHECK_KEYS = ["video_ok", "show_me", "now_shown", "party_asks", "resume_after_share", "upload_local", "fallback_search", "hear_while_sharing", "presence", "link_previews", "mp3", "discord_start", "auto_update"];   // 누르면 바로 저장
 const LOOK_CHECKS = ["bg_blur", "ticker", "chat_tip", "own_bar"];
 const DIRTY = new Set();                                                          // 쓰는 중인 칸은 새 값으로 덮지 않음
@@ -1488,11 +1453,10 @@ function renderSettings() {
   $("s-now_shown").disabled = !s.show_me; $("now-shown-why").textContent = why; $("now-shown-why").hidden = !why; renderNowAsk();
   if (!S.advEdit) {
     for (const k of ADV_KEYS) $(`s-${k}`).value = s[k] || "";
-    for (const k of SECRET_KEYS) { $(`s-${k}`).value = s[k] ? "저장돼 있어요 (가려 둠)" : ""; $(`s-${k}`).placeholder = "비어 있어요"; }
   }
   if (!DIRTY.has("fade_s")) $("s-fade_s").value = s.fade_s ?? 5;
   showFade();
-  $("first-gate").hidden = $("first-connect").hidden = !!s.gate_url; $("adv-undo").hidden = !s.gate_before?.url; if (locked()) renderLock();
+  $("again-row").hidden = !s.logged_in; $("adv-undo").hidden = !s.gate_before?.url; if (locked()) renderLock();
   for (const b of document.querySelectorAll(".seg button[data-mode]")) b.classList.toggle("on", b.dataset.mode === (s.bg_mode || "default"));
   $("bg-color-row").hidden = s.bg_mode !== "color"; $("bg-image-row").hidden = s.bg_mode !== "image";
   if (s.bg_mode === "color") renderSwatches("bg-color-row", COLORS, s.bg_color, "배경 색", (c) => ({bg_mode: "color", bg_color: c}));
@@ -1857,7 +1821,7 @@ function setTab(t) {
   for (const b of document.querySelectorAll(".tab")) b.classList.toggle("active", b.dataset.tab === t);
   for (const id of ["chat", "people"]) $(`tab-${id}`).hidden = id !== t || !!S.snap?.rooms?.on;
 }
-// 접속 주소를 바꿀 때: 비워 두면 그대로, 새 주소에 지문이 없으면 옛 지문은 버림(같은 주소면 그대로)
+// 비상 칸에 넣은 한 줄을 설정으로
 function gateChange(addr, pin, s) {
   addr = addr.trim(); pin = pin.trim();
   if (!addr) return pin ? {pin} : {};
@@ -1865,9 +1829,8 @@ function gateChange(addr, pin, s) {
 }
 function setAdv(on) {
   S.advEdit = on; $("adv-edit").hidden = on; $("adv-save").hidden = $("adv-cancel").hidden = !on;
-  for (const k of [...ADV_KEYS, ...SECRET_KEYS]) $(`s-${k}`).readOnly = !on;
-  if (on) for (const k of SECRET_KEYS) { const i = $(`s-${k}`); i.value = ""; i.placeholder = S.snap.settings[k] ? "저장돼 있어요. 바꿀 때만 새로 붙여넣어요" : k === "pin" ? "접속 주소 한 줄에 같이 들어 있으면 비워 둬요" : "서버에서 받은 한 줄을 그대로 붙여넣어요"; }
-  else renderSettings();
+  for (const k of ADV_KEYS) $(`s-${k}`).readOnly = !on;
+  if (!on) renderSettings();
 }
 const sizeText = (n) => n < 1e6 ? `${Math.round(n / 1e3)}KB` : n < 1e9 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)}MB` : `${(n / 1e9).toFixed(1)}GB`;
 async function showCache(r) { r = r || await call("cache_info"); if (r.ok) $("cache-size").textContent = `지금 ${sizeText(r.bytes)} 쓰는 중`; }
@@ -1994,20 +1957,17 @@ const ACTIONS = {
   mini_size: async (a) => { const r = await call("save_settings", {changes: {mini_size: a.dataset.to}}); if (!r.ok) toast(r.message); },
   ask_no: (a, e) => { if (e.detail < 2) endAsk(); },      // 두 번 누르기의 둘째는 이 창을 보고 누른 것이 아님
   ask_yes: (a, e) => { if (e.detail < 2) endAsk(true); },
-  connect: () => { S.connectOpen = true; call("connect_open"); }, connect_go: () => call("connect_go"), connect_none: () => call("connect_pick", {num: ""}),
-  connect_paste: () => { ACTIONS.close_modal(); if (locked()) { S.lockAddr = true; renderLock(); $("lock-gate-input").focus(); } else { setView("settings"); if (S.snap.settings.gate_url) { $("adv").open = true; setAdv(true); $("s-gate_url").focus(); } else $("first-gate-input").focus(); } },
-  connect_undo: async () => { const r = await call("connect_undo"); toast(r.ok ? "전에 쓰던 주소로 되돌렸어요." : r.message); },
-  close_modal: () => { const from = !$("share-modal").hidden && $("share-modal").contains(document.activeElement) ? S.shareFrom : null; endAsk(); endConnect(); if (!$("leave-modal").hidden) call("close_app", {mode: "stay"}); document.querySelectorAll(".modal").forEach((m) => (m.hidden = true)); if (from?.isConnected) from.focus({preventScroll: true}); },
+  connect_undo: async () => { const r = await call("connect_undo"); toast(r.ok ? "전에 쓰던 연결로 되돌렸어요." : r.message); },
+  close_modal: () => { const from = !$("share-modal").hidden && $("share-modal").contains(document.activeElement) ? S.shareFrom : null; endAsk(); if (!$("leave-modal").hidden) call("close_app", {mode: "stay"}); document.querySelectorAll(".modal").forEach((m) => (m.hidden = true)); if (from?.isConnected) from.focus({preventScroll: true}); },
   login: async () => { if (Date.now() - (S.loginAt || 0) < 3000) return; S.loginAt = Date.now();   // 빠르게 두 번 누른 건 한 번으로
     $("login-err").textContent = "브라우저에서 디스코드 승인 화면을 열었어요. 승인하고 돌아오세요. 안 보이면 다시 눌러 주세요."; const r = await call("login");
     if (r.reason === "replaced") return;                       // 새로 연 로그인 쪽이 결과를 알려 줌
     $("login-err").textContent = r.ok ? "" : r.message; },
   recheck: async (a) => { a.disabled = true; $("login-err").textContent = "확인하는 중…"; try { const r = await call("recheck"); $("login-err").textContent = r.message || ""; } finally { a.disabled = false; } },
-  lock_out: async () => { await call("logout"); }, lock_addr: () => { S.lockAddr = true; renderLock(); $("lock-gate-input").focus(); },
+  lock_out: async () => { await call("logout"); },
   save_field: async (a) => { const k = a.dataset.key, r = await call("save_settings", {changes: {[k]: $(`s-${k}`).value}}); if (r.ok) DIRTY.delete(k); toast(r.ok ? "저장했어요." : r.message); },
   adv_edit: () => setAdv(true), adv_cancel: () => setAdv(false),
   adv_save: async () => { const ch = {}; for (const k of ADV_KEYS) ch[k] = $(`s-${k}`).value;
-    Object.assign(ch, gateChange($("s-gate_url").value, $("s-pin").value, S.snap.settings));
     const r = await call("save_settings", {changes: ch}); if (r.ok) setAdv(false); toast(r.ok ? "저장했어요." : r.message); },
   fold_side: () => togglePanel("side"), fold_aside: () => togglePanel("aside"),
   bg_mode: (a) => { const m = a.dataset.mode, s = S.snap.settings; if (m === "image" && !s.bg_image) return $("bg-file").click();
@@ -2017,6 +1977,7 @@ const ACTIONS = {
   look_start: () => { look(LOOK_START); toast("화면을 처음 모양으로 돌렸어요. 고른 사진은 남아 있어요."); },
   pick_bg: () => $("bg-file").click(), clear_bg: () => call("clear_background"),
   hide_ticker: () => { if (tickerLine(S.snap, S.updateDismissed)?.update) { S.updateDismissed = true; return renderUpdate(); } look({ticker: false}); toast("설정의 화면에서 다시 켤 수 있어요."); },
+  reconnect: async (a) => { a.disabled = true; $("again-text").textContent = "연결하는 중…"; try { const r = await call("recheck"); $("again-text").textContent = r.online ? "연결됐어요." : r.message; } finally { a.disabled = false; } },
   check_gate: async () => { $("gate-check").textContent = "확인 중…"; const r = await call("check_gate"); $("gate-check").textContent = r.message; },
   update_now: async () => { hide("required-modal"); if (!S.snap.update.available && ["newest", "unknown", "failed"].includes(S.snap.update.state)) return askUpdate(); const r = await call("update_now"); if (!r.ok) toast(r.message); },
   update_go: async () => { hide("update-modal"); const r = await call("update_now", {confirmed: true}); if (!r.ok) toast(r.message); },
@@ -2075,9 +2036,6 @@ $("chat-form").addEventListener("submit", async (e) => { e.preventDefault(); con
 $("chat-input").addEventListener("input", drawDraft);
 $("pair-form").addEventListener("submit", async (e) => { e.preventDefault(); const r = await call("pair", {code: $("pair-code").value});
   $("login-err").textContent = r.ok ? "" : r.message; });
-$("lock-gate").addEventListener("submit", async (e) => { e.preventDefault(); const v = $("lock-gate-input").value; if (!v.trim()) return;
-  const r = await call("save_settings", {changes: gateChange(v, "", S.snap.settings)}); if (!r.ok) { $("login-err").textContent = r.message; return; }
-  $("lock-gate-input").value = ""; S.lockAddr = false; $("login-err").textContent = "저장했어요. 칼리에 연결하는 중이에요."; renderLock(); });
 $("share-ways").addEventListener("change", (e) => { look({share_way: e.target.value}); renderShare(); });
 $("share-guild").addEventListener("change", refreshShareState);
 $("share-guild-id").addEventListener("change", refreshShareState);
@@ -2110,8 +2068,10 @@ for (const k of LOOK_CHECKS) $(`s-${k}`).addEventListener("change", (e) => look(
 $("s-fade_s").addEventListener("input", () => { DIRTY.add("fade_s"); showFade(); });
 $("s-fade_s").addEventListener("change", async (e) => { await call("save_settings", {changes: {fade_s: Number(e.target.value)}}); DIRTY.delete("fade_s"); });
 for (const k of FIELD_KEYS) $(`s-${k}`).addEventListener("input", () => DIRTY.add(k));
-$("first-gate").addEventListener("submit", async (e) => { e.preventDefault(); const v = $("first-gate-input").value; if (!v.trim()) return;
-  const r = await call("save_settings", {changes: gateChange(v, "", S.snap.settings)}); if (r.ok) $("first-gate-input").value = ""; toast(r.ok ? "저장했어요. 칼리에 연결하는 중이에요." : r.message); });
+$("emg-form").addEventListener("submit", async (e) => { e.preventDefault(); const v = $("emg-input").value; if (!v.trim()) return;
+  const r = await call("save_settings", {changes: gateChange(v, "", S.snap.settings)}); if (r.ok) $("emg-input").value = ""; toast(r.ok ? "저장했어요. 칼리에 연결하는 중이에요." : r.message); });
+let verTaps = [];
+$("version-line").addEventListener("click", () => { verTaps = [...verTaps, Date.now()].filter((t) => Date.now() - t < 3000); if (verTaps.length >= 5) { $("emg").hidden = false; $("emg").scrollIntoView({block: "center"}); $("emg-input").focus(); } });
 $("bg-file").addEventListener("change", () => { const f = $("bg-file").files[0]; $("bg-file").value = ""; useImage(f); });
 window.addEventListener("resize", () => { closePop(); openMore(false); openOut(false); openBell(null); openShareBox(false); applyPanels(); if (S.tickerItems) setTicker(S.tickerItems); });
 if (window.ResizeObserver) { const ro = new ResizeObserver(() => fitNow()); ro.observe($("main")); ro.observe($("np-info")); const lo = new ResizeObserver(() => { if (S.view === "lyrics" && !LY.hold) lyGo(true); }); lo.observe($("ly-box")); lo.observe($("ly-lines"));      // 창이나 글자 크기가 바뀌면 지금 줄을 다시 그 자리로

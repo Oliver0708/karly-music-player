@@ -393,7 +393,7 @@ body:has(.sel-bar:not([hidden])) .toasts{bottom:calc(112px + var(--bar))}
 .song.sel .sel-tick{background:var(--accent);border-color:var(--accent)}.song.sel .sel-tick::before{content:"✓"}.track-list li.song.sel{background:color-mix(in srgb,var(--accent) 18%,transparent)}
 .covers li.song{position:relative}.covers .sel-tick{position:absolute;top:12px;left:12px;z-index:1;background:#0009;border-color:#fff}.covers .song.sel{box-shadow:inset 0 0 0 2px var(--accent)}
 .sel-bar{position:sticky;bottom:-16px;z-index:8;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px;padding:10px 14px;background:#1d1b28;color:#ECEAF2;border:1px solid #37334a;border-radius:14px;box-shadow:0 10px 30px #0009}.sel-bar[hidden]{display:none}.sel-bar b{font-size:14px;min-width:96px}.sel-bar .sel-gap{flex:1}
-.sel-bar .btn.ghost{color:#ECEAF2;border-color:#4a4562}.toast-btn{border:0;background:none;color:#c9b8ff;font-weight:700;margin-left:12px;padding:2px 4px;border-radius:5px;text-decoration:underline;text-underline-offset:3px}
+.sel-bar .btn.ghost{background:#1E1D27;color:#ECEAF2;border-color:#4a4562}.toast-btn{border:0;background:none;color:#c9b8ff;font-weight:700;margin-left:12px;padding:2px 4px;border-radius:5px;text-decoration:underline;text-underline-offset:3px}
 .track-list.singers{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:2px 10px}
 .genres{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .genre{height:72px;border:1px solid var(--line2);border-radius:12px;background:var(--card);color:var(--text);font-size:16px;font-weight:700}.genre:hover:not(:disabled){background:var(--card2)}.genre:disabled{opacity:.45;cursor:default}
@@ -510,11 +510,6 @@ details.card{display:block}
 .adv label,.adv .row{margin-top:10px}
 .adv input[readonly]{color:var(--muted);border-style:dashed}
 
-/* 디스코드에서 연결하기: 숫자 셋을 크게 */
-.cn h2:focus{outline:0}.cn h2,.cn p{word-break:keep-all;overflow-wrap:anywhere}.cn .dialog-actions{flex-wrap:wrap}
-.cn-nums{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.cn-nums[hidden]{display:none}.cn-nums .btn{min-height:72px;padding:0;justify-content:center;text-align:center;font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
-.waiting .cn h2::before{content:"";display:inline-block;width:14px;height:14px;margin-right:10px;border:2px solid var(--line2);border-top-color:var(--accent);border-radius:50%;vertical-align:-1px;animation:karly-spin 1s linear infinite}
-:root[data-motion=off] .waiting .cn h2::before{animation:none}@media (prefers-reduced-motion:reduce){.waiting .cn h2::before{animation:none}}
 /* 지금 보는 영상(video.js). 플레이어 위에는 아무것도 안 올림: 초대와 알림은 비켜남 */
 .main.vd-on{padding:20px 28px 0;overflow:hidden}#view-watch{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center}#view-watch[hidden]{display:none}
 .vd-slot{flex:none;width:100%;border-radius:14px;background:#000;color:#ECEAF2;display:grid;place-items:center;overflow:auto}.vd-ask{max-width:440px;padding:16px;text-align:center;font-size:13px}.vd-ask b{font-size:16px}.vd-ask p{margin:8px 0 12px;color:#C9C6D4;line-height:1.5}.vd-ask .row{justify-content:center}.vd-ask .btn.ghost{background:#2A2A33;color:#ECEAF2}
@@ -596,7 +591,6 @@ body.locked .nav-item:not(.lock-nav):not([data-view=settings]),body.locked .asid
 .view.lock{flex:1;display:grid;place-items:center;min-height:0}
 .lock-box{width:min(380px,100%);display:flex;flex-direction:column;gap:12px;text-align:center;padding:12px 0}
 .lock-box h2{margin:0}.lock-box p{margin:0;overflow-wrap:anywhere}.lock-logo{align-self:center;width:56px;height:56px}
-.lock-form{display:flex;flex-direction:column;gap:10px;text-align:left}.lock-form label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--sub)}
 .lock-more{display:flex;gap:6px 16px;justify-content:center;flex-wrap:wrap;font-size:13px}.lock-box .pair{text-align:left}
 /* 움직이는 동안에만 붙는 것들(ui/motion.js) */
 .mo-mark{position:absolute;z-index:-1;margin:0;padding:0;border-radius:8px;pointer-events:none}.mo-mark.nav{background:var(--accent);opacity:.13}.mo-mark.row{background:var(--hover)}.mo-mark.seg-on{background:var(--accent);border-radius:7px}.mo-mark.ring{border-radius:11px;box-shadow:0 0 0 2px var(--accent-text)}
