@@ -5,9 +5,9 @@ import sounddevice as sd, voice
 def busy(stop, k):
     def go():
         s = json.dumps([{"a": i, "b": str(i) * 9} for i in range(3000)])
-        while not stop.is_set(): json.loads(s); re.findall(r"(\d+)+?a", s)
+        while not stop.is_set(): x = json.loads(s); sum(len(y["b"]) for y in x); json.dumps(x)
     for _ in range(k): threading.Thread(target=go, daemon=True).start()
-def run(tag, load=0, sec=8, **kw):
+def run(tag, load=0, sec=6, **kw):
     i, o = sd.default.device
     stop = threading.Event()
     try:

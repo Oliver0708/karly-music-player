@@ -351,7 +351,7 @@ class Live:
         err = None
         for ch in dict.fromkeys([c for c in want if c <= most] + [most]):
             try:
-                return kind(samplerate=rate, device=dev, channels=ch, dtype="float32", blocksize=0, latency=latency, callback=fn, extra_settings=x)
+                return kind(samplerate=rate, device=dev, channels=ch, dtype="float32", blocksize=0 if sys.platform == "win32" else 256, latency=latency, callback=fn, extra_settings=x)
             except Exception as e:
                 err = err or e
         raise err or OSError("no channels")
