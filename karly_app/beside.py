@@ -17,6 +17,7 @@ log = logging.getLogger("karly.beside")
 NARROW, WIDE, FIRST, LOW = 360, 460, 400, 420      # 붙었을 때 폭의 끝과 처음 폭, 가장 낮은 높이(100% 화면 기준)
 EXES = {"discord.exe", "discordptb.exe", "discordcanary.exe"}
 NAMES = {"Discord", "Discord PTB", "Discord Canary"}
+SEAM = 120                      # 이어진 두 화면 사이에 끼어 있을 수 있는 작업표시줄(메뉴 막대)의 두께
 STILL, MOVING = (0.04, 0.008) if WIN else (0.1, 0.016)      # 다시 보는 사이. 디스코드가 움직이는 동안만 자주
 
 
@@ -33,20 +34,55 @@ class Box(NamedTuple):
     def bottom(self) -> int: return self.y + self.h
 
 
+def _cover(a0: int, a1: int, parts: list[tuple[int, int]]) -> bool:
+    """이어 붙인 조각들이 a0부터 a1까지를 다 담는지. 조각 사이는 작업표시줄이나 Mac의 메뉴 막대만큼 떠 있을 수 있음."""
+    at = None
+    for lo, hi in sorted(parts):
+        if at is None and lo <= a0 < hi or at is not None and lo - at <= SEAM:
+            at = max(at or hi, hi)
+    return at is not None and at >= a1
+
+
+def _room(x: int, d: Box, screens: list[Box], w: int, whole: bool) -> Optional[Box]:
+    """x부터 폭 w로 설 수 있는 자리(위아래의 끝). 디스코드와 가장 많이 겹치는 화면으로 하고, 위아래로 이어진 화면에 걸쳐 있으면 둘을 하나로 봄."""
+    side = lambda s: min(s.bottom, d.bottom) - max(s.y, d.y)               # 디스코드와 위아래로 겹치는 만큼
+    if whole:
+        fit = sorted((s for s in screens if x >= s.x and x + w <= s.right and side(s) > 0), key=lambda s: s.y)
+    else:                                              # 좌우로 이어진 두 화면에 걸침: 둘에 다 있는 높이만
+        fit = [s for s in screens if x < s.right and x + w > s.x and side(s) > 0]
+        if not _cover(x, x + w, [(s.x, s.right) for s in fit]):
+            return None
+        top, end = max(s.y for s in fit), min(s.bottom for s in fit)
+        return Box(x, top, w, end - top) if end - top >= min(d.h, 200) else None
+    if not fit:
+        return None
+    best = max(fit, key=side)
+    y, bottom = best.y, best.bottom
+    for s in reversed(fit):
+        if 0 <= y - s.bottom <= SEAM:
+            y = s.y
+    for s in fit:
+        if 0 <= s.y - bottom <= SEAM:
+            bottom = s.bottom
+    return Box(x, y, w, bottom - y)
+
+
 def place(d: Box, screens: list[Box], w: int, low: int, side: str = "right") -> tuple[Optional[Box], str]:
-    """디스코드의 자리와 화면들(작업표시줄을 뺀) → 놓을 자리와 쪽. 지금 쪽에 자리가 있으면 그대로, 없으면 반대쪽, 둘 다 없으면 None."""
+    """디스코드의 자리와 화면들(작업표시줄을 뺀) → 놓을 자리와 쪽. 지금 쪽에 자리가 있으면 그대로, 없으면 반대쪽, 둘 다 없으면 None.
+    디스코드가 두 화면에 걸쳐 있으면 똑같이 걸친 채로 따라감."""
     for s in screens:                                  # 최대화한 창은 화면 밖으로 몇 칸 나가 있음: 화면 끝까지로 봄
         if s.x <= d.x + d.w // 2 < s.right:
             left, right = (s.x if 0 < s.x - d.x <= 16 else d.x), (s.right if 0 < d.right - s.right <= 16 else d.right)
-            d = Box(left, d.y, right - left, d.h)
+            full = 0 < s.y - d.y <= 16 and 0 < d.bottom - s.bottom <= 16       # 위아래는 양쪽 다 삐져나왔을 때만: 아니면 두 화면에 살짝 걸친 것
+            d = Box(left, s.y if full else d.y, right - left, s.h if full else d.h)
             break
-    for at in (side, "left" if side == "right" else "right"):
-        x = d.right if at == "right" else d.x - w
-        for s in screens:
-            if x < s.x or x + w > s.right or d.bottom <= s.y or d.y >= s.bottom:
-                continue
-            h = min(max(d.h, low), s.h)
-            return Box(x, max(s.y, min(d.y, s.bottom - h)), w, h), at
+    ways = (side, "left" if side == "right" else "right")
+    for whole in (True, False):                        # 한 화면에 다 들어가는 쪽부터. 두 화면에 걸치는 것은 그런 쪽이 없을 때만
+        for at in ways:
+            room = _room(d.right if at == "right" else d.x - w, d, screens, w, whole)
+            if room:
+                h = min(max(d.h, low), room.h)
+                return Box(d.right if at == "right" else d.x - w, max(room.y, min(d.y, room.bottom - h)), w, h), at
     return None, side
 
 
