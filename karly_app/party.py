@@ -34,7 +34,7 @@ BITRATE_K = 256
 LEAD_S = 0.8                    # 내 쪽이 준비된 뒤 이만큼 있다가 다 같이 시작(알림이 가고 상대도 준비할 시간)
 AHEAD_MS = 2500                 # 소리는 이만큼 앞서 보냄
 JOIN_S = 1.0                    # 도중에 들어온 사람의 앱이 곡을 여는 데 걸릴 시간(더 걸리면 그만큼 건너뛰고 시작)
-NEXT_MS = 25_000                # 끝나기 이만큼 전에 다음 곡을 미리 알림
+NEXT_S = 2.5                    # 다음에 나올 곡이 이만큼 그대로면 상대에게 알림
 SMALL_MS, BIG_MS = 60, 700      # 이보다 어긋나면 조금씩 맞춤, 다시 맞춰 틂
 REOPEN_S = 45.0                 # 다시 연 곡이 이 안에 또 끊기면 그 곡은 그만둠
 CANT_OPEN = "이 곡은 내 앱에서 열 수 없어요. 다음 곡부터 다시 같이 들어요."
@@ -170,6 +170,7 @@ class Party:
         self._bases: deque = deque(maxlen=9)
         self._stale = False                                  # 끊긴 사이 알리지 못한 것이 있음
         self._warmed: Optional[Track] = None
+        self._next: tuple = (None, 0.0, True)                # 다음에 나올 곡, 그렇게 된 때, 알렸는지
         self._sound: Optional[asyncio.Task] = None
 
     def _reset_guest(self) -> None:
@@ -180,7 +181,8 @@ class Party:
         self._full = False
         self._ready = False
         self._me_paused = False
-        self._warm: dict[str, Track] = {}
+        self._warm: dict[str, Track] = {}                    # 만든 사람이 알려 준 다음 곡
+        self._wait = ""                                      # 마지막으로 화면에 알린 wait
         self._opening: Optional[asyncio.Task] = None
         self._diffs: deque = deque(maxlen=5)
         self._recued = 0.0
@@ -199,12 +201,42 @@ class Party:
     def supported(self) -> bool:
         return "party" in self.core.features
 
+    @property
+    def wait(self) -> str:
+        """받는 사람에게 소리가 안 나는 까닭: me(나만 멈춤) | host(만든 사람이 멈춤) | open(곡을 여는 중) | join(지금 자리로 맞추는 중) |
+        over(다 나왔고 다음 곡을 기다림) | cant(못 엶). 소리가 나면 빈 글."""
+        t, s = self.song, self._sync
+        if not self.guest or not t or self.core.video.on:
+            return ""
+        if self._me_paused:
+            return "me"
+        if self._full or self.note == CANT_OPEN:
+            return "cant"
+        if s and not s.get("playing"):
+            return "host"
+        v = self.out.voice
+        if v and v.stamp and not self.out.paused:
+            return ""
+        if not self._ready and t.kind == "web":
+            return "open"
+        base, (start, speed, skips) = self._base_local(), self._line
+        if base is not None and t.duration_ms and (time.monotonic() - base) * 1000 > Timeline(start, speed, skips).length(t.duration_ms) - JOIN_S * 1000:
+            return "over"
+        return "join"
+
+    @property
+    def next(self) -> Optional[Track]:
+        """만든 사람이 다음에 틀 곡. 지금 곡과 같은 링크면 '없음'이라는 뜻(tell_next)."""
+        t = next(iter(self._warm.values()), None)
+        return t if self.guest and t and not (self.song and self.song.page_url == t.page_url) else None
+
     def public(self) -> dict:
         song = None
         if self.guest and self.song:
             song = self.song.public()
+        nxt = self.next
         return {"role": self.role, "id": self.id, "host": self._face(self.host) if self.host else {}, "song": song, "note": self.note,
-                "members": [self._face(m) for m in self.members], "me_paused": self._me_paused, "online": self._online,
+                "members": [self._face(m) for m in self.members], "me_paused": self._me_paused, "wait": self.wait, "next": nxt.public() if nxt else None, "online": self._online,
                 "invites": [{**i, "from": self._face(i["from"])} for i in self.invites.values()], "supported": self.supported,
                 "asks": [self._face(p) for p in self.asks.values()], "asked": list(self.asked)}
 
@@ -212,6 +244,7 @@ class Party:
         return self.core._decorate_person(p)
 
     def changed(self) -> None:
+        self._wait = self.wait
         self.core.emit("party", self.public())
         self.core.showing.tick()                             # 같이 듣기에 들어가면 내 곡은 바로 안 보이게
 
@@ -545,6 +578,7 @@ class Party:
 
     async def _tell_song(self, v: Voice) -> None:
         self._voice, self._sent = v, None
+        self._next = (None, 0.0, True)                       # 새 곡을 알리면 받는 쪽의 다음 곡은 지워짐
         self._bases.clear()
         t, self.gen = v.track, self.gen + 1
         url = link_of(t)
@@ -567,6 +601,21 @@ class Party:
             self._warmed = t
             self._spawn(self._send("next", song=self._card(t, link_of(t))))
 
+    def tell_next(self, t: Optional[Track]) -> None:
+        """1초마다. 다음에 나올 곡이 정해지고 NEXT_S 동안 그대로면 상대에게 보여 줌(대기열을 정리하는 동안 잇달아 보내지 않게).
+        다음이 없어졌거나 내 PC 파일이면(이름을 알리지 않음), 지금 곡을 다시 보내 앞서 알린 것을 지움."""
+        was, at, told = self._next
+        if t is not was:
+            self._next = (t, time.monotonic(), False)
+        elif not told and time.monotonic() - at >= NEXT_S:
+            self._next = (t, at, True)
+            cur = self._voice.track if self._voice else None
+            if t and link_of(t):
+                self.warm(t)
+            elif self._warmed and self._warmed is not cur and cur and link_of(cur):
+                self._warmed = None
+                self._spawn(self._send("next", song=self._card(cur, link_of(cur))))
+
     def _back(self) -> None:
         """끊겼다가 만든 사람으로 돌아옴. 그 사이 바뀐 것이 있으면 다시 알림."""
         self.core.video.back()
@@ -574,7 +623,7 @@ class Party:
             self._voice = None
         self._sent = None
         self._bases.clear()
-        self._warmed = None
+        self._warmed, self._next = None, (None, 0.0, True)
 
     # ---- 링크로 못 여는 곡: 내 앱이 소리를 만들어 보냄
     def _mind_sound(self, restart: bool = False) -> None:
@@ -731,7 +780,9 @@ class Party:
         t = self._track(song)
         if t.kind == "web" and t.page_url not in self._warm:
             self._warm = {t.page_url: t}
-            self._spawn(self._get_ready(t))
+            if t is not self.song:
+                self._spawn(self._get_ready(t))
+            self.changed()
 
     @staticmethod
     async def _get_ready(t: Track) -> bool:
@@ -782,7 +833,7 @@ class Party:
         self.core._busy("")
         self._ready = ok
         self.note = "" if ok else CANT_OPEN
-        await self._send("state", gen=gen, state="ready" if ok else "cant")
+        await self._send("state", gen=gen, state="paused" if ok and self._me_paused else "ready" if ok else "cant")
         self.changed()
         if ok:
             self._cue()
@@ -848,6 +899,9 @@ class Party:
             await asyncio.sleep(0.4)
             try:
                 self.core.video.on or self._keep_step()
+                if self.wait != self._wait:                  # 맞추던 소리가 나기 시작함, 곡이 다 나옴: 화면에도
+                    self.core._player_changed()
+                    self.changed()
             except Exception as e:
                 log.warning("party guest: %s: %s", type(e).__name__, e)
 
@@ -904,6 +958,9 @@ class Party:
             self.out.stop()
         elif getattr(self.song, "feed", None):
             self._again()
+        elif self.note == CANT_OPEN and self.song:           # 못 열었던 곡: 다시 누르면 한 번 더 엶
+            self.note = ""
+            self._opening = self._spawn(self._open(self.gen, self.song))
         else:
             self._cue()
         self._spawn(self._send("state", gen=self.gen, state="paused" if self._me_paused else "ready"))

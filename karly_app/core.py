@@ -858,7 +858,7 @@ class Core:
     def _player_state(self) -> dict:
         if self.video.on:
             return {**self.video.state(), "preparing": False}
-        return {**self.now_player.state(), "preparing": bool(self.preparing)}
+        return {**self.now_player.state(), "preparing": bool(self.preparing) or self.party.wait in ("open", "join")}
 
     def _on_local_end(self, track: Track) -> None:      # 재생 스레드에서 불림
         def nxt():
@@ -917,6 +917,7 @@ class Core:
         nxt = self.order.peek()
         if self.party.hosting:                              # 같이 듣는 동안에는 겹치지 않음. 다음 곡은 서로 미리 찾아 둠
             p.plan_fade(cur, None)
+            self.party.tell_next(nxt)
             if nxt and nxt.kind == "web" and cur.duration_ms and p.left_ms <= READY_AHEAD_MS and nxt is not self._not_ready:
                 self._ready_next(nxt)
                 self.party.warm(nxt)
