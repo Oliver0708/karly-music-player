@@ -172,6 +172,7 @@ jobs:
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "display: $_" }
           & $py packaging\check_frame.py $dest "$PWD\screen.png"
           if ($LASTEXITCODE) { exit 1 }
+          & $py packaging\check_beside.py "$dest\Karly Music Player.exe"; if ($LASTEXITCODE) { exit 1 }       # 디스코드 옆 좁은 창
           # 앱 안의 "모두 지우고 닫기"는 설치 폴더까지 지워야 함
           $app = Start-Process -PassThru "$dest\Karly Music Player.exe" -ArgumentList "--wipe-test"
           if (-not $app.WaitForExit(60000)) { Write-Host "app did not close after wipe"; exit 1 }

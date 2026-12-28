@@ -30,6 +30,7 @@ def run(out: str) -> int:
         for m in ("aiohttp", "numpy", "sounddevice", "keyring", "yt_dlp", "webview", "pypresence"):
             step(f"import {m}", lambda m=m: getattr(importlib.import_module(m), "__version__", ""))
         step("webview window", _webview)
+        step("beside", _beside)
         step("icon", _icon)
         step("keyring", lambda: type(importlib.import_module("keyring").get_keyring()).__module__)
         step("token store", _token_store)
@@ -41,6 +42,16 @@ def run(out: str) -> int:
     with open(out, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     return 1 if bad else 0
+
+
+def _beside() -> str:
+    """디스코드 옆에 붙이기에 쓰는 부품. 다른 창의 자리를 물어볼 수 있는지까지만 봄."""
+    from .beside import Mac
+    from .native import MAC
+    if not MAC:
+        return "윈도우는 묶은 뒤 진짜 창으로"
+    m = Mac(None)
+    return f"디스코드 {'있음' if m.discord() else '없음'}, 화면 {len(m.screens())}"
 
 
 def quick(out: str) -> int:
