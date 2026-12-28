@@ -2,109 +2,22 @@
   python packaging/check_small.py "묶은 폴더(dist)" [--shots 폴더] [이름…]     이름: look fresh cancel resume wrong away over full korean load
 이 컴퓨터 안에 가짜 GitHub을 켜고(check_from_old.py와 같은 방법), 설치 파일은 손대지 않은 그대로를 씀. 속도를 늦추고, 끊고, 파일을 바꿔 가며 봄."""
 import ctypes
-import http.server
 import json
 import os
 import shutil
-import ssl
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_setup as S                                                                                  # noqa: E402
-from check_from_old import HOSTS, certs                                                                  # noqa: E402
+from fake_github import HOSTS, Hub                                                                       # noqa: E402
 from check_setup import HERE, LIST, LOCAL, Place, Win, check, clean, opens, until, value                 # noqa: E402
 
-REPO = os.environ.get("GITHUB_REPOSITORY", "")
 JSON, PACK = "Karly-Music-Player-windows.json", "Karly-Music-Player-windows.pack"
 GOT = LOCAL / "Karly/Cache/setup"
-
-
-class Hub:
-    """가짜 GitHub. files: 이름 → 글자들. speed: 1초에 보낼 글자(0이면 마음껏)"""
-    def __init__(self, dist: Path) -> None:
-        self.real = {n: (dist / n).read_bytes() for n in (JSON, PACK)}
-        self.version = json.loads(self.real[JSON])["version"]
-        self.reset()
-        self.d = Path(tempfile.mkdtemp())
-        certs(self.d)
-        hub = self
-
-        class H(http.server.BaseHTTPRequestHandler):
-            protocol_version = "HTTP/1.1"
-
-            def do_GET(self):
-                hub.answer(self)
-
-            def log_message(self, *a):
-                pass
-
-        class Srv(http.server.ThreadingHTTPServer):
-            daemon_threads = True
-
-            def handle_error(self, *a):
-                pass
-        self.s = Srv(("127.0.0.1", 443), H)
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.load_cert_chain(self.d / "leaf.pem", self.d / "key.pem")
-        self.s.socket = ctx.wrap_socket(self.s.socket, server_side=True, do_handshake_on_connect=False)
-        threading.Thread(target=self.s.serve_forever, daemon=True).start()
-        subprocess.run(["certutil", "-addstore", "Root", str(self.d / "ca.pem")], check=True, capture_output=True)
-        self.hosts = Path(os.environ["SystemRoot"]) / "System32/drivers/etc/hosts"
-        self.was = self.hosts.read_bytes()
-        self.hosts.write_bytes(self.was + b"\r\n" + "".join(f"127.0.0.1 {h}\r\n" for h in HOSTS).encode())
-        subprocess.run(["ipconfig", "/flushdns"], capture_output=True)
-
-    def reset(self) -> None:
-        self.files, self.speed, self.off, self.code, self.go, self.stop_at, self.asked, self.sent = dict(self.real), 0, False, 0, None, None, [], 0
-
-    def close(self) -> None:
-        self.hosts.write_bytes(self.was)
-        subprocess.run(["certutil", "-delstore", "Root", "karly-check"], capture_output=True)
-
-    def answer(self, h) -> None:
-        host, path = h.headers.get("Host", ""), h.path.split("?")[0]
-        name, rng = path.rsplit("/", 1)[-1], h.headers.get("Range")
-        self.asked.append((host + path, rng))
-
-        def say(code, body=b"", **more):
-            h.send_response(code)
-            for k, v in {"Content-Length": str(len(body)), **more}.items():
-                h.send_header(k.replace("_", "-"), v)
-            h.end_headers()
-            h.wfile.write(body)
-        if self.off:
-            h.close_connection = True
-            return h.connection.close()
-        if self.code:
-            return say(self.code)
-        if host == HOSTS[1] and path == f"/{REPO}/releases/latest/download/{name}":
-            return say(302, Location=f"https://github.com/{REPO}/releases/download/v{self.version}/{name}")
-        if host == HOSTS[1] and path == f"/{REPO}/releases/download/v{self.version}/{name}" and name in self.files:
-            return say(302, Location=self.go or f"https://{HOSTS[2]}/{name}?sig=x")
-        if host != HOSTS[2] or name not in self.files:
-            return say(404, b"no")
-        data = self.files[name]
-        a = int(rng[6:].split("-")[0]) if rng else 0
-        h.send_response(206 if rng else 200)
-        h.send_header("Content-Length", str(len(data) - a))
-        if rng:
-            h.send_header("Content-Range", f"bytes {a}-{len(data) - 1}/{len(data)}")
-        h.end_headers()
-        step = 1 << 16
-        for i in range(a, len(data), step):
-            if self.off or (name == PACK and self.stop_at is not None and i >= self.stop_at):
-                h.close_connection = True
-                return h.connection.close()
-            h.wfile.write(data[i:i + step])
-            if name == PACK:
-                self.sent = i + step
-                if self.speed:
-                    time.sleep(step / self.speed)
 
 
 hub: Hub = None                                                                                          # type: ignore
@@ -243,9 +156,9 @@ def wrong(exe):
     hub.reset(); hub.go = f"http://{HOSTS[2]}/x"; w = begin(exe); check("https가 아니면 안 받음", w.see("이어지지 않아요", 30) and not got(), w.text()); w.press("닫기"); w.press("닫기"); until(lambda: w.p.poll() is not None, 15)
     for name, bad in (("깨진 표", b"{"), ("버전이 이상한 표", hub.real[JSON].replace(f'"version":"{hub.version}"'.encode(), b'"version":"../../x"'))):
         hub.reset(); hub.files[JSON] = bad; w = begin(exe); check(f"{name}면 받지 않음", w.see("이상한 답", 30) and not any(a.endswith(PACK) for a, _ in hub.asked), w.text()); w.press("닫기"); w.press("닫기"); until(lambda: w.p.poll() is not None, 15)
-    subprocess.run(["certutil", "-delstore", "Root", "karly-check"], capture_output=True); hub.reset()
+    hub.trust(False); hub.reset()
     w = begin(exe); check("모르는 인증서면(중간에서 가로채는 곳) 받지 않음", w.see("안전하게 이어지지", 30) and not hub.asked, (w.text(), hub.asked)); w.shot("21-안전하지-않음"); w.press("닫기"); w.press("닫기"); until(lambda: w.p.poll() is not None, 15)
-    subprocess.run(["certutil", "-addstore", "Root", str(hub.d / "ca.pem")], check=True, capture_output=True); check("그 모두 남는 것이 없음", not HERE.left(), HERE.left())
+    hub.trust(True); check("그 모두 남는 것이 없음", not HERE.left(), HERE.left())
 
 
 def away(exe):
@@ -314,7 +227,7 @@ def main() -> int:
         i = a.index("--shots"); S.shots = Path(a[i + 1]).absolute(); S.shots.mkdir(exist_ok=True); del a[i:i + 2]
     dist = Path(a[0]).absolute()
     exe = dist / "Karly-Music-Player.exe"
-    hub = Hub(dist)
+    hub = Hub(dist, JSON, PACK)
     try:
         for name in a[1:] or ["fresh", "cancel", "resume", "wrong", "away", "over", "full", "korean", "load"]:
             print("==", name, flush=True)

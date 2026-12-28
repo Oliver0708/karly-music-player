@@ -1,8 +1,10 @@
 """업데이트가 바뀐 부분만 받게 하는 부품표(….json) 만들기. 읽는 쪽은 karly_app/parts.py. 묶는 자리의 파이썬(numpy가 있음)으로 돌림.
-  python packaging/parts_table.py mac "….zip"      ditto로 만든 zip을 다시 써서(앱 실행 파일만 압축하지 않고) 옆에 부품표를 둠
+  python packaging/parts_table.py mac "….zip"      ditto로 만든 zip을 다시 써서(앱 실행 파일만 압축하지 않고) 옆에 부품표와, 작은 설치 파일이 받을 ….pack을 둠
 윈도우의 zip과 표는 build_setup.py가 이것을 불러서 만듦."""
 import hashlib
 import json
+import lzma
+import os
 import re
 import stat
 import struct
@@ -61,11 +63,35 @@ def mac(zip_: Path) -> Path:
             n.compress_type = zipfile.ZIP_STORED if i.filename == f"{top}/{main}" or i.is_dir() or stat.S_ISLNK(i.external_attr >> 16) else zipfile.ZIP_DEFLATED
             b.writestr(n, a.read(i), compresslevel=9)
     tmp.replace(zip_)
-    return write(table(zip_, top, main), zip_)
+    t, load = table(zip_, top, main), zip_.with_suffix(".pack")
+    size = mac_pack(zip_, top, main, load)
+    t["setup"] = {"pack": {"name": load.name, "size": load.stat().st_size, "sha256": hashlib.sha256(load.read_bytes()).hexdigest()}, "sizes": size,
+                  "parts": (ROOT / "karly_app/ui/parts.txt").read_text(encoding="utf-8"), "licenses": (ROOT / "THIRD_PARTY.md").read_text(encoding="utf-8")}
+    return write(t, zip_)
+
+
+def mac_pack(zip_: Path, top: str, main: str, to: Path) -> dict:
+    """머리("KPK2", 목록의 길이, 목록)와, 파일들을 이은 xz 하나(맥에 들어 있는 Compression이 읽는 모양). 링크는 가리키는 곳을 글로 넣음. 화면에 보일 크기를 돌려줌(agree.py의 sizes와 같은 나눔)."""
+    size = {"app": 0, "ffmpeg": 0, "rest": 0}
+    with zipfile.ZipFile(zip_) as z:
+        fs = [(i.filename[len(top) + 1:], i.external_attr >> 16, z.read(i)) for i in z.infolist() if i.filename.startswith(top + "/") and not i.is_dir()]
+    fs.sort(key=lambda f: (f[0] != main, "/karly_app/bin/" not in f[0], Path(f[0]).suffix.lower(), f[0]))      # 앱 실행 파일이 맨 앞, 거의 같은 ffmpeg와 ffprobe는 나란히
+    rows = "".join(f"{len(d)}\t{hashlib.sha256(d).hexdigest()}\t{m:o}\t{n}\n" for n, m, d in fs).encode("utf-8")
+    c = lzma.LZMACompressor(lzma.FORMAT_XZ, check=lzma.CHECK_CRC32, filters=[{"id": lzma.FILTER_LZMA2, "preset": 1 if os.environ.get("KARLY_QUICK") else 9, "dict_size": 64 << 20}])
+    with open(to, "wb") as o:
+        o.write(b"KPK2" + struct.pack("<I", len(rows)) + rows)
+        for n, m, d in fs:
+            assert "\t" not in n and "\n" not in n and stat.S_IFMT(m) in (stat.S_IFREG, stat.S_IFLNK), n
+            o.write(c.compress(d))
+            if not stat.S_ISLNK(m):
+                size["ffmpeg" if "/karly_app/bin/" in n else "app" if "/karly_app/" in n or n.startswith("Contents/MacOS/") else "rest"] += len(d)
+        o.write(c.flush())
+    return {**size, "all": sum(size.values())}
 
 
 if __name__ == "__main__":
     if sys.argv[1] != "mac":
         sys.exit(__doc__)
     made = mac(Path(sys.argv[2]).resolve())
-    print(made.name, made.stat().st_size)
+    for f in (Path(sys.argv[2]).resolve(), made, made.with_suffix(".pack")):
+        print(f.name, f.stat().st_size, hashlib.sha256(f.read_bytes()).hexdigest())
