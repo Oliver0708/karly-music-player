@@ -1,45 +1,57 @@
-name: shots      # 새 화면을 지어낸 곡으로 찍어 눈으로 봄. 앱 파일은 만들지 않음
+name: shots      # 처음 열 때 컴퓨터가 띄우는 경고를 한국어로 찍어 봄(설치 안내용)
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
   mac:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 10
     strategy:
       fail-fast: false
-      matrix: {os: [macos-15-intel, macos-15]}
+      matrix: {os: [macos-26, macos-15]}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with: {python-version: "3.13"}
-      - uses: actions/cache/restore@v6
-        with: {path: ff, key: "ffmpeg-${{ matrix.os }}-${{ hashFiles('packaging/build_ffmpeg_mac.sh') }}", fail-on-cache-miss: true}
       - run: |
-          export PATH="$PWD/ff:$PATH"
-          python -m pip install -q -r requirements.txt
-          python packaging/shot_ui.py shots
-          for f in shots/*.jpg; do echo "@@ $(basename "$f")"; base64 -i "$f" | fold -w 4000; echo "@@ end"; done
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: {name: "shots-${{ matrix.os }}", path: "shots/*.jpg"}
+          sw_vers; mkdir -p shots; defaults write -g AppleLanguages '("ko-KR")'; defaults write -g AppleLocale ko_KR; killall cfprefsd CoreServicesUIAgent Finder Dock 2>/dev/null; sleep 2
+          curl -sL -o m.zip https://github.com/Oliver0708/karly-music-player/releases/latest/download/Karly-Music-Player-mac-apple.zip
+          ditto -xk m.zip got; A="$(find got -maxdepth 3 -name '*.app' | head -1)"; rm -rf "/Applications/$(basename "$A")"; mv "$A" /Applications/; A="/Applications/$(basename "$A")"
+          xattr -r -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" "$A"; spctl -a -vv "$A" || true; spctl --status || true
+          python3 - <<'P'
+          import plistlib,glob,re
+          for pat in ("/System/Library/CoreServices/CoreServicesUIAgent.app/Contents/Resources/*.loctable","/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.appex/Contents/Resources/*.loctable"):
+              for f in glob.glob(pat):
+                  try: t=plistlib.load(open(f,"rb"))
+                  except Exception as e: print(f,e); continue
+                  for k,v in (t.get("ko") or {}).items():
+                      if isinstance(v,str) and re.search("그래도|휴지통|악성|차단되|열지 않|손상",v): print("##",f.split("/")[-1],k,"=",v)
+          P
+          (open "$A" &) ; sleep 8; screencapture -x shots/m1.png
+          osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to get {name of every button of window 1, value of every static text of window 1}' || true
+          osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "완료" of window 1' || true; sleep 2
+          open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 9; screencapture -x shots/m2.png
+          osascript -e 'tell application "System Events" to tell process "System Settings" to get {name of window 1, position of window 1, size of window 1}' || true
+          osascript -e 'tell application "System Events"' -e 'tell process "System Settings"' -e 'set L to entire contents of window 1' -e 'repeat with e in L' -e 'try' -e 'if class of e is button and name of e contains "그래도" then' -e 'click e' -e 'return "눌렀음"' -e 'end if' -e 'end try' -e 'end repeat' -e 'end tell' -e 'end tell' || true
+          sleep 4; screencapture -x shots/m3.png
+          for f in shots/*.png; do sips -s format jpeg -s formatOptions 70 -Z 1500 "$f" --out "${f%.png}.jpg" >/dev/null; done
+          for f in shots/*.jpg; do echo "@@ ${{ matrix.os }}-$(basename "$f")"; base64 -i "$f" | fold -w 4000; echo "@@ end"; done
   windows:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    env: {PYTHONUTF8: "1"}
+    runs-on: windows-2025
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with: {python-version: "3.13"}
-      - run: choco install ffmpeg -y --no-progress
       - shell: pwsh
         run: |
-          python -m pip install -q -r requirements.txt pillow
-          powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }"
-          python packaging/shot_ui.py shots
-          Get-Content "$env:TEMP\*\logs\karly.log" -Encoding UTF8 -ErrorAction SilentlyContinue | Select-String "ERROR|Traceback|WARNING" | Select-Object -First 30
+          New-Item -ItemType Directory shots -Force | Out-Null
+          'class P{static void Main(){System.Threading.Thread.Sleep(3000);}}' | Set-Content a.cs
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /out:Karly-Music-Player.exe a.cs
+          Set-Content -Path .\Karly-Music-Player.exe -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+          Get-ItemProperty "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System","HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer" -Name EnableSmartScreen,SmartScreenEnabled -ErrorAction SilentlyContinue | Format-List
+          try { Install-Language ko-KR -ErrorAction Stop | Out-String | Write-Host; Set-WinUILanguageOverride ko-KR; Set-WinUserLanguageList ko-KR -Force } catch { Write-Host $_ }
+          Get-ChildItem C:\Windows\System32\ko-KR\*smart* -ErrorAction SilentlyContinue | Select-Object Name,Length
+          Get-ChildItem C:\Windows\System32\smartscreen*
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          Start-Process explorer.exe -ArgumentList (Resolve-Path .\Karly-Music-Player.exe).Path; Start-Sleep 10
+          $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save("$pwd\shots\w1.jpg",[Drawing.Imaging.ImageFormat]::Jpeg)
+          Get-Process | Where-Object {$_.Name -match "smartscreen|Karly"} | Select-Object Name,MainWindowTitle
       - shell: bash
         run: for f in shots/*.jpg; do echo "@@ $(basename "$f")"; base64 -w 4000 "$f"; echo "@@ end"; done
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: {name: shots-windows, path: "shots/*.jpg"}
