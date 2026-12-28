@@ -19,6 +19,7 @@ import urllib.request
 from pathlib import Path
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "")
+sent: list = []                                            # 내준 글자 수
 MAC, NAME = sys.platform == "darwin", "Karly Music Player"
 HOSTS = ("api.github.com", "github.com", "release-assets.githubusercontent.com")
 CNF = f"""[req]
@@ -53,11 +54,11 @@ def certs(d: Path) -> None:
 
 
 def github(d: Path, zip_: Path, tag: str, asked: list) -> http.server.ThreadingHTTPServer:
-    """공개된 릴리스 하나가 있는 가짜 GitHub."""
-    data = zip_.read_bytes()
-    url = f"https://github.com/{REPO}/releases/download/{tag}/{zip_.name}"
+    """공개된 릴리스 하나가 있는 가짜 GitHub. zip 옆에 부품표(.json)가 있으면 같이 올라가 있는 것으로 침."""
+    files = {p.name: p.read_bytes() for p in (zip_, zip_.with_suffix(".json")) if p.exists()}
+    base = f"https://github.com/{REPO}/releases/download/{tag}/"
     rel = {"tag_name": tag, "draft": False, "prerelease": False, "html_url": f"https://github.com/{REPO}/releases/tag/{tag}",
-           "assets": [{"name": zip_.name, "state": "uploaded", "size": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest(), "browser_download_url": url}]}
+           "assets": [{"name": n, "state": "uploaded", "size": len(b), "digest": "sha256:" + hashlib.sha256(b).hexdigest(), "browser_download_url": base + n} for n, b in files.items()]}
 
     class H(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"                      # 진짜처럼 답한 뒤에도 연결을 바로 안 끊음
@@ -67,10 +68,17 @@ def github(d: Path, zip_: Path, tag: str, asked: list) -> http.server.ThreadingH
             asked.append(host + path)
             if (host, path) == (HOSTS[0], f"/repos/{REPO}/releases/latest"):
                 self.answer(200, json.dumps(rel).encode())
-            elif "https://" + host + path == url:
-                self.answer(302, b"", ("Location", f"https://{HOSTS[2]}/file"))
-            elif (host, path) == (HOSTS[2], "/file"):
-                self.answer(200, data)
+            elif ("https://" + host + path).startswith(base) and path.rsplit("/", 1)[-1] in files:
+                self.answer(302, b"", ("Location", f"https://{HOSTS[2]}/{path.rsplit('/', 1)[-1]}"))
+            elif host == HOSTS[2] and path[1:] in files:
+                data, want = files[path[1:]], re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+                if want:                                     # 진짜 GitHub처럼 한 부분만 달라고 하면 그만큼만
+                    a, b = int(want[1]), min(int(want[2] or len(data) - 1), len(data) - 1)
+                    sent.append(b - a + 1)
+                    self.answer(206, data[a:b + 1], ("Content-Range", f"bytes {a}-{b}/{len(data)}"))
+                else:
+                    sent.append(len(data))
+                    self.answer(200, data)
             else:
                 self.answer(404, b"{}")
 
@@ -230,6 +238,10 @@ def main() -> int:
             check("버튼을 누름", ask("update_now").get("ok"))
         done = wait(lambda: f"업데이트를 마쳤어요: {tag.lstrip('v')}" in text() and not left() and old.poll() is not None, 240)
         took = round(time.time() - start)
+        few = "바뀐 부분만 받아요" in text()
+        print(f"  받은 것 {sum(sent):,}글자, {len(sent)}번 ({'바뀐 부분만' if few else '통째로'}, zip은 {zip_.stat().st_size:,})", flush=True)
+        if "--few" in sys.argv:
+            check("바뀐 부분만 받음", few and "통째로 받아요" not in text() and sum(sent) < zip_.stat().st_size / 3, sent)
         check(f"받아서 바꾸고 새 앱이 켜짐({took}초)", bool(done) and len(pids()) >= 1, f"끝난 값 {old.poll()}, 켜진 앱 {pids()}, 남은 것 {left()}, 물은 곳 {asked}")
         time.sleep(4)
         kept = json.loads(text(data / "settings.json") or "{}")

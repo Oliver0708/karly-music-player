@@ -36,7 +36,7 @@ jobs:
         run: |
           export PATH="$PWD/ff:$PATH"
           python -m pip install -q -r requirements.txt
-          python tests/run.py --again covers login speaker quit look order fade sound loudness hearts taste speed related plays days years find titles themes moods beside lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video presence sturdy links
+          python tests/run.py --again covers login speaker quit look order fade sound loudness hearts taste speed related plays days years find titles themes moods beside lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video presence sturdy links parts
           for j in tests/test_*.js; do echo "--- $j"; node "$j"; done
       - name: sound follows the output device
         timeout-minutes: 4
@@ -122,7 +122,7 @@ jobs:
         if: always()
         with: {name: "screen-${{ matrix.os }}", path: "screen.png", if-no-files-found: ignore}
       - uses: actions/upload-artifact@v7
-        with: {name: "Karly-${{ matrix.os == 'macos-15' && 'mac-apple' || 'mac-intel' }}", path: "packaging/dist/*.zip", if-no-files-found: error}
+        with: {name: "Karly-${{ matrix.os == 'macos-15' && 'mac-apple' || 'mac-intel' }}", path: "packaging/dist/Karly-Music-Player-mac-*.*", if-no-files-found: error}
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
@@ -137,7 +137,7 @@ jobs:
         run: |
           python -m pip install -q -r requirements.txt
           if ($LASTEXITCODE) { exit 1 }
-          python tests/run.py --again covers login speaker quit look order fade sound loudness hearts taste speed related plays days years find titles themes moods beside lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video presence sturdy links; if ($LASTEXITCODE) { exit 1 }
+          python tests/run.py --again covers login speaker quit look order fade sound loudness hearts taste speed related plays days years find titles themes moods beside lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video presence sturdy links parts; if ($LASTEXITCODE) { exit 1 }
           python packaging/check_sound.py; if ($LASTEXITCODE) { exit 1 }
       - name: release address
         run: python packaging/set_release.py $env:GITHUB_REPOSITORY
@@ -152,7 +152,7 @@ jobs:
         shell: powershell
         run: |
           $env:PYTHONUTF8 = "1"
-          $setup = "packaging\dist\Karly-Music-Player.exe"; python packaging\check_setup.py $setup put; if ($LASTEXITCODE) { exit 1 }
+          $setup = "packaging\dist\Karly-Music-Player-full.exe"; python packaging\check_setup.py $setup put; if ($LASTEXITCODE) { exit 1 }
           $dest = "$env:LOCALAPPDATA\Programs\Karly Music Player"
           $lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Karly Music Player.lnk"
           if (-not (Test-Path $lnk)) { Write-Host "no start menu shortcut"; exit 1 }
@@ -232,7 +232,7 @@ jobs:
     env: {PYTHONUTF8: "1"}
     strategy:
       fail-fast: false
-      matrix: {what: ["fresh remove", "over", "old", "cut", "full korean", "view2"]}
+      matrix: {what: ["fresh remove", "over", "old", "race", "cut", "full korean", "view2"]}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -243,11 +243,38 @@ jobs:
         run: |
           python -m pip install -q pythonnet keyring
           powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }" | Out-Null
-          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"      # 윈도우의 백신이 설치 파일을 의심하는지
-          if (Test-Path $mp) { & $mp -SignatureUpdate | Select-Object -Last 1; & $mp -Scan -ScanType 3 -File "$PWD\a\Karly-Music-Player.exe" -DisableRemediation; "defender: $LASTEXITCODE" } else { "defender: none" }
-          python packaging/check_setup.py a/Karly-Music-Player.exe --shots shots ${{ matrix.what }}; $r = $LASTEXITCODE
+          python packaging/check_setup.py a/Karly-Music-Player-full.exe --shots shots ${{ matrix.what }}; $r = $LASTEXITCODE
           if (Test-Path shots) { Get-ChildItem shots | ForEach-Object { "@@ " + $_.Name; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -split '(.{4000})' | Where-Object { $_ }; "@@ end" } }
           exit $r
+  defender:       # 윈도우의 백신이 설치 파일을 의심하는지. 시험 글을 먼저 찾아야 통과라서, 백신이 꺼져 있으면 실패로 나옴
+    needs: windows
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: Karly-windows, path: a}
+      - shell: pwsh
+        run: packaging/check_defender.ps1 a/Karly-Music-Player.exe a/Karly-Music-Player-full.exe
+  small:       # 작은 설치 파일을 가짜 GitHub에서: 받기, 끊김, 이어받기, 취소, 바뀐 파일, 이미 깔려 있음, 자리 없음, 한글 이름, 부담
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env: {PYTHONUTF8: "1"}
+    strategy:
+      fail-fast: false
+      matrix: {what: ["fresh load", "cancel resume", "wrong away", "over full korean"]}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - uses: actions/download-artifact@v8
+        with: {name: Karly-windows, path: a}
+      - shell: pwsh
+        run: |
+          python -m pip install -q pythonnet keyring
+          powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }" | Out-Null
+          python packaging/check_small.py a ${{ matrix.what }}; exit $LASTEXITCODE
   newest_mac:      # macOS 26은 15보다 엄격해서, 끌 때 나는 오류가 여기서만 보였음
     needs: mac
     strategy:
@@ -273,7 +300,7 @@ jobs:
           [ -z "$bad" ]
   release:
     if: inputs.draft
-    needs: [mac, windows, setup, newest_mac]
+    needs: [mac, windows, setup, defender, small, newest_mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -285,7 +312,7 @@ jobs:
       - name: draft release
         run: |
           TAG="v$(sed -n 's/^APP_VERSION = "\(.*\)"$/\1/p' karly_app/__init__.py)"
-          [ "$(cd out && ls | sort | xargs)" = "Karly-Music-Player-mac-apple.zip Karly-Music-Player-mac-intel.zip Karly-Music-Player-windows.zip Karly-Music-Player.exe" ] || { ls -l out; exit 1; }
+          [ "$(cd out && ls | sort | xargs)" = "$(sort packaging/release_files.txt | xargs)" ] || { ls -l out; exit 1; }
           if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG already has a release"; exit 1; fi
           gh release create "$TAG" out/* --draft --target "$GITHUB_SHA" --title "Karly Music Player $TAG" --notes-file packaging/FRIENDS.md
           gh release view "$TAG" --json isDraft,tagName,assets,targetCommitish --jq '"draft=\(.isDraft) \(.tagName) \(.targetCommitish)", (.assets[] | "\(.name) \(.size)")'

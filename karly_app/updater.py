@@ -4,6 +4,7 @@
 
 받는 것은 이 앱에 처음부터 적힌 저장소의 릴리스 파일만, https로만. 크기와 GitHub이 알려 준 sha256이 맞고, 새 앱을 한 번
 돌려 봐서 멀쩡할 때만 바꾸기(swap.py)로 넘어감. 그 전에 멈추면 쓰던 앱은 하나도 안 바뀜.
+릴리스에 부품표(….json)가 있으면 바뀐 부분만 받아 새 앱을 만듦(parts.py). 없거나 잘 안 맞으면 zip을 통째로 받음.
 
 알아서 받기(설정 auto_update, 처음에는 켜짐): 새 버전을 찾으면 뒤에서 천천히 받아 쓰던 앱 옆에 준비해 두고 한 줄로 알림.
 '지금 다시 켜기'를 누르거나, 안 누르면 사람이 앱을 끌 때 바꿈. 앱을 스스로 닫지 않음. 바꾸기 직전에 그 릴리스가 아직 맞는지 다시 물음.
@@ -28,7 +29,7 @@ from urllib.parse import urljoin, urlsplit
 
 import aiohttp
 
-from . import APP_VERSION, native, paths, swap
+from . import APP_VERSION, FILE_NAME, native, parts, paths, swap
 from .names import fit
 from .net import host_of
 from .settings import _builtin
@@ -47,6 +48,7 @@ WRONG_S = 10 * 60                  # 받은 파일이 이상하면 이만큼 뒤
 WRONG_MAX = 2                      # 같은 파일을 이만큼 해 봐도 안 되면 멈춤
 STILL_S = 5                        # 끈 뒤 바꾸기 전에 릴리스를 다시 묻는 시간
 MAX_SIZE = 600 * 1024 * 1024
+PATCH_WAIT = (1, 2, 4, 8, 15)      # 바뀐 부분을 받다가 끊기면 이만큼씩 쉬고 이어 받음
 API = re.compile(r"https://api\.github\.com/repos/([\w.-]+/[\w.-]+)/releases/latest")
 HEADERS = {"Accept": "application/json", "User-Agent": "KarlyPlayer"}
 
@@ -146,9 +148,9 @@ def file_name() -> Optional[str]:
     return None
 
 
-def pick(found: dict, repo: str) -> dict:
-    """릴리스에서 이 컴퓨터용 파일. 주소, 크기, 지문이 다 있어야 함."""
-    name = file_name()
+def pick(found: dict, repo: str, name: Optional[str] = None) -> dict:
+    """릴리스에서 이 컴퓨터용 파일(또는 name). 주소, 크기, 지문이 다 있어야 함."""
+    name = name or file_name()
     f = next((x for x in found["files"] if x.get("name") == name), None) if name else None
     if not f or f.get("state", "uploaded") != "uploaded":
         raise Stop("새 버전에 이 컴퓨터용 파일이 아직 없어요.")
@@ -191,24 +193,58 @@ def allowed(url: str) -> bool:
     return u.scheme == "https" and port in (None, 443) and not u.username and (host == "github.com" or host.endswith(".githubusercontent.com"))
 
 
+async def _open(http: aiohttp.ClientSession, url: str, **head) -> aiohttp.ClientResponse:
+    """받을 주소를 엶. 넘겨주는 곳을 하나하나 보고, GitHub 밖이면 멈춤."""
+    for _ in range(6):
+        if not allowed(url):
+            raise Stop("받을 주소가 GitHub 밖을 가리켜서 멈췄어요.")
+        r = await http.get(url, allow_redirects=False, headers={"Accept": "application/octet-stream", "Accept-Encoding": "identity", **head})
+        if r.status not in (301, 302, 303, 307, 308):
+            return r
+        url = urljoin(url, r.headers.get("Location", ""))
+        r.release()
+    raise Stop("새 버전을 받는 주소가 계속 바뀌어서 멈췄어요.")
+
+
+async def fetch_spots(f: dict, spots: list, to: Path, percent: Callable[[int], None], slow: Callable[[], bool] = lambda: False) -> None:
+    """파일의 정해진 자리들만 받아 to에 이어 적음. 끊기면 받던 글자부터 다시 이어 받음. 맞는지는 parts.build가 파일마다 봄."""
+    want, got, shown, tries = parts.total(spots), 0, -1, 0
+    async with _session(timeout=aiohttp.ClientTimeout(total=None, sock_connect=15, sock_read=20)) as http:
+        with open(to, "wb") as out:
+            for at, size in spots:
+                n = 0
+                while n < size:
+                    try:
+                        r = await _open(http, f["url"], Range=f"bytes={at + n}-{at + size - 1}")
+                        async with r:
+                            if r.status in (403, 429) or r.status >= 500:
+                                raise Net("새 버전 파일을 받지 못했어요. 조금 뒤에 다시 해 주세요.")
+                            if r.status != 206 or r.headers.get("Content-Range") != f"bytes {at + n}-{at + size - 1}/{f['size']}":
+                                raise parts.Cannot(f"한 부분만 받을 수 없음: {r.status}")
+                            async for block in r.content.iter_chunked(256 * 1024):
+                                block = block[:size - n]
+                                await asyncio.to_thread(out.write, block)
+                                n, got, tries = n + len(block), got + len(block), 0
+                                if (now := got * 100 // want) != shown:
+                                    percent(shown := now)
+                                if slow():
+                                    await asyncio.sleep(len(block) / SHARE_BPS)
+                        if n < size:                         # 덜 주고 끝냄: 끊긴 것과 같이 쉬었다가
+                            raise Net("새 버전 파일을 받지 못했어요. 조금 뒤에 다시 해 주세요.")
+                    except (aiohttp.ClientError, asyncio.TimeoutError, Net):
+                        tries += 1
+                        if tries > len(PATCH_WAIT):
+                            raise Net("받다가 인터넷이 끊겼어요. 다시 눌러 주세요.") from None
+                        await asyncio.sleep(PATCH_WAIT[tries - 1])
+
+
 async def fetch(f: dict, to: Path, percent: Callable[[int], None], slow: Callable[[], bool] = lambda: False) -> None:
     """파일 받기: .part에 받고, 크기와 sha256이 맞을 때만 이름을 바꿈. 멈추면 .part를 지움."""
     part = to.with_name(to.name + ".part")
     to.parent.mkdir(parents=True, exist_ok=True)
     try:
         async with _session(timeout=aiohttp.ClientTimeout(total=None, sock_connect=15, sock_read=40)) as http:
-            url = f["url"]
-            for _ in range(6):
-                if not allowed(url):
-                    raise Stop("받을 주소가 GitHub 밖을 가리켜서 멈췄어요.")
-                r = await http.get(url, allow_redirects=False, headers={"Accept": "application/octet-stream"})
-                if r.status not in (301, 302, 303, 307, 308):
-                    break
-                url = urljoin(url, r.headers.get("Location", ""))
-                r.release()
-            else:
-                raise Stop("새 버전을 받는 주소가 계속 바뀌어서 멈췄어요.")
-            async with r:
+            async with await _open(http, f["url"]) as r:
                 if r.status != 200:
                     raise Net("새 버전 파일을 받지 못했어요. 조금 뒤에 다시 해 주세요.")
                 got, sha, shown = 0, hashlib.sha256(), -1
@@ -587,14 +623,62 @@ class Updater:
         f = pick(self.found, self._repo() or "")
         self.key = key_of(self.found, self._repo() or "", self.setting("update_url"))
         await asyncio.to_thread(swap.sweep, 3)
+        if await self._few(f):
+            return await self._placed(self.found["latest"])
         swap.need_space(f["size"], f["size"] * 4)
+        self.set(state="getting", percent=0, reason="")
         zip_ = swap.home() / "karly.zip"
         await fetch(f, zip_, lambda n: self.set(percent=n), lambda: self.hidden or self.sharing())
         self._net_fails = 0
         await self.install_zip(zip_, self.found["latest"])
 
+    async def _few(self, f: dict) -> bool:
+        """바뀐 부분만 받아서 새 앱을 만들고 돌려 봄. 안 맞으면 False: 통째로 받으면 됨. 인터넷이 안 되는 것은 그대로 던짐."""
+        root, table = swap.app_root(), swap.home() / "parts.json"
+        name = (file_name() or "").removesuffix(".zip")
+        if root is None or not any(x.get("name") == f"{name}.json" for x in self.found["files"]):
+            return False
+        gone, work = swap.Cancel(), None
+        slow = lambda: self.hidden or self.sharing()                              # noqa: E731
+        try:
+            g = pick(self.found, self._repo() or "", f"{name}.json")
+            if g["size"] > parts.MAX_TABLE:
+                raise parts.Cannot("부품표가 너무 큼")
+            await fetch(g, table, lambda n: None)
+            t = parts.read(table.read_bytes(), self.found["latest"], f"{name}.zip", f["size"])
+            work = asyncio.create_task(asyncio.to_thread(parts.plan, t, root))
+            p = await asyncio.shield(work)
+            size, whole = parts.total(p["get"]), sum(x[1] for x in t["files"])
+            if size > f["size"] * 0.8:
+                raise parts.Cannot("거의 다 바뀜")
+            swap.need_space(size, whole)
+            log.info("바뀐 부분만 받아요: %.1fMB (통째로는 %.0fMB), %d번에 나눠서", size / 1e6, f["size"] / 1e6, len(p["get"]))
+            await fetch_spots(f, p["get"], swap.home() / "parts.bin", lambda n: self.set(percent=n), slow)
+            self._net_fails = 0
+            self.set(state="testing", reason="")
+            work = asyncio.create_task(asyncio.to_thread(parts.build, t, root, p, swap.home() / "parts.bin", swap.home() / "made" / (FILE_NAME + (".app" if swap.MAC else "")), gone.is_set))
+            await asyncio.shield(work)
+            work = None
+            await self._try(swap.home() / "made", self.found["latest"])
+            return True
+        except asyncio.CancelledError:
+            gone.set()
+            if work:
+                await asyncio.gather(work, return_exceptions=True)
+            raise
+        except (Net, swap.NoRoom):
+            raise
+        except Exception as e:                               # 쓰던 앱은 그대로임. 통째로 받는 길로
+            log.info("바뀐 부분만 받는 것이 안 돼서 통째로 받아요: %s %s", type(e).__name__, e)
+            await asyncio.to_thread(swap.sweep, 3)
+            return False
+
     async def install_zip(self, zip_: Path, version: str) -> None:
         """받아 둔 파일을 풀고, 돌려 보고, 바꿈."""
+        await self._try(zip_, version)
+        await self._placed(version)
+
+    async def _try(self, zip_: Path, version: str) -> None:
         self.set(state="testing", reason="")
         stop = swap.Cancel()
         work = asyncio.create_task(asyncio.to_thread(swap.prepare, zip_, version, stop, self.start_args, self.key))
@@ -604,6 +688,9 @@ class Updater:
             stop.set()                                       # 앱을 끄는 중: 돌려 보던 새 앱도 끔
             await asyncio.gather(work, return_exceptions=True)
             raise
+
+    async def _placed(self, version: str) -> None:
+        """새 앱이 옆에 준비됐음: 바로 바꾸거나, 뒤에서 한 것이면 기다림."""
         if self.hidden:                                      # 뒤에서 한 것이면 여기까지. 다시 켜기를 누르거나 앱을 끌 때 바꿈
             self._show()
             self.set(state="ready", reason="", later=True)
@@ -663,6 +750,7 @@ class Updater:
                     self.key = swap._read("plan.json").get("key")
                     self._mark(self.key, WRONG_MAX)
                 self.set(state="failed", reason=str(res.get("reason") or "")[:200])
+        await asyncio.to_thread(swap._drop, paths.cache_dir() / "setup")      # 작은 설치 파일이 받다가 컴퓨터가 꺼져서 남은 것
         if not self.working and not self.plan and not await asyncio.to_thread(swap.sweep, 60 if res else 5):
             left = [p.name for p in swap.leftovers() if p != swap.home()]
             log.info("아직 못 지운 것: %s", left)

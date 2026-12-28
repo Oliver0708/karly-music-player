@@ -37,6 +37,7 @@ from .names import fit
 MAC, WIN = sys.platform == "darwin", sys.platform == "win32"
 BUNDLE_ID = "com.karly.player"
 NEW, OLD = ".karly-new", ".karly-old"
+SETUP = ".karly-setup"                 # 윈도우의 설치 파일이 새 앱을 푸는 곳(packaging/setup/Work.cs)
 # 윈도우 설치 폴더에 있어도 되는 것. 다른 파일이 섞여 있으면(받은 폴더에 바로 푼 경우 등) 폴더를 통째로 바꾸지 않음
 OURS = {f"{FILE_NAME}.exe", FILE_NAME, "_internal", "Install.cmd", "Uninstall.cmd", "install_windows.ps1", "uninstall_windows.ps1",
         "THIRD_PARTY.md", "desktop.ini", "Thumbs.db"}
@@ -262,7 +263,7 @@ def _copy(a: Path, b: Path) -> None:
 
 
 def prepare(zip_: Path, version: str, stop: Cancel, start_args: Optional[list] = None, key: Optional[dict] = None) -> Path:
-    """zip을 풀고 확인해서 쓰던 앱 옆에 놓음. 바꿀 차례를 적은 plan.json의 자리를 돌려줌. 작업 스레드에서 부름."""
+    """zip(또는 이미 푼 폴더)을 확인해서 쓰던 앱 옆에 놓음. 바꿀 차례를 적은 plan.json의 자리를 돌려줌. 작업 스레드에서 부름."""
     root = app_root()
     why = blocked()
     if why or root is None:
@@ -272,7 +273,13 @@ def prepare(zip_: Path, version: str, stop: Cancel, start_args: Optional[list] =
         sweep_beside(3)
         if not _drop(home() / "run", 3) or new.exists() or old.exists():
             raise Problem(f"앱 옆에 있는 '{(old if old.exists() else new).name}'을 치우지 못했어요. 휴지통에 넣고 다시 해 주세요.")
-        unpack(zip_, home() / "run")
+        if zip_.is_dir():                                    # 바뀐 부분만 받아서 이미 만들어 둔 것(parts.py)
+            for n in ("parts.bin", "parts.json"):
+                (home() / n).unlink(missing_ok=True)
+            if not _rename(zip_, home() / "run", 10):        # 백신이 막 만든 파일을 보느라 잠깐 붙잡을 때가 있음
+                raise OSError("만들어 둔 앱을 옮기지 못함")
+        else:
+            unpack(zip_, home() / "run")
         if zip_.parent == home():
             zip_.unlink(missing_ok=True)
         app = find_app(home() / "run")
@@ -534,7 +541,18 @@ def leftovers() -> list[Path]:
     return out + ([home()] if home().exists() else [])
 
 
+def abandoned() -> None:
+    """설치 파일이 풀다 꺼져서 남은 폴더를 '남은 것'의 이름으로 바꿈. 설치 파일이 쓰고 있으면 파일 하나를 열어 두고 있어서 이름이 안 바뀜: 그대로 둠."""
+    root = app_root()
+    if WIN and root is not None and not any(x in root.name for x in (NEW, OLD, SETUP)):
+        try:
+            os.rename(beside(root, SETUP), beside(root, NEW))
+        except OSError:
+            pass
+
+
 def sweep_beside(seconds: float) -> bool:
+    abandoned()
     mine = [p for p in leftovers() if p != home()]
     if mine:
         _write(home() / "placed.json", {"paths": [str(p) for p in mine]})     # 덜 지워지고 끝나도 다음에 이어서 지우게

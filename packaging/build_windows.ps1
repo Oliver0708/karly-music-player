@@ -1,4 +1,4 @@
-﻿# Windows용 "Karly Music Player" 폴더 만들기 (Windows PC에서 실행). 결과: packaging\dist 의 Karly-Music-Player.exe(설치 파일)와 .zip(앱의 업데이트가 받는 것)
+﻿# Windows용 "Karly Music Player" 폴더 만들기 (Windows PC에서 실행). 결과: packaging\dist 의 설치 파일과 릴리스에 올릴 것들(build_setup.py)
 #   .\packaging\build_windows.ps1                       ffmpeg 없이 묶음
 #   .\packaging\build_windows.ps1 -FfmpegDir C:\ffmpeg\bin   그 폴더의 ffmpeg.exe, ffprobe.exe를 넣음
 #   .\packaging\build_windows.ps1 -Clean                빌드 파일 모두 지움 (이 스크립트가 만든 것만)
@@ -16,7 +16,7 @@ if ($FfmpegDir) { $add += @("--add-binary", "$FfmpegDir\ffmpeg.exe;karly_app\bin
   Write-Host "ffmpeg는 GPL이라 소스 안내(THIRD_PARTY.md)를 zip에 같이 넣어요." }
 New-Item -ItemType Directory -Force "$Here\build" | Out-Null; & "$Here\.buildenv\Scripts\python" "$Here\build_setup.py" --version-file "$Here\build\version.txt"
 if ($LASTEXITCODE -ne 0) { throw "버전을 적지 못했어요" }
-Push-Location $Here; $env:PYINSTALLER_CONFIG_DIR = "$Here\build\cache"      # 묶기 도구가 %LOCALAPPDATA%에 캐시를 남기지 않게
+Push-Location $Here; $env:PYTHONHASHSEED = "1"; $env:PYINSTALLER_CONFIG_DIR = "$Here\build\cache"      # 묶기 도구가 %LOCALAPPDATA%에 캐시를 남기지 않게
 & "$Here\.buildenv\Scripts\pyinstaller" --noconfirm --windowed --name "Karly Music Player" --icon "$Root\karly_app\ui\icon-violet.ico" --version-file "$Here\build\version.txt" --distpath "$Here\dist" `
   --workpath "$Here\build\pyi" --specpath "$Here\build" --paths "$Root" --collect-submodules yt_dlp @add "$Here\launch.py"
 $rc = $LASTEXITCODE; Pop-Location

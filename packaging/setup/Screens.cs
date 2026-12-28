@@ -1,4 +1,4 @@
-// 설치와 지우기 화면. 하는 일은 Work.cs. 그림(레코드)과 색은 앱과 같게
+// 설치와 지우기 화면. 하는 일은 Work.cs, 받는 일은 Get.cs, 받고 까는 동안의 화면은 Stage.cs. 그림(레코드)과 색은 앱과 같게
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -58,15 +58,17 @@ namespace Karly
                 app.MainWindow = w;
                 if (left != null) w.Leftover(left); else if (remove) w.AskRemove(); else w.Begin();
                 app.Run(w);
+                if (Info.Small) Files.DropGot();
                 if (remove) Remove.Sweep();
                 return left != null && left.Count > 0 ? 1 : 0;
             }
         }
 
-        public static void Song() { try { Process.Start(new ProcessStartInfo(Rick) { UseShellExecute = true }); } catch (Exception) { } }
+        public static void Song() { Browse(Rick); }
+        public static void Browse(string url) { try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception) { } }
     }
 
-    class Screen : Window
+    partial class Screen : Window
     {
         static Brush B(string c) { var b = (Brush)new BrushConverter().ConvertFromString(c); b.Freeze(); return b; }
         static readonly Brush Bg = B("#0E0E12"), Ink = B("#ECEAF2"), Sub = B("#C9C6D4"), Muted = B("#A6A3B3"), Dim = B("#8B8898"), Accent = B("#A78BFA"), Soft = B("#C4B2FF"), Ok = B("#3BD67F"), Warn = B("#FFD27A");
@@ -75,9 +77,14 @@ namespace Karly
 
         readonly ContentControl body = new ContentControl { Focusable = false };
         readonly Canvas art = new Canvas { Width = 270, ClipToBounds = true, IsHitTestVisible = false };
-        readonly RotateTransform turn = new RotateTransform(0, 200, 200);
+        RotateTransform turn;
         readonly Canvas disc;
+        readonly DockPanel row = new DockPanel();
+        readonly ContentControl whole = new ContentControl { Focusable = false };
         Install job;
+        Stage stage;
+        string page = "";                                 // 지금 보이는 것: ask known
+        bool leave;                                       // 취소가 끝나면 창도 닫음
         string before;                                    // 깔려 있던 버전. 없으면 null
 
         public static string Caption(bool remove) { return Info.Name + (remove ? " 지우기" : " 설치"); }
@@ -102,10 +109,10 @@ namespace Karly
                 AutomationProperties.SetName(b, x.t); WindowChrome.SetIsHitTestVisibleInChrome(b, true); DockPanel.SetDock(b, Dock.Right);
                 Action go = x.go; b.Click += (_, e) => go(); top.Children.Add(b);
             }
-            disc = Record();
+            disc = Record(196, out turn);
             art.Children.Add(disc);
-            var row = new DockPanel(); DockPanel.SetDock(art, Dock.Left); row.Children.Add(art); row.Children.Add(body);
-            var all = new DockPanel(); DockPanel.SetDock(top, Dock.Top); all.Children.Add(top); all.Children.Add(row);
+            DockPanel.SetDock(art, Dock.Left); row.Children.Add(art); row.Children.Add(body);
+            var all = new DockPanel(); DockPanel.SetDock(top, Dock.Top); all.Children.Add(top); whole.Content = row; all.Children.Add(whole);
             Content = all;
             Closing += OnClose;
         }
@@ -115,9 +122,32 @@ namespace Karly
         {
             try { Install.Fits(); } catch (Problem p) { Say(p.Title, p.Message, Btn("닫기", Close, "main")); return; }
             Info.Before = before = Install.Installed();
+            if (Info.Small)
+            {
+                if (before == null) Ask();
+                else
+                {
+                    Say("이미 깔려 있어요", (before == "" ? "" : Info.Fit("지금 쓰는 것은 {전}이에요. ")) + "새 버전이 있는지 보고 있어요.", Btn(Info.Fit("{앱} 켜기"), Open, "main"), Btn("닫기", Close));
+                    page = "known";
+                }
+                Release.Begin(ok => Dispatcher.BeginInvoke((Action)(() => Found(ok))), () => leave);
+                return;
+            }
+            Compare();
+        }
+
+        // 가장 새 버전을 알게 됨(ok가 아니면 아직 모름). 그 화면을 보고 있을 때만 바꿈
+        void Found(bool ok)
+        {
+            if (page == "ask" && ok) Ask();
+            else if (page == "known") { if (ok) Compare(); else Add("인터넷이 안 되는 것 같아요. 이어지면 저절로 다시 볼게요."); }
+        }
+
+        void Compare()
+        {
             Version was, mine = Version.Parse(Info.Version);
             if (Version.TryParse(before ?? "", out was) && was > mine)
-                Say("더 새 버전이 깔려 있어요", Info.Fit("지금 쓰는 {앱}는 {전}이고, 이 파일은 {판}예요.\n그대로 두면 돼요."), Btn(Info.Fit("{앱} 켜기"), Open, "main"), Btn(Info.Fit("{판}로 바꾸기"), Ask));
+                Say("더 새 버전이 깔려 있어요", Info.Fit("지금 쓰는 {앱}는 {전}이고, 받을 수 있는 것은 {판}예요.\n그대로 두면 돼요."), Btn(Info.Fit("{앱} 켜기"), Open, "main"), Btn(Info.Fit("{판}로 바꾸기"), Ask));
             else if (before == Info.Version)       // 받은 파일을 앱인 줄 알고 또 누른 사람
                 Say("이미 깔려 있어요", Info.Fit("{판}가 깔려 있어서 켜기만 하면 돼요.\n앱이 이상하면 다시 깔아 보세요. 로그인과 설정은 그대로 남아요."), Btn(Info.Fit("{앱} 켜기"), Open, "main"), Btn("다시 깔기", Ask), Btn("닫기", Close));
             else Ask();
@@ -125,24 +155,27 @@ namespace Karly
 
         void Ask()
         {
-            bool view = View2.Has(), on = before != null && Running.App();
+            bool view = View2.Has(), on = before != null && Running.App(), known = !Info.Small || Release.Ready;
             var p = new StackPanel();
+            string all = known ? Info.MB(Info.Num("all")) : "300MB쯤", from = !Info.Small ? "모두 이 파일 안에 들어 있어요." : Release.Ready ? "동의하면 GitHub에서 " + Info.MB(Release.Size) + "를 받아요." : "동의하면 GitHub에서 받아 와요.";
+            Func<string, string> size = k => known ? Info.MB(Info.Num(k)) : "";
             if (before == null) p.Children.Add(Head(Info.Fit("{이름}를\n설치할까요?")));
             else p.Children.Add(Head(Info.Fit(before == Info.Version ? "{판}를 다시 깔까요?" : "{판}로 바꿀까요?")));
-            p.Children.Add(Para(before == null ? "아래 부품이 있어야 노래가 나와요. " + (view ? "모두 이 파일 안에 들어 있어요." : "하나만 Microsoft에서 받아요.")
-                                               : (before != "" && before != Info.Version ? Info.Fit("지금은 {전}이 깔려 있어요. ") : "") + "로그인, 설정, 플레이리스트는 그대로 남아요.", 14, Sub, 6));
+            p.Children.Add(Para(before == null ? "아래 부품이 있어야 노래가 나와요. " + (view || Info.Small ? from : "하나만 Microsoft에서 받아요.")
+                                               : (before != "" && before != Info.Version ? Info.Fit("지금은 {전}이 깔려 있어요. ") : "") + "로그인, 설정, 플레이리스트는 그대로 남아요." + (Info.Small ? " " + from : ""), 14, Sub, 6));
             var list = new StackPanel { Margin = new Thickness(0, 16, 0, 0) };
-            list.Children.Add(Part(Info.Fit("{앱} 앱"), Info.MB(Info.Num("app")), "화면과 대기열, 칼리와 다 같이 듣기"));
-            list.Children.Add(Part("FFmpeg", Info.MB(Info.Num("ffmpeg")), "음악 파일을 읽고, 통화방에 보낼 소리를 만들어요"));
+            list.Children.Add(Part(Info.Fit("{앱} 앱"), size("app"), "화면과 대기열, 칼리와 다 같이 듣기"));
+            list.Children.Add(Part("FFmpeg", size("ffmpeg"), "음악 파일을 읽고, 통화방에 보낼 소리를 만들어요"));
             list.Children.Add(Part("yt-dlp", "앱 안에", "유튜브와 사운드클라우드에서 고른 노래를 가져와요"));
-            list.Children.Add(Part("Python과 작은 부품들", Info.MB(Info.Num("rest")), "앱이 돌아가는 바탕이에요"));
+            list.Children.Add(Part("Python과 작은 부품들", size("rest"), "앱이 돌아가는 바탕이에요"));
             list.Children.Add(view ? Part("Microsoft WebView2", "이미 있어요", "앱 창을 그려요. 윈도우에 들어 있는 것을 써요", Ok)
                                    : Part("Microsoft WebView2", "내려받아요", "앱 창을 그려요. 이 컴퓨터에 없어서 Microsoft에서 받아 설치해요", Warn));
             p.Children.Add(list);
-            string note = "모두 " + Info.MB(Info.Num("all")) + "이고 내 계정 폴더에만 깔려요. 시작 메뉴에 이름이 생기고, 디스코드를 켜면 {앱}도 작게 열려요(설정에서 끌 수 있어요). 지울 때는 설정의 \"모두 지우고 닫기\" 하나면 남김없이 지워져요."
+            string note = "모두 " + all + "이고 내 계정 폴더에만 깔려요. 시작 메뉴에 이름이 생기고, 디스코드를 켜면 {앱}도 작게 열려요(설정에서 끌 수 있어요). 지울 때는 설정의 \"모두 지우고 닫기\" 하나면 남김없이 지워져요."
                           + (view ? "" : " WebView2는 윈도우 부품이라 지운 뒤에도 남아요.");
             p.Children.Add(Para(Info.Fit(on ? "{앱}가 켜져 있어요. 설치하는 동안 앱을 끌게요." : note), 12.5, Dim, 8));
             Page(p, true, Lnk("부품과 라이선스 자세히", Parts), Btn("동의 안 해요", No), Btn(before == null ? "동의하고 설치" : "동의하고 바꾸기", Go, "main"));
+            page = "ask";
         }
 
         void Parts()
@@ -176,38 +209,34 @@ namespace Karly
 
         void Go()
         {
-            var said = new List<string>();
-            var steps = new TextBlock { Margin = new Thickness(0, 14, 0, 0), LineHeight = 26, Foreground = Muted };
-            var fill = new Border { Background = Accent, CornerRadius = new CornerRadius(2.5), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
-            var bar = new Border { Height = 5, CornerRadius = new CornerRadius(2.5), Background = B("#24242D"), Margin = new Thickness(0, 22, 0, 0), Child = fill, Width = Wide, HorizontalAlignment = HorizontalAlignment.Left };
-            var num = new TextBlock { Text = "0%", Foreground = Muted, FontSize = 13, Margin = new Thickness(0, 9, 0, 0) };
-            AutomationProperties.SetAutomationId(num, "percent");
-            var p = new StackPanel();
-            foreach (UIElement e in new UIElement[] { Head("설치하고 있어요", true), steps, bar, num }) p.Children.Add(e);
-            Button stop = null;
-            stop = Btn("그만두기", () => { job.Stop = true; stop.IsEnabled = false; });
-            Page(p, false, stop);
-            Spin(true);
+            page = "";
+            stage = new Stage(this);
+            whole.Content = stage;
             var j = job = new Install();
-            j.Tell = (what, part) => Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
+            stage.Cancel = () => { j.Stop = true; Web.Abort(); };
+            // 받는 쪽은 1초에 수백 번 말하므로 화면은 0.1초에 한 번만 고침
+            object gate = new object(); long have = 0, size = 0; string cut = null, what = null; double part = -1; bool got = false, due = false, phase = false;
+            Action show = () =>
             {
+                long h, n; string c, w; double p; bool g, two;
+                lock (gate) { h = have; n = size; c = cut; w = what; p = part; g = got; two = phase; got = due = false; }
                 if (job != j) return;
-                if (what != null && !said.Contains(what)) said.Add(what);
-                steps.Inlines.Clear();
-                foreach (string s in said.Skip(Math.Max(0, said.Count - 4)))
-                {
-                    bool now = s == said.Last();
-                    steps.Inlines.Add(new Run(now ? "●  " : "✓  ") { Foreground = now ? Accent : Ok });
-                    steps.Inlines.Add(new Run(s + "\n") { Foreground = now ? Brushes.White : Muted });
-                }
-                fill.Width = Wide * part; num.Text = (int)(part * 100) + "%";
-                if (j.Fixed) stop.Visibility = Visibility.Hidden;
-            }));
+                if (two) stage.Step(w, p); else if (g) stage.Got(h, n, c);
+                if (j.Fixed) stage.Locked();
+            };
+            DateTime last = DateTime.MinValue;
+            Action<bool> tell = now =>
+            {
+                lock (gate) { if (due || !now && (DateTime.UtcNow - last).TotalMilliseconds < 100) return; due = true; last = DateTime.UtcNow; }
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, show);
+            };
+            j.Got = (h, n, c) => { bool now; lock (gate) { now = c != cut || n != size || h == n; have = h; size = n; cut = c; got = true; } tell(now); };
+            j.Tell = (w, p) => { bool now; lock (gate) { now = w != null && w != what || !phase; phase = true; if (w != null) what = w; if (p >= 0) part = p; } tell(now); };
             var t = new Thread(() =>
             {
                 Exception bad = null;
                 try { j.Go(); } catch (Exception e) { bad = e; }
-                Dispatcher.BeginInvoke((Action)(() => { job = null; Spin(false); Done(j, bad); }));
+                Dispatcher.BeginInvoke((Action)(() => { job = null; Done(j, bad); }));
             });
             t.SetApartmentState(ApartmentState.STA);       // 바로가기를 만드는 윈도우 기능이 바람
             t.Start();
@@ -216,17 +245,17 @@ namespace Karly
         void Done(Install j, Exception bad)
         {
             string same = before == null ? "이 컴퓨터는 설치하기 전 그대로예요." : "쓰던 앱은 그대로예요.";
-            if (bad is Cancelled) { Say("설치를 그만뒀어요", same, Btn("다시 하기", Ask, "main"), Btn("닫기", Close)); return; }
+            if (bad is Cancelled) { if (Info.Small) Files.DropGot(); if (leave) { Close(); return; } Say("설치를 그만뒀어요", (Info.Small ? "받은 것도 모두 지웠어요. " : "") + same, Btn("다시 하기", Ask, "main"), Btn("닫기", Close)); return; }
             if (bad != null)
             {
                 Log.Add(bad.ToString());
                 var p = bad as Problem ?? new Problem("뜻밖의 문제로 멈췄어요", "아래 기록을 복사해서 보내 주면 볼게요.\n" + same);
-                Say(p.Title, before == null ? p.Message : p.Message.Replace("이 컴퓨터는 설치하기 전 그대로예요.", same), Btn("다시 해 보기", Ask, "main"), Btn("기록 복사", Copy), Btn("닫기", Close));
+                Say(p.Title, before == null ? p.Message : p.Message.Replace("이 컴퓨터는 설치하기 전 그대로예요.", same), Info.Small ? new UIElement[] { Btn("다시 해 보기", Go, "main"), Btn("다른 방법으로 받기", () => Program.Browse(Release.Where_)), Btn("기록 복사", Copy), Btn("닫기", Close) } : new UIElement[] { Btn("다시 해 보기", Ask, "main"), Btn("기록 복사", Copy), Btn("닫기", Close) });
                 return;
             }
             Info.Before = before = Info.Version;
-            Say("다 됐어요", "앞으로 더 설치할 것은 없어요. 새 버전은 앱이 알아서 받아 둬요.", Btn("지금 켜기", Open, "main"), Btn("나중에 켜기", Close));
-            Add(j.LinkFailed ? "시작 메뉴에 이름을 만들지 못했어요. 나중에는 이 파일을 다시 열어 켜 주세요." : Info.Fit("나중에는 시작 메뉴에서 {이름}를 눌러요.\n받은 설치 파일은 이제 지워도 돼요."));
+            if (Info.Small) Files.DropGot();
+            stage.Finish(j.LinkFailed ? "시작 메뉴에 이름을 만들지 못했어요. 이 파일을 다시 열어 켜 주세요." : Info.Fit("나중에는 시작 메뉴에서 켜요.\n받은 설치 파일은 이제 지워도 돼요."), Open, Close);
         }
 
         void Open() { try { Install.Open(); Close(); } catch (Exception e) { Log.Add(e.ToString()); Say("앱을 켜지 못했어요", Info.Fit("시작 메뉴에서 {이름}를 눌러 주세요."), Btn("기록 복사", Copy), Btn("닫기", Close)); } }
@@ -261,15 +290,22 @@ namespace Karly
 
         void OnClose(object _, System.ComponentModel.CancelEventArgs e)
         {
-            if (job != null) { job.Stop = true; e.Cancel = true; }        // 놓던 것을 치운 다음에 닫을 수 있음
+            if (job != null)                                              // 한 번 묻고, 또 누르면 놓던 것을 치운 다음에 닫음
+            {
+                e.Cancel = true;
+                if (job.Fixed) return;
+                if (!stage.Asking && !leave) stage.Ask(); else { leave = true; stage.Cancel(); }
+            }
             if (busy) e.Cancel = true;
         }
 
         // 글 위, 단추 아래. tall: 글이 위에서부터 놓이고 넘치면 굴러감. 아니면 가운데
         void Page(UIElement what, bool tall, params UIElement[] foot)
         {
-            Canvas.SetLeft(disc, tall ? -190 : -120);
-            Canvas.SetTop(disc, Math.Max(-60, (Height - 36 - 400) / 2 - 22));
+            page = "";
+            if (whole.Content != row) { whole.Content = row; stage = null; }
+            Canvas.SetLeft(disc, tall ? -186 : -116);
+            Canvas.SetTop(disc, Math.Max(-56, (Height - 36 - 392) / 2 - 22));
             var f = new DockPanel { Margin = new Thickness(0, tall ? 14 : 24, 0, 0), LastChildFill = false };
             foreach (UIElement e in tall ? foot.Where(x => x is Button && ((Button)x).Tag == null).Reverse().Concat(foot.Where(x => ((Button)x).Tag != null)) : foot)
             {
@@ -335,23 +371,7 @@ namespace Karly
         Button Btn(string text, Action go, string look = "soft") { var b = new Button { Content = text, Style = (Style)Resources[look] }; b.Click += (_, e) => go(); return b; }
         Button Lnk(string text, Action go) { var b = Btn(text, go, "link"); b.Tag = "link"; return b; }
 
-        void Spin(bool on)
-        {
-            if (on && SystemParameters.ClientAreaAnimation) turn.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(6)) { RepeatBehavior = RepeatBehavior.Forever });
-            else turn.BeginAnimation(RotateTransform.AngleProperty, null);
-        }
-
-        Canvas Record()
-        {
-            var c = new Canvas { Width = 400, Height = 400 };
-            Action<double, Brush, Brush> ring = (r, fill, line) => { var e = new Ellipse { Width = r * 2, Height = r * 2, Fill = fill, Stroke = line, StrokeThickness = 1 }; Canvas.SetLeft(e, 200 - r); Canvas.SetTop(e, 200 - r); c.Children.Add(e); };
-            ring(195, B("#08080C"), null);
-            for (int i = 0; i < 20; i++) ring(81 + i * 5.6, null, B("#12FFFFFF"));
-            c.Children.Add(new Path { Fill = B("#12FFFFFF"), RenderTransform = turn, Data = Geometry.Parse("M200,200 L72,52 A195,195 0 0 1 142,14 Z M200,200 L328,348 A195,195 0 0 1 258,386 Z") });
-            ring(67, new LinearGradientBrush(Color.FromRgb(0xC4, 0xA9, 0xFF), Color.FromRgb(0x6E, 0x63, 0xF2), 45), null);
-            c.Children.Add(new Path { Stroke = Brushes.White, StrokeThickness = 12, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Data = Geometry.Parse("M165,185 V215 M188.5,163 V237 M212,174 V226 M235,185 V215") });
-            return c;
-        }
+        void Spin(bool on) { Turn(turn, on); }
 
         const string Look = @"<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
 <Style x:Key='see'><Setter Property='Control.Template'><Setter.Value><ControlTemplate><Border BorderBrush='#ECEAF2' BorderThickness='2' CornerRadius='23' Margin='-3'/></ControlTemplate></Setter.Value></Setter></Style>
@@ -359,6 +379,8 @@ namespace Karly
 <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'><Border x:Name='b' Background='{TemplateBinding Background}' CornerRadius='21' Padding='{TemplateBinding Padding}'><ContentPresenter VerticalAlignment='Center' HorizontalAlignment='Center'/></Border>
 <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Opacity' Value='.86'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='b' Property='Opacity' Value='.7'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='b' Property='Opacity' Value='.45'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
 <Style x:Key='main' TargetType='Button' BasedOn='{StaticResource soft}'><Setter Property='Background' Value='#A78BFA'/><Setter Property='Foreground' Value='#120A2A'/><Setter Property='FontWeight' Value='Bold'/></Style>
+<Style x:Key='line' TargetType='Button' BasedOn='{StaticResource soft}'><Setter Property='Background' Value='#191822'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'><Border x:Name='b' Background='{TemplateBinding Background}' BorderBrush='#5A5768' BorderThickness='1' CornerRadius='9' Padding='{TemplateBinding Padding}'><ContentPresenter VerticalAlignment='Center' HorizontalAlignment='Center'/></Border>
+<ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#262431'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='b' Property='Opacity' Value='.7'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
 <Style x:Key='red' TargetType='Button' BasedOn='{StaticResource soft}'><Setter Property='Background' Value='#2A1A1F'/><Setter Property='Foreground' Value='#FFB3BC'/><Setter Property='FontWeight' Value='Bold'/></Style>
 <Style x:Key='link' TargetType='Button'><Setter Property='Foreground' Value='#C4B2FF'/><Setter Property='FontSize' Value='13'/><Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{StaticResource see}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'><Border Background='Transparent'><TextBlock Text='{TemplateBinding Content}' TextDecorations='Underline' VerticalAlignment='Center'/></Border></ControlTemplate></Setter.Value></Setter></Style>
 <Style x:Key='bar' TargetType='Button'><Setter Property='Width' Value='46'/><Setter Property='Focusable' Value='False'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'><Border x:Name='b' Background='Transparent'><ContentPresenter VerticalAlignment='Center' HorizontalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#26262E'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
