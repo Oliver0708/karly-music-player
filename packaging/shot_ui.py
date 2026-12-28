@@ -85,11 +85,10 @@ def go():
             if sys.platform == "win32":
                 from PIL import ImageGrab
                 im = ImageGrab.grab().convert("RGB")
-                im.thumbnail((1280, 1280))
-                im.save(out / f"{name}.jpg", quality=60)
+                im.save(out / f"{name}.jpg", quality=80)
             else:
                 subprocess.run(["screencapture", "-x", str(png)], check=True)
-                subprocess.run(["sips", "-Z", "1280", "-s", "format", "jpeg", "-s", "formatOptions", "55", str(png), "--out", str(out / f"{name}.jpg")], check=True, capture_output=True)
+                subprocess.run(["sips", "-Z", "1920", "-s", "format", "jpeg", "-s", "formatOptions", "75", str(png), "--out", str(out / f"{name}.jpg")], check=True, capture_output=True)
                 png.unlink()
             print("찍음", name, flush=True)
 
@@ -198,6 +197,15 @@ def go():
         js("document.querySelectorAll('.modal:not([hidden]) [data-act=close_modal]').forEach((b) => b.click());document.querySelector('.nav-item[data-view=now]').click()")
         core.loop.call_soon_threadsafe(core.settings.update, {"up_look": "list"}), core.loop.call_soon_threadsafe(lambda: core.emit("settings", core.public_settings()))
         shot("13-next-list")
+        core.loop.call_soon_threadsafe(core.settings.update, {"up_look": "cards"}), core.loop.call_soon_threadsafe(lambda: core.emit("settings", core.public_settings()))
+        js("document.querySelector('#more-btn').click()")
+        shot("16-menu")
+        js("document.querySelector('.more-head[data-part=so]').click()")
+        shot("16-menu-sound")
+        js("document.querySelector('#more-btn').click()")
+        core.loop.call_soon_threadsafe(core.settings.update, {"bg_mode": "sky", "sky": "dusk"}), core.loop.call_soon_threadsafe(lambda: core.emit("settings", core.public_settings()))
+        shot("17-sky")
+        core.loop.call_soon_threadsafe(core.settings.update, {"bg_mode": "default"}), core.loop.call_soon_threadsafe(lambda: core.emit("settings", core.public_settings()))
         js("document.querySelector('.nav-item[data-view=pick]').click();document.querySelector('[data-pick=chart]')?.click()")
         time.sleep(5)
         shot("14-chart")
