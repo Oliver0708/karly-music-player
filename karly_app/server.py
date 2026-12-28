@@ -20,7 +20,9 @@ from .names import NAME, fit
 
 log = logging.getLogger("karly.server")
 
+FIRST_OK = {"snapshot", "agree", "refuse", "agree_back", "first_close"}       # 처음 켤 때, 동의하기 전에 되는 것 전부(agree.py)
 METHODS = {
+    *FIRST_OK,
     "snapshot", "add_files", "add_web", "play_index", "toggle", "next", "prev", "seek", "set_volume", "outputs", "set_output", "set_mode", "remove", "reorder",
     "find_songs", "chart", "chart_song", "listened", "card", "play_next", "clear_queue", "set_speed", "set_lyric_sync", "find_lyrics_again",
     "lib_refresh", "lib_act", "lib_bulk", "lib_undo", "lib_play", "lib_genre", "save_mp3", "stop_mp3",
@@ -33,7 +35,7 @@ METHODS = {
 # 칼리가 확인하기 전이나 쓸 수 없는 사람에게도 되는 것: 로그인, 설정, 새 버전, 지우기. 나머지는 모두 거절
 LOCKED_OK = {
     "snapshot", "login", "pair", "logout", "recheck", "check_gate", "connect_undo", "save_settings", "set_look", "window_bar", "mini", "clear_background", "image_name",
-    "cache_info", "clear_cache", "open_download", "update_now", "close_app", "wipe",
+    "cache_info", "clear_cache", "open_download", "update_now", "close_app", "wipe", *FIRST_OK,
 }
 
 
@@ -193,6 +195,8 @@ class UIServer:
             body = {}
         args = body.get("args") if isinstance(body, dict) else None
         args = args if isinstance(args, dict) else {}
+        if self.core.first and self.core.first.on and method not in FIRST_OK:
+            return web.json_response({"ok": False, "locked": True, "message": "먼저 동의해 주세요."})
         if method not in LOCKED_OK and not self.core.access.open:
             return web.json_response({"ok": False, "locked": True, "message": "칼리가 확인한 뒤에 쓸 수 있어요."})
         try:

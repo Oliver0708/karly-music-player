@@ -17,7 +17,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from . import APP_VERSION, autostart, cleanup, frame, leave as leaving, native, paths, swap, tray
+from . import APP_VERSION, agree, autostart, cleanup, frame, leave as leaving, native, paths, swap, tray, winapp
 from .names import NAME, fit
 
 
@@ -66,6 +66,7 @@ def main() -> None:
     ap.add_argument("--fail-start", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument(swap.SETTLE, dest="settle", action="store_true", help=argparse.SUPPRESS)      # 앱을 끈 뒤 바꾼 새 버전: 숨은 채로 창이 뜨는지만 보고 끝냄
     ap.add_argument(autostart.QUIET, dest="quiet", action="store_true", help=argparse.SUPPRESS)       # 디스코드가 켜져서 열림(autostart.py): 최소화한 채로
+    ap.add_argument("--first-test", choices=("yes", "no", "close"), help=argparse.SUPPRESS)   # 배포 전 검사: 처음 켤 때의 물음에 답함
     ap.add_argument("--logout-test", action="store_true", help=argparse.SUPPRESS)  # 배포 전 검사: 창이 뜨면 로그아웃할 때처럼 닫힘
     a = ap.parse_args()
     if a.swap:
@@ -85,7 +86,11 @@ def main() -> None:
         sys.exit(cleanup.cli(a.yes))
     if not a.settle and (swap.hold([autostart.QUIET] if a.quiet else []) or not native.only_one(a.quiet)):
         sys.exit(0)
+    testing = a.wipe_test or a.play_test or a.fade_test or a.size_test or a.bar_test or a.tray_test or a.swap_test or a.logout_test
+    consent = agree.First(not (a.settle or a.quiet or a.browser or testing) and agree.ask_now())      # 폴더를 만들기 전에 봄
     _logging()
+    if consent.on:
+        logging.getLogger("karly").info("처음 켬: 안에 든 것을 보여 주고 동의를 물음")
     swap.report("begin")
     if sys.platform == "win32" and getattr(sys, "frozen", False) and not a.browser:     # 묶은 앱만: 코드로 돌릴 때는 오류를 그대로 보는 편이 나음
         from . import winready
@@ -136,13 +141,14 @@ def main() -> None:
         try:
             asyncio.set_event_loop(loop)
             core = Core(loop)
-            if not a.settle:             # 숨은 채로 켜 볼 때는 묻는 창이 뜨지 않게 키체인도, 인터넷도 안 씀
+            core.first = consent
+            if not a.settle and not consent.on:             # 숨은 채로 켜 볼 때는 묻는 창이 뜨지 않게 키체인도, 인터넷도 안 씀
                 swap.report("keychain")
                 core.vault.get()         # Mac이 키체인 사용을 물으면 답할 때까지 여기서 기다림(창은 그다음에 뜸)
             swap.report("ready")
             server = UIServer(core, pick=pick, on_wipe=on_wipe, save_as=save_as)
             loop.run_until_complete(server.start())
-            if not a.settle:
+            if not a.settle and not consent.on:
                 loop.run_until_complete(core.start())
             holder.update(core=core, server=server)
         finally:
@@ -171,7 +177,9 @@ def main() -> None:
     def leave() -> None:
         """정리를 다 한 뒤 바로 끝냄. 남은 스레드를 둔 채 보통 방법으로 끝내면
         Mac에서 '예기치 않게 종료되었습니다'가 뜰 수 있음."""
-        if native.ending() or core.update.get("state") == "swapping":
+        if consent.on:
+            pass                             # 동의하기 전: 감시를 넣은 적이 없음
+        elif native.ending() or core.update.get("state") == "swapping":
             autostart.keep()                 # 컴퓨터를 끄거나 새 버전으로 바꾸는 중: 다음에도 디스코드와 함께 열림
             log.info("디스코드 감시는 그대로 둠")
         elif core._autostart_public():
@@ -179,9 +187,15 @@ def main() -> None:
         core.updater.keep_plan = bool(holder.get("wiped") or native.ending())      # 컴퓨터를 끄는 중이면 받아 둔 새 버전으로 바꾸지 않고 다음으로 미룸
         native.let_go()
         shutdown()
-        if holder.get("wiped"):
+        if consent.on:                         # 동의하지 않고 닫음: 이번에 생긴 것만 지움
+            cleanup.close_logs()
+            cleanup.finish(dirs=consent.mine)
+            if consent.no:
+                agree.trash()
+        elif holder.get("wiped"):
             logging.shutdown()
             cleanup.finish()
+            agree.trash() or winapp.remove_self()
         else:
             log.info("%s 끝", NAME)
             logging.shutdown()
@@ -196,6 +210,7 @@ def main() -> None:
     def watch_discord() -> None:
         """설정대로 감시 기능을 넣거나 뺌. 창이 뜬 뒤에 부름: 켜지지 않는 앱을 감시 기능이 열지 않게."""
         core.window_up = True
+        winapp.register()
         res = core.apply_discord_start()
         log.info("디스코드와 함께 열기: %s", res)
 
@@ -241,11 +256,11 @@ def main() -> None:
                       lambda: native.stay(w), quit_app)
     core.stay, core.mini_on = native.STAY, native.WIN and tray.PLAYER
     asks = lambda: core.settings.get("close_to") == "tray" or not core._sharing_now()      # 송출 중이면 넘길지 묻는 창이 먼저(숨기기도 거기 있음)
-    native.on_red(lambda: not window_box.get("confirmed") and asks() and not x.press())
+    native.on_red(lambda: not consent.on and not window_box.get("confirmed") and asks() and not x.press())
     bar = frame.Frame(w, lambda: bool(core.settings.get("own_bar")), lambda: core.settings.get("bar_look"), picture, lambda on: loop.call_soon_threadsafe(core.bar_is, on), a.bar_fail)
     core.autostart = autostart
     w.events.loaded += lambda: (logging.getLogger("karly").info("앱 창에 화면이 떴어요"), swap.report("window")) and None
-    w.events.loaded += watch_discord     # 창이 떴다고 알린 다음에(업데이트가 되돌려지면 새 앱은 감시를 넣지 않은 채 끝남)
+    w.events.loaded += lambda: None if consent.on else watch_discord()     # 창이 떴다고 알린 다음에(업데이트가 되돌려지면 새 앱은 감시를 넣지 않은 채 끝남)
     if a.swap_test:
         async def swap_test() -> None:
             core.updater.start_args = ["--fail-start"] if a.swap_fail else []
@@ -307,7 +322,7 @@ def main() -> None:
 
     def on_closing():
         # 윈도우: 창의 X와 Alt+F4도 여기로 옴. 앱이 스스로 닫는 것(끝내기, 업데이트, 지우기)과 컴퓨터를 끄는 것은 안 물음
-        going = window_box.get("confirmed") or window_box.get("leaving") or holder.get("wiped") or native.ending()
+        going = window_box.get("confirmed") or window_box.get("leaving") or holder.get("wiped") or consent.on or native.ending()
         window_box["leaving"] = False
         if native.WIN and not going and asks() and not x.press():
             return False
@@ -333,7 +348,22 @@ def main() -> None:
     def confirm_close() -> None:
         window_box["confirmed"] = True
         w.destroy()
-    core.window_ops = {"close": confirm_close, "hide": lambda: (core.looking(""), native.hide(w)),
+    async def agreed() -> None:
+        """처음의 물음에 동의함: 이제부터 보통 때처럼."""
+        consent.on = False
+        core.settings.save()                 # 다음부터는 묻지 않음
+        await asyncio.to_thread(core.vault.get)
+        await core.start()
+        loop.run_in_executor(None, watch_discord)
+    if a.first_test:
+        async def first_test() -> None:
+            log.info("처음 묻기: %s %s", consent.on, consent.parts)
+            if a.first_test != "close":
+                await (core.agree() if a.first_test == "yes" else core.refuse())
+            await asyncio.sleep(3)
+            quit_app()
+        w.events.loaded += lambda: asyncio.run_coroutine_threadsafe(first_test(), loop) and None
+    core.window_ops = {"agreed": agreed, "quit": quit_app, "close": confirm_close, "hide": lambda: (core.looking(""), native.hide(w)),
                        "icon": lambda: (threading.Thread(target=native.set_picture, args=(w, picture), daemon=True).start(), bar.picture()),
                        "bar": bar.apply, "bar_look": bar.look, "leave": x.answer, "mini": lambda **k: window_box["mini"].tell(**k) if "mini" in window_box else None}
     webview.start(private_mode=True, storage_path=str(paths.cache_dir() / "webview"))

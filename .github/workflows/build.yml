@@ -36,7 +36,7 @@ jobs:
         run: |
           export PATH="$PWD/ff:$PATH"
           python -m pip install -q -r requirements.txt
-          python tests/run.py --again covers login speaker quit look order fade sound speed related plays days find lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front names video presence sturdy links
+          python tests/run.py --again covers login speaker quit look order fade sound speed related plays days find lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video presence sturdy links
           for j in tests/test_*.js; do echo "--- $j"; node "$j"; done
       - name: sound follows the output device
         timeout-minutes: 4
@@ -115,14 +115,9 @@ jobs:
           left="$(find ~/Library ~/Applications -iname '*karly*' -prune 2>/dev/null || true)"
           if security find-generic-password -s "Karly Music Player" >/dev/null 2>&1; then left="$left keychain"; fi
           [ -z "$left" ] || { echo "uninstall left: $left"; exit 1; }
-          # 앱 안의 "모두 지우고 닫기"도 앱 말고는 남기지 않아야 함
-          ditto t/*/"Karly Music Player.app" ~/Applications/"Karly Music Player.app"
-          ~/Applications/"Karly Music Player.app/Contents/MacOS/Karly Music Player" --wipe-test & P=$!
-          for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done; sleep 3
-          if kill -0 $P 2>/dev/null; then echo "app did not close after wipe"; kill $P; exit 1; fi
-          left="$(find ~/Library -iname '*karly*' -prune 2>/dev/null || true)"
-          [ -z "$left" ] || { echo "wipe left: $left"; exit 1; }
-          rm -rf ~/Applications/"Karly Music Player.app"; echo "wipe left nothing"
+      - name: what it asks at the first start, and wipe
+        timeout-minutes: 8
+        run: /usr/bin/python3 packaging/check_first_mac.py t/*/"Karly Music Player.app"
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: "screen-${{ matrix.os }}", path: "screen.png", if-no-files-found: ignore}
@@ -142,7 +137,7 @@ jobs:
         run: |
           python -m pip install -q -r requirements.txt
           if ($LASTEXITCODE) { exit 1 }
-          python tests/run.py --again covers login speaker quit look order fade sound speed related plays days find lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front names video presence sturdy links; if ($LASTEXITCODE) { exit 1 }
+          python tests/run.py --again covers login speaker quit look order fade sound speed related plays days find lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video presence sturdy links; if ($LASTEXITCODE) { exit 1 }
           python packaging/check_sound.py; if ($LASTEXITCODE) { exit 1 }
       - name: release address
         run: python packaging/set_release.py $env:GITHUB_REPOSITORY
@@ -151,14 +146,13 @@ jobs:
         run: |
           $ff = Get-ChildItem C:\ProgramData\chocolatey\lib\ffmpeg* -Recurse -Filter ffmpeg.exe | Select-Object -First 1
           .\packaging\build_windows.ps1 -FfmpegDir $ff.DirectoryName
-          Get-ChildItem packaging\dist\*.zip | ForEach-Object { "$($_.Name) $([math]::Round($_.Length / 1MB)) MB" }
+          Get-ChildItem packaging\dist\*.zip, packaging\dist\*.exe | ForEach-Object { "$($_.Name) $([math]::Round($_.Length / 1MB)) MB" }
       - name: install, selftest, open, uninstall
         timeout-minutes: 30
         shell: powershell
         run: |
-          Expand-Archive packaging\dist\Karly-Music-Player-windows.zip t
-          # 친구들처럼 Install.cmd, Uninstall.cmd를 그 폴더에서 실행 (pause에는 빈 줄을 넣어 줌)
-          Push-Location "t\Karly Music Player"; "" | cmd /c Install.cmd; Pop-Location
+          $env:PYTHONUTF8 = "1"
+          $setup = "packaging\dist\Karly-Music-Player.exe"; python packaging\check_setup.py $setup put; if ($LASTEXITCODE) { exit 1 }
           $dest = "$env:LOCALAPPDATA\Programs\Karly Music Player"
           $lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Karly Music Player.lnk"
           if (-not (Test-Path $lnk)) { Write-Host "no start menu shortcut"; exit 1 }
@@ -178,15 +172,18 @@ jobs:
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "display: $_" }
           & $py packaging\check_frame.py $dest "$PWD\screen.png"
           if ($LASTEXITCODE) { exit 1 }
-          # 앱 안의 "모두 지우고 닫기"는 설치 폴더 말고는 남기지 않아야 함
+          # 앱 안의 "모두 지우고 닫기"는 설치 폴더까지 지워야 함
           $app = Start-Process -PassThru "$dest\Karly Music Player.exe" -ArgumentList "--wipe-test"
           if (-not $app.WaitForExit(60000)) { Write-Host "app did not close after wipe"; exit 1 }
-          $left = @("$env:APPDATA\Karly", "$env:LOCALAPPDATA\Karly" | Where-Object { Test-Path $_ })
+          $mine = $dest, $lnk, "$env:APPDATA\Karly", "$env:LOCALAPPDATA\Karly"
+          for ($i = 0; $i -lt 40 -and ($mine | Where-Object { Test-Path $_ }); $i++) { Start-Sleep 1 }
+          $left = @($mine | Where-Object { Test-Path $_ })
           if (cmdkey /list | Select-String "Karly") { $left += "credential" }
           $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
           if ((Get-Item $run).GetValue("Karly Music Player")) { $left += "discord watcher" }
           if ($left) { Write-Host "wipe left: $left"; Get-ChildItem -Recurse "$env:LOCALAPPDATA\Karly" | Select-Object -First 20 FullName; exit 1 }
           Write-Host "wipe left nothing"
+          & $py packaging\check_setup.py $setup put; if ($LASTEXITCODE) { exit 1 }
           # 작은 창과 큰 창 (빌드 컴퓨터의 화면이 작아서 먼저 키워 봄)
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "display: $_" }
           $app = Start-Process -PassThru "$dest\Karly Music Player.exe" -ArgumentList "--size-test"; $null = $app.Handle
@@ -211,22 +208,45 @@ jobs:
           if (Select-String -CaseSensitive -Path $log -Pattern " ERROR | CRITICAL |Traceback") { exit 1 }
           if (-not ((Get-Content $log -Encoding UTF8) -match "\uD654\uBA74\uC774 \uB5B4")) { Write-Host "the window never loaded"; exit 1 }
           # 앱을 켜 둔 채로 지워도 남김이 없어야 함
-          Push-Location $dest; "" | cmd /c "Uninstall.cmd -Yes"; Pop-Location
-          $all = $dest, $lnk, "$env:APPDATA\Karly", "$env:LOCALAPPDATA\Karly", "$env:TEMP\karly_uninstall.ps1"
+          Start-Process -Wait "$dest\_internal\remove.exe" -ArgumentList "--remove", "--quiet"       # 윈도우의 '앱 제거'가 조용히 부르는 것
+          $all = $dest, $lnk, "$env:APPDATA\Karly", "$env:LOCALAPPDATA\Karly"
           for ($i = 0; $i -lt 30 -and ($all | Where-Object { Test-Path $_ }); $i++) { Start-Sleep 1 }
           $left = @($all | Where-Object { Test-Path $_ })
           if (cmdkey /list | Select-String "Karly") { $left += "credential" }
           if ((Get-Item $run).GetValue("Karly Music Player")) { $left += "discord watcher" }
           if ($left) { Write-Host "uninstall left: $left"; exit 1 }
           Write-Host "uninstall left nothing"
-      - name: downloaded and unpacked like on a friend's PC
+      - name: the zip for updates, unpacked by hand
         timeout-minutes: 12
         run: python packaging/check_download.py packaging/dist/Karly-Music-Player-windows.zip
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: screen-windows, path: "screen*.png", if-no-files-found: ignore}
       - uses: actions/upload-artifact@v7
-        with: {name: Karly-windows, path: "packaging/dist/*.zip", if-no-files-found: error}
+        with: {name: Karly-windows, path: "packaging/dist/Karly-Music-Player*.*", if-no-files-found: error}
+  setup:       # 설치 파일을 친구들처럼 눌러 봄: 새로, 위에, 도중에 끊김, 자리 없음, 한글 이름, WebView2 없음, 지우기
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env: {PYTHONUTF8: "1"}
+    strategy:
+      fail-fast: false
+      matrix: {what: ["fresh remove", "over", "old", "cut", "full korean", "view2"]}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - uses: actions/download-artifact@v8
+        with: {name: Karly-windows, path: a}
+      - shell: pwsh
+        run: |
+          python -m pip install -q pythonnet keyring
+          powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }" | Out-Null
+          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"      # 윈도우의 백신이 설치 파일을 의심하는지
+          if (Test-Path $mp) { & $mp -SignatureUpdate | Select-Object -Last 1; & $mp -Scan -ScanType 3 -File "$PWD\a\Karly-Music-Player.exe" -DisableRemediation; "defender: $LASTEXITCODE" } else { "defender: none" }
+          python packaging/check_setup.py a/Karly-Music-Player.exe --shots shots ${{ matrix.what }}; $r = $LASTEXITCODE
+          if (Test-Path shots) { Get-ChildItem shots | ForEach-Object { "@@ " + $_.Name; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -split '(.{4000})' | Where-Object { $_ }; "@@ end" } }
+          exit $r
   newest_mac:      # macOS 26은 15보다 엄격해서, 끌 때 나는 오류가 여기서만 보였음
     needs: mac
     strategy:
@@ -248,10 +268,11 @@ jobs:
           /usr/bin/python3 packaging/check_update.py u/"Karly Music Player.app" a/*.zip || bad=1
           /usr/bin/python3 packaging/check_autostart.py u/"Karly Music Player.app" || bad=1
           for i in 1 2 3; do /usr/bin/python3 packaging/check_quit_mac.py "$A" || bad=1; done
+          /usr/bin/python3 packaging/check_first_mac.py "$A" || bad=1
           [ -z "$bad" ]
   release:
     if: inputs.draft
-    needs: [mac, windows, newest_mac]
+    needs: [mac, windows, setup, newest_mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -263,7 +284,7 @@ jobs:
       - name: draft release
         run: |
           TAG="v$(sed -n 's/^APP_VERSION = "\(.*\)"$/\1/p' karly_app/__init__.py)"
-          [ "$(ls out/*.zip | wc -l)" = 3 ] || { ls -l out; exit 1; }
+          [ "$(cd out && ls | sort | xargs)" = "Karly-Music-Player-mac-apple.zip Karly-Music-Player-mac-intel.zip Karly-Music-Player-windows.zip Karly-Music-Player.exe" ] || { ls -l out; exit 1; }
           if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG already has a release"; exit 1; fi
-          gh release create "$TAG" out/*.zip --draft --target "$GITHUB_SHA" --title "Karly Music Player $TAG" --notes-file packaging/FRIENDS.md
+          gh release create "$TAG" out/* --draft --target "$GITHUB_SHA" --title "Karly Music Player $TAG" --notes-file packaging/FRIENDS.md
           gh release view "$TAG" --json isDraft,tagName,assets,targetCommitish --jq '"draft=\(.isDraft) \(.tagName) \(.targetCommitish)", (.assets[] | "\(.name) \(.size)")'

@@ -27,7 +27,7 @@
 | 디스코드가 켜지면 여는 감시 기능(앱을 직접 끄면 바로 사라짐) | ~/Library/LaunchAgents/com.karly.player.discord.plist, 설정 폴더의 `Karly Music Player` | 레지스트리 HKCU의 Run에 `Karly Music Player` 한 줄 |
 | 기록 | ~/Library/Logs/Karly | %LOCALAPPDATA%\Karly\Logs |
 
-저장한 MP3는 사용자의 파일이라 앱을 지워도 남습니다. 채팅 내용은 저장하지 않습니다. 앱의 **설정 → 모두 지우고 닫기**나 같이 들어 있는 지우기 파일로 전부 지워집니다. 디스코드와 칼리는 건드리지 않습니다.
+저장한 MP3는 사용자의 파일이라 앱을 지워도 남습니다. 채팅 내용은 저장하지 않습니다. 앱의 **설정 → 모두 지우고 닫기**로 앱까지 전부 지워집니다(Mac은 앱이 휴지통으로 갑니다). 앱이 켜지지 않으면 윈도우는 '설치된 앱'에서, Mac은 같이 들어 있는 `uninstall_mac.sh`로 지웁니다. 디스코드와 칼리는 건드리지 않습니다.
 
 ## 디스코드와 함께 열리기
 
@@ -49,6 +49,12 @@ bash uninstall_dev.sh             # .venv와 앱이 남긴 것 지우기
 
 윈도우는 `install_dev.ps1`과 `uninstall_dev.ps1`입니다.
 
+## 설치 파일 (윈도우)
+
+`Karly-Music-Player.exe` 하나로 깝니다. 무엇이 깔리는지 보여 주고 동의를 받은 다음, 안에 든 앱을 내 계정 폴더에 풀고 한 번 돌려 본 뒤 자리에 놓습니다. 동의하기 전에는 아무것도 쓰지 않습니다. 관리자 권한은 필요 없고, WebView2가 없는 윈도우 10에서만 Microsoft에서 그것을 받습니다. 소스는 `packaging/setup/`이고, 윈도우에 들어 있는 .NET Framework로 묶습니다. 같이 올라가는 `Karly-Music-Player-windows.zip`은 앱의 업데이트가 받는 파일이라 지우면 안 됩니다.
+
+Mac은 앱을 처음 켤 때 같은 화면이 나옵니다(`agree.py`).
+
 ## 묶기
 
 `.github/workflows/build.yml`이 Mac 둘(애플칩, 인텔)과 윈도우용을 묶고, 묶은 앱이 스스로 검사(`--selftest`)를 통과해야 결과를 남깁니다. Actions에서 돌릴 때 '릴리스 초안도 만들기'를 켜면 받는 페이지 초안까지 만들고, 공개는 사람이 합니다.
@@ -60,9 +66,9 @@ bash uninstall_dev.sh             # .venv와 앱이 남긴 것 지우기
 ```
 karly_app/    앱 (core 중심, gate 칼리 연결, player 재생, media 곡 정보, encoder 인코딩, timeline 배속과 건너뛰기,
               related 연관 재생, plays 들은 횟수, days 날짜별 기록, genres 장르, search 곡 찾기, lyrics 가사, sponsor 광고 구간,
-              library 즐겨찾기와 플레이리스트, video 유튜브 영상 같이 보기, charts 인기차트, carry 칼리가 이어서 트는 대기열, front 처음 로그인할 때 칼리를 찾아 주는 안내소, chime 알림 소리, names 앱 이름, updater 새 버전 찾기와 받기, swap 앱 바꾸기와 되돌리기, autostart 디스코드 감시, native 최소화와 작업표시줄 아이콘, mp3 MP3로 저장(이 파일만 지우면 빠짐), ui 화면)
+              library 즐겨찾기와 플레이리스트, video 유튜브 영상 같이 보기, charts 인기차트, carry 칼리가 이어서 트는 대기열, front 처음 로그인할 때 칼리를 찾아 주는 안내소, chime 알림 소리, names 앱 이름, updater 새 버전 찾기와 받기, swap 앱 바꾸기와 되돌리기, autostart 디스코드 감시, native 최소화와 작업표시줄 아이콘, agree 처음 켤 때의 동의, winapp 윈도우의 앱 목록과 지우기, mp3 MP3로 저장(이 파일만 지우면 빠짐), ui 화면)
 packaging/    묶기
-uninstall/    설치와 지우기
+uninstall/    앱이 안 켜질 때 Mac에서 지우기
 tests/        시험
 ```
 

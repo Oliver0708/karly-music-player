@@ -1,4 +1,4 @@
-"""인터넷에서 받은 앱이 진짜 PC에서처럼 켜지는지. 윈도우의 빌드 컴퓨터에서만 씀(설치 폴더, Karly 설정, WebView2의 레지스트리 값을 건드림).
+"""업데이트용 zip을 손으로 받아 풀어도 켜지는지. 설치 파일은 check_setup.py가 봄. 윈도우의 빌드 컴퓨터에서만 씀(Karly 설정, WebView2의 레지스트리 값을 건드림).
   python packaging/check_download.py "zip"               다 해 봄
   python packaging/check_download.py --unzip "zip" "폴더"   '받은 파일' 표시를 붙이고 탐색기로 풀기만 함
 빌드 컴퓨터의 파일에는 '받은 파일' 표시가 없어서, 표시 때문에 안 켜지는 것을 다른 검사로는 못 봄. 여기서는 zip에 표시를 붙이고 탐색기의 방법으로 풂."""
@@ -109,11 +109,6 @@ def opens(name, exe, env=None):
     check(name, up and not said and not any(w in text for w in (" ERROR ", " CRITICAL ", "Traceback")), f"{said}\n{text}")
 
 
-def install(folder: Path, env=None):
-    r = subprocess.run(["cmd", "/c", "Install.cmd"], cwd=folder, input="\n", capture_output=True, text=True, errors="replace", env={**os.environ, **(env or {})}, timeout=180)
-    return r.stdout + r.stderr
-
-
 def main() -> int:
     if os.environ.get("GITHUB_ACTIONS") != "true":
         sys.exit("빌드 컴퓨터에서만 돌려요")
@@ -134,35 +129,13 @@ def main() -> int:
     opens("받아서 푼 폴더에서 바로 켜짐", app / EXE)
     check("우리 파일의 표시만 뗌(실행 파일과 남의 파일은 그대로)", marks(app) == sorted([EXE, note.name]), marks(app)[:9])
 
-    dest, lnk = Path(os.environ["LOCALAPPDATA"]) / "Programs" / NAME, Path(os.environ["APPDATA"]) / f"Microsoft/Windows/Start Menu/Programs/{NAME}.lnk"
-    said = install(kept)
-    check("받아서 바로 Install.cmd로 설치됨", (dest / EXE).exists() and lnk.exists() and marks(dest) == [EXE], f"{said} {marks(dest)[:9]}")
-    opens("설치한 앱이 켜짐", dest / EXE)
-    r = subprocess.run([sys.executable, str(Path(__file__).with_name("check_update.py")), str(dest), str(zip_)], capture_output=True, text=True, encoding="utf-8", errors="replace")
-    check("받아서 설치한 앱도 스스로 새 버전으로 바뀜", r.returncode == 0, r.stdout + r.stderr)
-
     # 읽기만 되는 폴더: 표시를 못 떼니, 오류 대신 할 일을 말해야 함
     no = f"{os.environ['USERNAME']}:(OI)(CI)(WD,AD,WEA,WA,DE,DC)"      # 읽기와 실행은 되고, 쓰기와 지우기만 막음
     ro = w / "못 쓰는 폴더"
     ps(f"robocopy '{kept}' '{ro}' /E /NFL /NDL /NJH /NJS; icacls '{ro}' /deny '{no}' /Q")
     up, said, text = start(ro / EXE)
-    check("표시를 못 떼는 폴더면 설치하라고 말함", not up and "Install.cmd" in said, f"{up} {said} {len(marks(ro))}\n{text}")
+    check("표시를 못 떼는 폴더면 설치하라고 말함", not up and "Karly-Music-Player.exe" in said, f"{up} {said} {len(marks(ro))}\n{text}")
     ps(f"icacls '{ro}' /remove:d '{os.environ['USERNAME']}' /Q")
-
-    # 사용자 이름에 한글과 빈칸
-    u = Path("C:/Users/\ud64d \uae38\ub3d9")
-    for x in ("Downloads", "AppData/Local/Temp", "AppData/Roaming/Microsoft/Windows/Start Menu/Programs"):
-        (u / x).mkdir(parents=True)
-    env = {"USERPROFILE": str(u), "LOCALAPPDATA": str(u / "AppData/Local"), "APPDATA": str(u / "AppData/Roaming"), "TEMP": str(u / "AppData/Local/Temp"), "TMP": str(u / "AppData/Local/Temp")}
-    ps(f"robocopy '{kept}' '{u / 'Downloads' / NAME}' /E /NFL /NDL /NJH /NJS")
-    opens("한글 사용자 이름의 다운로드 폴더에서 켜짐", u / "Downloads" / NAME / EXE, env)
-    ps(f"robocopy '{kept}' '{u / 'Downloads' / 'b' / NAME}' /E /NFL /NDL /NJH /NJS")
-    said = install(u / "Downloads" / "b" / NAME, env)
-    lnk2, dest2 = u / f"AppData/Roaming/Microsoft/Windows/Start Menu/Programs/{NAME}.lnk", u / "AppData/Local/Programs" / NAME
-    to = ps(f"(New-Object -ComObject Shell.Application).NameSpace('{lnk2.parent}').ParseName('{lnk2.name}').GetLink.Path | ForEach-Object {{ Test-Path -LiteralPath $_ }}") if lnk2.exists() else ""
-    check("한글 사용자 이름에서도 설치되고 시작 메뉴 바로가기가 맞음", (dest2 / EXE).exists() and to == "True", f"{said} {to}")
-    if (dest2 / EXE).exists():
-        opens("거기에 설치한 앱이 켜짐", dest2 / EXE, env)
 
     # WebView2가 없는 윈도우 10처럼
     with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, VIEW2, 0, winreg.KEY_ALL_ACCESS) as k:
@@ -174,11 +147,6 @@ def main() -> int:
         finally:
             winreg.SetValueEx(k, "pv", 0, winreg.REG_SZ, was)
 
-    subprocess.run(["cmd", "/c", "Uninstall.cmd", "-Yes"], cwd=dest, input="\n", capture_output=True, text=True, timeout=120)
-    end = time.time() + 40
-    while time.time() < end and (dest.exists() or lnk.exists()):
-        time.sleep(1)
-    check("지우면 남는 것이 없음", not dest.exists() and not lnk.exists(), [str(x) for x in dest.rglob("*")][:5])
     print("RESULT", "FAIL" if bad else "OK")
     return 1 if bad else 0
 

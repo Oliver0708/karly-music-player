@@ -73,9 +73,9 @@ def trouble(load=None) -> Optional[tuple[str, str]]:
             return (fit("{앱}를 열려면 Microsoft .NET Framework 4.8이 있어야 해요.\n\n확인을 누르면 Microsoft의 받는 곳을 열어요. 설치하고 컴퓨터를 다시 켠 뒤 {앱}를 열어 주세요."), NET_PAGE)
         if not unmark():
             return (fit("윈도우가 인터넷에서 받은 파일을 막아서 {앱}를 열지 못했어요. 이 폴더에서는 풀 수가 없어요.\n\n"
-                    "같은 폴더의 Install.cmd를 두 번 눌러 설치한 다음, 시작 메뉴에서 {앱}를 열어 주세요."), "")
+                    "받는 곳에서 Karly-Music-Player.exe를 받아 설치한 다음, 시작 메뉴에서 {앱}를 열어 주세요."), "")
         from . import paths
-        return (fit("{앱}의 창을 여는 부품을 불러오지 못했어요.\n\n") + f"받은 zip을 새 폴더에 다시 풀고 Install.cmd로 설치해 주세요. 그래도 안 되면 이 기록을 보내 주세요.\n{paths.log_dir() / 'karly.log'}", "")
+        return (fit("{앱}의 창을 여는 부품을 불러오지 못했어요.\n\n") + f"받는 곳에서 Karly-Music-Player.exe를 받아 다시 설치해 주세요. 그래도 안 되면 이 기록을 보내 주세요.\n{paths.log_dir() / 'karly.log'}", "")
     if view == "mshtml":
         return (fit("{앱}를 열려면 Microsoft Edge WebView2가 있어야 해요. 윈도우 11에는 들어 있고, 윈도우 10에는 없을 때가 있어요.\n\n"
                 "확인을 누르면 Microsoft의 받는 곳을 열어요. Evergreen Bootstrapper를 받아 설치한 뒤 {앱}를 다시 열어 주세요."), VIEW_PAGE)
