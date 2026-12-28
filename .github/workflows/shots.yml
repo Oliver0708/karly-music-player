@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: |
-          sw_vers; mkdir -p shots; defaults write -g AppleLanguages '("ko-KR")'; defaults write -g AppleLocale ko_KR; sudo defaults write /Library/Preferences/.GlobalPreferences AppleLanguages '("ko-KR")'; sudo killall cfprefsd 2>/dev/null; launchctl setenv LANG ko_KR.UTF-8; sleep 1; killall -9 CoreServicesUIAgent Finder Dock 2>/dev/null; sleep 3
+          sw_vers; mkdir -p shots; defaults write -g AppleLanguages '("ko-KR")'; defaults write -g AppleLocale ko_KR; sudo defaults write /Library/Preferences/.GlobalPreferences AppleLanguages '("ko-KR")'; sudo killall cfprefsd 2>/dev/null || true; launchctl setenv LANG ko_KR.UTF-8; sleep 1; killall -9 CoreServicesUIAgent Finder Dock 2>/dev/null || true; sleep 3
           curl -sL -o m.zip https://github.com/Oliver0708/karly-music-player/releases/latest/download/Karly-Music-Player-mac-apple.zip
           ditto -xk m.zip got; A="$(find got -maxdepth 3 -name '*.app' | head -1)"; rm -rf "/Applications/$(basename "$A")"; mv "$A" /Applications/; A="/Applications/$(basename "$A")"
           xattr -r -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" "$A"; spctl -a -vv "$A" || true; spctl --status || true
@@ -25,7 +25,7 @@ jobs:
                   for k,v in (t.get("ko") or {}).items():
                       if isinstance(v,str) and re.search("그래도|휴지통|악성|차단되|열지 않|손상",v): print("##",f.split("/")[-1],k,"=",v)
           P
-          killall -9 CoreServicesUIAgent 2>/dev/null; (open "$A" &) ; sleep 8; screencapture -x shots/m1.png
+          killall -9 CoreServicesUIAgent 2>/dev/null || true; (open "$A" &) ; sleep 8; screencapture -x shots/m1.png
           osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to get {name of every button of window 1, value of every static text of window 1}' || true
           osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button 2 of window 1' || true; sleep 2; screencapture -x shots/m1b.png
           open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 9; screencapture -x shots/m2.png
