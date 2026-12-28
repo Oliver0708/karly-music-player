@@ -48,7 +48,7 @@ def compile_(kind: str, out: Path, nums: dict) -> None:
         (t / "About.cs").write_text('using System.Reflection;\n[assembly: AssemblyTitle("%s")] [assembly: AssemblyProduct("%s")] [assembly: AssemblyCompany("%s")] [assembly: AssemblyVersion("%s.0")] [assembly: AssemblyFileVersion("%s.0")] [assembly: AssemblyInformationalVersion("%s")]\n'
                                     % (title, NAMES["name"], NAMES["name"], VERSION, VERSION, VERSION), encoding="utf-8")
         icon = ROOT / "karly_app/ui/icon-violet.ico"
-        res = {t / "info.txt": "info.txt", HERE / "setup/parts.txt": "parts.txt", ROOT / "THIRD_PARTY.md": "THIRD_PARTY.md", icon: "icon.ico"}
+        res = {t / "info.txt": "info.txt", ROOT / "karly_app/ui/parts.txt": "parts.txt", ROOT / "THIRD_PARTY.md": "THIRD_PARTY.md", icon: "icon.ico"}
         r = subprocess.run([str(net / "csc.exe"), "/nologo", "/target:winexe", "/optimize+", "/platform:anycpu", "/codepage:65001", "/utf8output", f"/out:{out}", f"/win32icon:{icon}", f"/win32manifest:{HERE / 'setup/setup.manifest'}",
                             f"/lib:{net},{net / 'WPF'}", *(f"/r:{x}.dll" for x in ("PresentationFramework", "PresentationCore", "WindowsBase", "System.Xaml", "System.Core", "System.IO.Compression")),
                             *(f"/resource:{f},{n}" for f, n in res.items()), str(t / "About.cs"), str(HERE / "setup/Work.cs"), str(HERE / "setup/Screens.cs")], capture_output=True)

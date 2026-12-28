@@ -11,6 +11,7 @@ import winreg
 from pathlib import Path
 
 import clr
+sys.path.append(os.environ["SystemRoot"] + r"\Microsoft.NET\Framework64\v4.0.30319\WPF")
 for a in ("UIAutomationClient", "UIAutomationTypes", "System.Drawing", "System.Windows.Forms", "WindowsBase"):
     clr.AddReference(a)
 from System.Diagnostics import FileVersionInfo                                                          # noqa: E402
