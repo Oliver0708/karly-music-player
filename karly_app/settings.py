@@ -33,6 +33,7 @@ DEFAULTS: dict[str, Any] = {
     "fallback_search": False,  # 내 PC에만 있는 곡: 올리기 대신 유튜브에서 같은 곡을 찾아 대체 링크로 쓰기
     "upload_local": True,      # 내 PC에만 있는 곡: 칼리에 미리 올려 두기(100MB까지, 다 틀면 칼리가 지움)
     "hear_while_sharing": False,  # 다 같이 듣는 동안 내 PC에서도 원음으로 듣기(통화방 소리와 겹침)
+    "hear_delay_ms": 200,      # 그때 내 PC의 소리를 이만큼 늦춤: 통화방 소리는 디스코드를 거치느라 늦게 들려서. 사람마다 달라 막대로 맞춤
     "resume_after_share": True,   # 서버 재생을 끝내면 듣던 자리부터 내 PC에서 이어 듣기. 끄면 그 자리에 멈춰 있음
     "repeat": "off",           # 반복: off | all(대기열 전체) | one(한 곡)
     "shuffle": False,          # 섞어서 재생
@@ -95,6 +96,7 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
+MOST = {"beside_w": 1000, "hear_delay_ms": 1500}      # 숫자 설정의 끝. 나머지는 15
 OURS = ("front", "front_pin")  # 설정 파일에 안 적고 늘 이 앱에 든 값을 씀: 새 버전에서 바뀌었는데 옛 값이 남아 덮으면 로그인이 안 됨
 
 
@@ -146,7 +148,7 @@ class Settings:
             elif want is float:
                 v = max(0.0, min(1.0, float(v)))
             elif want is int:
-                v = max(0, min(1000 if k == "beside_w" else 15, int(float(v))))
+                v = max(0, min(MOST.get(k, 15), int(float(v))))
             elif want is dict:
                 v = dict(v) if isinstance(v, dict) else {}
             else:

@@ -17,6 +17,7 @@ import struct
 import time
 import urllib.parse
 import webbrowser
+from collections import deque
 from typing import Awaitable, Callable, Optional
 
 import aiohttp
@@ -466,6 +467,9 @@ class ShareRun:
         # 내 PC에서도 듣기(along.py)에 알려 줌: 곧 이 자리부터 나감, 이 자리의 소리가 이때 통화방에서 남
         self.on_load: Callable[[int], None] = lambda pos: None
         self.on_begin: Callable[[int, float], None] = lambda pos, when: None
+        self.on_tell: Callable[[int, float], None] = lambda pos, when: None      # 칼리가 이 자리를 이때 내보내고 있었음(1초에 한 번)
+        self._asked: deque[float] = deque()          # 답을 기다리는 ping을 보낸 때
+        self._trips: deque[float] = deque(maxlen=20)      # 오가는 데 걸린 시간(초)
         self._begun, self._from = False, int(start_ms)
         self._ok = asyncio.Event()
         self._done = asyncio.Event()
@@ -612,6 +616,7 @@ class ShareRun:
     async def _pinger(self) -> None:
         while self.ws is not None and not self.ws.closed:
             self._pings += 1
+            self._asked.append(time.monotonic())
             await self._send({"type": "ping"})
             await asyncio.sleep(1.0)
 
@@ -623,10 +628,15 @@ class ShareRun:
             kind = d.get("type")
             if kind == "pong":
                 self._pongs += 1
+                trip = time.monotonic() - self._asked.popleft() if self._asked else 0.0
+                self._trips.append(trip)
                 if self.phase in ("live", "paused"):
                     self.played_ms = int(d.get("played_ms") or self.played_ms)
                     if self._pongs > self._old_pongs:            # 자리를 옮기기 전에 물어본 것의 답은 옛 자리
-                        self._mark(self.played_ms, self.played_ms > self._now[0])
+                        moved = self.played_ms > self._now[0]
+                        self._mark(self.played_ms, moved)
+                        if moved and self.phase == "live" and trip < min(self._trips) + 0.08:      # 길이 막혀 늦게 온 답은 시각을 못 믿음
+                            self.on_tell(self.played_ms, time.monotonic() - trip / 2)
                     self._push()
             elif kind == "share_ok":
                 self.bitrate_k = int(d.get("bitrate_k") or 96)
@@ -716,7 +726,7 @@ class ShareRun:
     def _tell_begin(self) -> None:
         if not self._begun:
             self._begun = True
-            self.on_begin(self._from, max(self._t0, time.monotonic()))
+            self.on_begin(self._from, max(self._t0, time.monotonic()) + (min(self._trips) / 2 if self._trips else 0.0))
 
     async def _move(self) -> int:
         pos_ms, self._seek_to = self._seek_to, None

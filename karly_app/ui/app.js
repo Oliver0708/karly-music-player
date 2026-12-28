@@ -1717,6 +1717,8 @@ function renderSettings() {
   if (!S.advEdit) {
     for (const k of ADV_KEYS) $(`s-${k}`).value = s[k] || "";
   }
+  if (!DIRTY.has("hear_delay_ms")) $("s-hear_delay_ms").value = s.hear_delay_ms ?? 200;
+  $("hear-late").hidden = !s.hear_while_sharing; showLate();
   if (!DIRTY.has("fade_s")) $("s-fade_s").value = s.fade_s ?? 5;
   showFade();
   $("again-row").hidden = !s.logged_in; $("adv-undo").hidden = !s.gate_before?.url; if (locked()) renderLock();
@@ -2437,6 +2439,7 @@ const ACTIONS = {
   taste: (a) => { const k = a.dataset.set, v = a.dataset.v; look({[k]: k === "accent" && v === "color" ? POINTS[0][0] : v, ...(k === "motion" && v !== "off" ? {fine: without("spring")} : {})}); if (S.view === "fine") FINER.draw(); },
   fine: () => setView("fine"),
   hide_chat_tip: () => { look({chat_tip: false}); toast("설정의 채팅과 링크에서 다시 켤 수 있어요."); },
+  late_start: () => { DIRTY.delete("hear_delay_ms"); $("s-hear_delay_ms").value = 200; showLate(); call("save_settings", {changes: {hear_delay_ms: 200}}); },
   fine_start: (a) => FINER.reset(a.dataset.partOf), arrange: () => setView("arrange"), arrange_start: () => { look(ARRANGE_START); renderArrange(); toast("메뉴와 칸을 처음대로 돌렸어요."); },
   look_start: () => { const s = S.snap.settings, was = Object.fromEntries(Object.keys(LOOK_START).map((k) => [k, s[k] ?? LOOK_START[k]])); look(taste("motion") === "off" ? {...LOOK_START, motion: "off"} : LOOK_START); if (S.view === "arrange") renderArrange(); toast("화면을 처음 모양으로 돌렸어요. 저장한 테마와 사진은 남아 있어요.", "되돌리기", () => { look(was); if (S.view === "arrange") renderArrange(); }, "look"); },
   pick_bg: () => $("bg-file").click(), clear_bg: () => call("clear_background"),
@@ -2536,6 +2539,9 @@ document.addEventListener("keydown", (e) => {
 for (const k of CHECK_KEYS) $(`s-${k}`).addEventListener("change", (e) => call("save_settings", {changes: {[k]: e.target.checked}}));
 for (const k of MORE_CHECKS) $(`m-${k}`).addEventListener("change", (e) => call("save_settings", {changes: {[k]: e.target.checked}}));
 for (const k of LOOK_CHECKS) $(`s-${k}`).addEventListener("change", (e) => look({[k]: e.target.checked}));
+const showLate = () => { $("late-num").textContent = `${(Number($("s-hear_delay_ms").value) / 1000).toFixed(2)}초`; };
+$("s-hear_delay_ms").addEventListener("input", () => { DIRTY.add("hear_delay_ms"); showLate(); });
+$("s-hear_delay_ms").addEventListener("change", async (e) => { await call("save_settings", {changes: {hear_delay_ms: Number(e.target.value)}}); DIRTY.delete("hear_delay_ms"); });
 $("s-fade_s").addEventListener("input", () => { DIRTY.add("fade_s"); showFade(); });
 $("s-fade_s").addEventListener("change", async (e) => { await call("save_settings", {changes: {fade_s: Number(e.target.value)}}); DIRTY.delete("fade_s"); });
 for (const k of FIELD_KEYS) $(`s-${k}`).addEventListener("input", () => DIRTY.add(k));

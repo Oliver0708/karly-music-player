@@ -28,7 +28,7 @@ def check(n, ok, d=""): print("통과" if ok else "실패", n, "" if ok else d, 
 
 class Room:
     """가짜 칼리: 앱이 보낸 조각을 0.6초 모은 뒤 20ms에 하나씩 틂."""
-    def __init__(s): s.starts, s.pos, s.moving, s.ws, s.title, s.takes = [], 0, False, None, "", False
+    def __init__(s): s.starts, s.pos, s.moving, s.ws, s.title, s.takes, s.slow, s.at = [], 0, False, None, "", False, 0, 0.0
     async def talk(s, req):
         ws = web.WebSocketResponse(); await ws.prepare(req); buf, st = [], {"eof": False, "on": False, "paused": False, "end": None}; job = None
         async def play():
@@ -41,7 +41,7 @@ class Room:
                     st["on"] = True
                 s.moving = bool(buf) and not st["paused"]
                 if st["paused"]: continue
-                if buf: s.pos = buf.pop(0) + 20
+                if buf: s.pos, s.at = buf.pop(0) + 20, time.monotonic()
                 elif st["eof"]: st["end"] = "finished"
                 else: st["on"] = False
             s.moving = False
@@ -52,7 +52,9 @@ class Room:
             if m.type != WSMsgType.TEXT: break
             d = json.loads(m.data); k = d["type"]
             if k == "hello": await ws.send_json({"type": "hello_ok"})
-            elif k == "ping": await ws.send_json({"type": "pong", "played_ms": s.pos})
+            elif k == "ping":
+                if s.slow: await asyncio.sleep(s.slow)
+                await ws.send_json({"type": "pong", "played_ms": s.pos})
             elif k == "share_start":
                 s.ws, s.title, s.pos = ws, d["track"], d["start_ms"]; s.starts.append(d["track"]); s.moving = False
                 if s.takes: await ws.send_json({"type": "share_queued", "position": 1}); await asyncio.sleep(.6)
@@ -73,7 +75,7 @@ async def main(part):
     for i, s in enumerate((60, 60, 4, 60, 60)):
         f = os.path.join(H, f"{i}.wav"); subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"sine=f={300 + 100 * i}:d={s}", "-ar", "48000", f], check=True); files.append((f, s))
     core = Core(asyncio.get_running_loop()); st = core.settings; p = core.player
-    st.update({"gate_url": f"ws://127.0.0.1:{W}/karly", "lyrics": False, "skip_sponsors": False, "related": False, "fade_s": 0, "upload_local": False, "fallback_search": False, "hear_while_sharing": True, "presence": False})
+    st.update({"gate_url": f"ws://127.0.0.1:{W}/karly", "lyrics": False, "skip_sponsors": False, "related": False, "fade_s": 0, "upload_local": False, "fallback_search": False, "hear_while_sharing": True, "presence": False, "hear_delay_ms": 0})
     core.vault.set("t" * 40) if hasattr(core.vault, "set") else Path(H, "tok").write_text("t" * 40); core.rooms.on = True if not isinstance(getattr(type(core.rooms), "on", None), property) else None
     core.guilds = [{"id": "1", "name": "방"}]; core._tick = asyncio.create_task(core._ticker()); ends = []; end = p.on_end; p.on_end = lambda t: (ends.append(t.title), end(t))
     begun = []; b0 = core.plays.begin; core.plays.begin = lambda t, *a: (begun.append(t.title), b0(t, *a))[1]
@@ -85,6 +87,14 @@ async def main(part):
     def gap():
         """내 PC의 자리 - 통화방의 자리."""
         return round(p.position_ms - room.pos)
+    def ear():
+        """귀에 들리는 자리로 견줌: 내 PC - 통화방(방금 내보낸 조각의 가운데)."""
+        v = core.along.voice; return v.line.at(v.heard_ms) - (room.pos - 10 + (time.monotonic() - room.at) * 1000 - 0)
+    async def ears():
+        """어긋남의 가운데 값."""
+        got = []
+        for _ in range(25): got.append(ear()); await asyncio.sleep(.04)
+        return round(sorted(got)[12])
     here = lambda i: room.moving and room.title == f"곡{i}" and p.playing and not p.paused and p.track is T[i] and core.along.voice.began
     async def same(name, i, far=500):
         ok = await until(lambda: here(i)); await asyncio.sleep(.5); g = gap(); check(f"{name} ({g}ms)", ok and abs(g) < far and core.current is T[i], (ok, g, room.title, p.track and p.track.title, p.playing, core.together and core.together.get("message")))
@@ -121,11 +131,23 @@ async def main(part):
     elif part == "far":
         await start(0); await same("시작", 0); v = core.along.voice; v.frames += v.rate * 5; check("일부러 5초 어긋나게", gap() > 4000, gap()); await until(lambda: abs(gap()) < 400 and core.along.voice is not v, 9); await same("저절로 다시 맞춤", 0)
         r = core.together["run"]; await core.handoff(); r.fallback = "x"; await core.stop_together(); await asyncio.sleep(.3)
+    elif part == "sync":
+        await start(0); await same("시작", 0); g = await ears(); check(f"시작부터 귀에 맞음 ({g}ms)", abs(g) < 60, g)
+        await core.next(); await same("다음 곡", 1); g = await ears(); check(f"다음 곡도 맞음 ({g}ms)", abs(g) < 60, g); v = core.along.voice
+        for far in (100, 600, -500):
+            v.frames += int(v.rate * far / 1000); g = await ears(); check(f"일부러 {far}ms 어긋나게", abs(g - far) < 90, g)
+            await asyncio.sleep(6 + abs(far) / 10 * (abs(far) < 150)); g = await ears(); check(f"저절로 맞음 ({g}ms)", abs(g) < 45 and core.along.voice is v, (g, core.along.off_ms))
+        r = await core.save_settings({"hear_delay_ms": 400}); await asyncio.sleep(.9); g = await ears(); check(f"막대를 옮기면 바로 그만큼 늦음 ({g}ms)", r["ok"] and abs(g + 400) < 60 and core.along.voice is v, (r, g)); await asyncio.sleep(4); g = await ears(); check(f"그대로 이어짐 ({g}ms)", abs(g + 400) < 45, g)
+        await core.save_settings({"hear_delay_ms": 0}); await asyncio.sleep(.6); g = await ears(); check(f"되돌리면 다시 맞음 ({g}ms)", abs(g) < 60, g)
+        for bad in (-1, 1501, "9", True, None): check(f"못 쓰는 값은 거절: {bad}", not (await core.save_settings({"hear_delay_ms": bad}))["ok"] and st.get("hear_delay_ms") == 0)
+        await core.save_settings({"hear_delay_ms": 300}); await core.next(); await core.next(); await same("늦춘 채 다음 곡", 3); g = await ears(); check(f"다음 곡도 그만큼 늦음 ({g}ms)", abs(g + 300) < 60, g)
+        core.set_speed(1.5); await asyncio.sleep(.3); await same("배속", 3, 700); check("배속에서도 이어짐", core.along.on)
+        core.set_speed(1.0); await core.save_settings({"hear_delay_ms": 0}); await same("보통으로", 3); room.slow = .3; await asyncio.sleep(5); g = await ears(); check(f"길이 멀어도 맞음 ({g}ms)", abs(g) < 170, g)
     core._tick.cancel(); p.stop(); await srv.cleanup(); print(f"{part} 끝"); os._exit(0)
 
 
 if len(sys.argv) > 1: asyncio.run(main(sys.argv[1]))
 else:
-    ps = [(x, subprocess.Popen([sys.executable, __file__, x], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")) for x in ("next", "move", "switch", "cut", "far")]; bad = 0
+    ps = [(x, subprocess.Popen([sys.executable, __file__, x], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")) for x in ("next", "move", "switch", "cut", "far", "sync")]; bad = 0
     for x, q in ps: out = q.communicate(timeout=120)[0]; print(f"== {x}\n{out}", end=""); bad += q.returncode != 0
     sys.exit(bad)

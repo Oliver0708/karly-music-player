@@ -2,12 +2,16 @@
 
 통화방에 나가는 곡을 내 PC에서도 원음으로 틂. 무엇을 틀지와 언제 넘어갈지는 늘 송출(gate.ShareRun)이 정하고, 여기는 따라가기만 함:
 대기열을 넘기거나 들은 횟수를 세는 일은 하지 않음. 칼리는 소리를 조금 모은 뒤에 틀므로, 그만큼 보낸 순간에 맞춰 내 PC의 소리도 시작함.
+
+칼리가 1초마다 알려 주는 자리(tell)와 견줘 어긋난 만큼 맞춤: 조금이면 표 안 나게 1%씩 당기거나 늘리고, 크면 한 번 뜀.
+칼리가 내보낸 소리가 디스코드를 거쳐 내 귀에 닿기까지는 앱이 잴 수 없음: 그만큼은 설정의 hear_delay_ms(막대)로 늦춤.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 import time
+from collections import deque
 from typing import TYPE_CHECKING, Optional
 
 from . import media
@@ -21,6 +25,9 @@ if TYPE_CHECKING:
 log = logging.getLogger("karly.along")
 FAR_MS = 1200                   # 통화방과 이만큼 넘게 어긋난 채로
 FAR_N = 3                       # 이만큼 잇달아 보이면 다시 맞춤(소식은 1초에 한 번)
+NEAR_MS, LEAP_MS, TOLD = 30, 150, 3      # 통화방과 이만큼 어긋나면 맞춤, 이만큼이면 한 번에 뜀, 이만큼 재 본 가운데 값으로
+HALF_MS = 10                    # 칼리는 방금 내보낸 20ms 조각의 끝을 알려 줌: 가운데로 봄
+DELAY_MAX = 1500
 AGAIN_S = 20.0                  # 내 PC의 소리만 끊겼을 때 다시 틀어 보는 간격
 
 
@@ -31,12 +38,23 @@ class Along:
         self.voice: Optional["Voice"] = None         # 그 곡의 내 PC 소리
         self.began: tuple = (None, 0, 0.0)           # 마지막으로 소리가 나기 시작한 (송출, 자리, 때)
         self.far = 0
+        self.diffs: deque[float] = deque(maxlen=TOLD)      # +면 내 PC가 앞섬(귀에 들리는 시간으로 ms)
+        self.off_ms: Optional[int] = None                  # 마지막으로 잰 어긋남(기록과 시험)
+        self.lag = 0.0                               # 스피커에 넘긴 뒤 들리기까지(초). 그만큼 먼저 넘김
         self.broke_at = -AGAIN_S
 
     @property
     def wanted(self) -> bool:
         c = self.core
         return bool(c.together and c.settings.get("hear_while_sharing")) and not c.party.role and not c.video.on and not c.access.shut
+
+    @property
+    def delay(self) -> float:
+        """내 PC의 소리를 통화방보다 늦출 시간(초)."""
+        try:
+            return max(0, min(DELAY_MAX, int(self.core.settings.get("hear_delay_ms")))) / 1000
+        except (TypeError, ValueError):
+            return 0.0
 
     @property
     def on(self) -> bool:
@@ -63,9 +81,43 @@ class Along:
         if not self.wanted or not self._mine(run):
             return
         if self.run is run and self.on and self.voice.holding:
-            self.core.player.release(self.voice, when)
+            self.lag = self.voice.latency_ms / 1000 or self.lag
+            self.core.player.release(self.voice, when + self.delay - self.lag)
         else:
             self._cue(run, pos_ms, when)
+
+    def tell(self, run: "ShareRun", pos_ms: int, when: float) -> None:
+        """칼리가 pos_ms를 when에 내보냈음: 내 PC의 소리와 견줘 맞춤."""
+        v, p, speed = self.voice, self.core.player, run.speed or 1.0
+        if self.run is not run or not self.on or v.holding or not v.stamp or p.paused or v.nudge or v.leap or v._dim or time.monotonic() < v.mark[0] + 0.7:
+            return
+        now, self.lag = time.monotonic(), v.latency_ms / 1000
+        room = pos_ms - HALF_MS * speed + (now - when - self.delay) * 1000 * speed      # 지금 내 귀에 들려야 할 자리
+        self.diffs.append((v.line.at(v.heard_ms) - room) / speed)
+        if len(self.diffs) < TOLD:
+            return
+        d = sorted(self.diffs)[TOLD // 2]
+        self.off_ms = round(d)
+        if abs(d) >= NEAR_MS and abs(d) < FAR_MS:           # 그보다 크면 look이 처음부터 다시 맞춤
+            self._shift(-d)
+
+    def _shift(self, ms: float) -> None:
+        """내 PC의 소리를 ms만큼 앞으로(+) 뒤로(-)."""
+        v = self.voice
+        n = int(ms * v.rate / 1000)
+        if abs(ms) >= LEAP_MS:
+            v.leap = n
+        else:
+            v.nudge = n
+        self.diffs.clear()
+
+    def delay_changed(self, was_ms: int) -> None:
+        """막대를 움직임: 들으며 맞추는 것이라 바로."""
+        ms = was_ms - self.delay * 1000
+        if self.on and self.voice.began and not self.voice.holding and ms:
+            v = self.voice
+            v.leap, v.nudge = v.leap + v.nudge + int(ms * v.rate / 1000), 0
+            self.diffs.clear()
 
     def _mine(self, run: "ShareRun") -> bool:
         t = self.core.together
@@ -75,7 +127,8 @@ class Along:
         p = self.core.player
         p.speed, p.keep_pitch = run.speed, run.keep_pitch
         self.run, self.far = run, 0
-        self.voice = p.cue(run.track, pos_ms, pos_ms, when)
+        self.diffs.clear()
+        self.voice = p.cue(run.track, pos_ms, pos_ms, None if when is None else when + self.delay - self.lag)
         if run.phase == "paused":
             p.pause()
 
@@ -120,11 +173,12 @@ class Along:
             if c.player.paused != (run.phase == "paused"):
                 c.player.pause() if run.phase == "paused" else c.player.resume()
                 self.far = 0
+                self.diffs.clear()
                 return
         if run.phase != "live" or not run.now_moving or self.voice.holding or not self.voice.began:
             self.far = 0
             return
-        self.far = self.far + 1 if abs(c.player.position_ms - at) > FAR_MS * run.speed else 0
+        self.far = self.far + 1 if abs(c.player.position_ms - (at + (self.lag - self.delay) * 1000 * run.speed)) > FAR_MS * run.speed else 0
         if self.far >= FAR_N:
             log.info("통화방과 %.1f초 어긋나서 다시 맞춤", (c.player.position_ms - at) / 1000)
             self._cue(run, int(at), time.monotonic())

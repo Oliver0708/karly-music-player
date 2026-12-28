@@ -62,6 +62,8 @@ class Voice:
         self.mark = (0.0, 0)                     # 소리가 나기 시작한(멈췄다 다시 나온 것도) 시각과 그때까지 내보낸 샘플 수
         self.realign = False                     # 다시 틀 때 when에 맞춰 기다리거나 넘김
         self.nudge = 0                           # 더 건너뛸(+), 늘일(-) 샘플. 한 번에 1%씩
+        self.leap = 0                            # 한 번에 건너뛸(+), 쉬었다 이을(-) 샘플. 뚝 소리가 안 나게 앞 조각은 작아지고 뒤 조각은 커짐
+        self._dim = 0                            # 1: 작아져서 곧 뜀, 2: 뛰었고 이제 커짐
         self.began = False                       # 소리가 나가기 시작함
         self.db = 0.0                            # 소리 크기 맞추기: 이 곡 전체에 거는 크기(dB). 0이면 원음 그대로
 
@@ -93,6 +95,15 @@ class Voice:
         i = np.minimum(x.astype(np.int64), n - 2)
         f = (x - i).astype(np.float32)[:, None]
         return a[i] * (1 - f) + a[i + 1] * f, m
+
+    def dip(self, a):
+        """leap 앞뒤의 조각: 작아지거나 커짐. a가 없으면(무음 출력) 차례만 넘어감."""
+        way, self._dim = self._dim, 0 if self._dim == 2 else 1
+        if a is None:
+            return None
+        import numpy as np
+        ramp = np.linspace(0, 1, len(a), dtype=np.float32)
+        return a * (ramp if way == 2 else ramp[::-1])[:, None]
 
     @property
     def done(self) -> bool:
@@ -420,6 +431,8 @@ class LocalPlayer:
         broken = ""                                  # 링크 곡을 못 열었거나 도중에 끊김: ffmpeg가 남긴 말
         raw, due = b"", 0.0
         out = self._open_output(v)
+        if out is not None:
+            v.latency_ms = min(500.0, max(0.0, out.latency * 1000))
         try:
             if not v.go.is_set():                    # 겹칠 다음 곡: 첫 조각까지 받아 두고 신호를 기다림
                 raw = proc.stdout.read(BLOCK * bytes_per_frame)
@@ -454,6 +467,8 @@ class LocalPlayer:
                     v.realign = False
                     raw = self._line_up(v, proc, raw, bytes_per_frame, live)
                     continue
+                if v._dim == 1:
+                    raw = self._leap(v, proc, raw, bytes_per_frame, live, out)
                 self._maybe_cross(v)
                 raw = raw or proc.stdout.read(BLOCK * bytes_per_frame)
                 if not raw:
@@ -468,7 +483,9 @@ class LocalPlayer:
                 n = len(raw) // bytes_per_frame
                 if not v.stamp:                      # 소리가 막 나기 시작함(멈췄다 다시 나온 것도)
                     v.mark, v.db = (time.monotonic(), v.frames), self.level(v.track)
+                dip = bool(v.leap or v._dim)
                 if out is None:                      # 무음 출력: 재생 속도로 시간만 흐름
+                    dip and v.dip(None)
                     now = time.monotonic()           # 조금씩 늦게 깨어나도 밀리지 않게, 다음에 깰 시각을 이어서 셈
                     due = max(due or now, now - 1.0) + (v.shift(None, n)[1] if v.nudge else n) / v.rate
                     time.sleep(max(0.0, due - now))
@@ -480,6 +497,8 @@ class LocalPlayer:
                         a = a * g
                     if v.nudge:
                         a = v.shift(a, n)[0]
+                    if dip:
+                        a = v.dip(a)
                     if self.meter:
                         self._listen(a)
                     aim = self.level(v.track)
@@ -547,6 +566,28 @@ class LocalPlayer:
             raw = raw[cut * size:]
             with self._lock:
                 v.frames += cut
+        return raw
+
+    def _leap(self, v: Voice, proc, raw: bytes, size: int, live, out) -> bytes:
+        """v.leap만큼: +면 그만큼을 소리 내지 않고 넘기고, -면 그만큼 쉼(곡의 자리는 그대로)."""
+        n, v.leap, v._dim = v.leap, 0, 2
+        while n > 0 and live():
+            raw = raw or proc.stdout.read(BLOCK * size)
+            if not raw:
+                break
+            cut = min(len(raw) // size, n)
+            raw, n = raw[cut * size:], n - cut
+            with self._lock:
+                v.frames += cut
+        while n < 0 and live() and not self.paused:
+            k = min(BLOCK, -n)
+            if out is None:
+                time.sleep(k / v.rate)
+            else:
+                import numpy as np
+                out.write(np.zeros((k, CHANNELS), dtype=np.float32))
+            n += k
+            v.stamp = time.monotonic()
         return raw
 
     def _open_output(self, v: Voice):

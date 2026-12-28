@@ -20,7 +20,7 @@ import aiohttp
 
 from . import APP_VERSION, agree, front, genres, media, news, paths, related, search, speaker, sponsor, taste, themes, updater, winapp
 from .access import WHY, Access
-from .along import Along
+from .along import DELAY_MAX, Along
 from .cache import ImageCache, emoji_url
 from .days import Days
 from .gate import MANY_FAILS, SHARE_REASONS, GateLink, ShareRun, device_name, stop_text
@@ -2045,6 +2045,7 @@ class Core:
         self.together["run"] = run
         run.on_load = lambda pos: self.along.load(run, pos)
         run.on_begin = lambda pos, when: self.along.begin(run, pos, when)
+        run.on_tell = lambda pos, when: self.along.tell(run, pos, when)
         run.start()
         asyncio.create_task(self._after_run(run))
         self.emit("together", self._together_public())
@@ -2675,7 +2676,12 @@ class Core:
                 or len(str(changes.get("emoji_used") or "")) > 6000 \
                 or not re.fullmatch(r"[0-9a-z,]{0,4000}", str(changes.get("chat_sound_off") or "")):
             return {"ok": False, "message": "고를 수 없는 값이에요."}
+        if "hear_delay_ms" in changes and (type(changes["hear_delay_ms"]) is not int or not 0 <= changes["hear_delay_ms"] <= DELAY_MAX):
+            return {"ok": False, "message": "고를 수 없는 값이에요."}
+        late = round(self.along.delay * 1000)
         self.settings.update(changes)
+        if "hear_delay_ms" in changes:
+            self.along.delay_changed(late)
         self.player.set_volume(self.settings.get("volume"))
         self._set_presence()
         if "related" in changes:

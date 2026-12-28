@@ -331,7 +331,8 @@
       <div class="pane" id="set-party" data-pane="party" data-name="다 같이 듣기" hidden>
         <h3 class="pane-h">다 같이 듣기</h3>
         <div class="card sect"><h4>듣는 동안</h4>
-          <div class="si"><label class="check sw-row" for="s-hear_while_sharing"><span class="ck"><b id="n-hear_while_sharing">내 PC에서도 원음으로 듣기</b><small>통화방 소리와 거의 같이 나와요. 조금 어긋날 수 있어요</small></span><input type="checkbox" id="s-hear_while_sharing" aria-labelledby="n-hear_while_sharing"></label></div>
+          <div class="si"><label class="check sw-row" for="s-hear_while_sharing"><span class="ck"><b id="n-hear_while_sharing">내 PC에서도 원음으로 듣기</b><small>칼리가 트는 자리에 맞춰 같이 나와요</small></span><input type="checkbox" id="s-hear_while_sharing" aria-labelledby="n-hear_while_sharing"></label></div>
+          <div class="si" id="hear-late" data-words="싱크 지연 밀림 어긋남 메아리" hidden><label for="s-hear_delay_ms">통화방 소리와 맞추기</label><div class="field fade"><input id="s-hear_delay_ms" type="range" min="0" max="1500" step="20" value="200"><output id="late-num" for="s-hear_delay_ms">0.20초</output><button type="button" class="btn ghost small" data-act="late_start">처음대로</button></div><p class="muted small">두 소리가 겹쳐 들리면 막대를 조금씩 옮겨 보세요. 내 PC 소리가 먼저 들리면 오른쪽으로요. <button type="button" class="why" aria-expanded="false">자세히</button></p><p class="muted small why-t" hidden>원음만 듣고 싶으면 디스코드 통화방에서 칼리를 오른쪽 클릭하고 음소거를 누르세요. 나한테만 안 들리고 친구들은 그대로 들어요. 통화방 소리가 늦는 정도는 사람마다 달라서 한 번은 귀로 맞춰야 해요.</p></div>
           <div class="si"><label class="check sw-row" for="s-resume_after_share"><span class="ck"><b id="n-resume_after_share">끝나면 듣던 자리부터 이어 듣기</b><small>서버 재생이나 같이 듣기를 끝냈을 때예요. 끄면 그 자리에 멈춰 있어요</small></span><input type="checkbox" id="s-resume_after_share" aria-labelledby="n-resume_after_share"></label></div>
         </div>
         <div class="card sect"><h4>내 PC에만 있는 곡</h4>
