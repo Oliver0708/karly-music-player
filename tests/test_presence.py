@@ -64,5 +64,11 @@ check("띄움", until(lambda: any(c[0] == "update" for c in calls)) and p.status
 check("곡 이름(한 글자여도), 가수, 끝나는 시각", len(a["details"]) == 2 and a["details"].startswith("가") and a["state"].startswith("하늘정원 · ") and a["end"] - a["start"] == 200 and a["activity_type"] == 2 and "large_text" not in a)
 p.show("가", "하늘정원", 30000, 200000, False, paused=True); check("멈추면 시각 없이", until(lambda: "start" not in [c[1] for c in calls if c[0] == "update"][-1])); p.clear(); check("곡이 없으면 지움", until(lambda: ("clear",) in calls))
 calls.clear(); p.configure(cid, False); check("끄면 바로 지우고 끊음", until(lambda: ("close",) in calls and p.status == "off")); p.show("나나", "", 0, 0, True); time.sleep(.2); check("꺼 두면 아무것도 안 보냄", not any(c[0] == "update" for c in calls))
-alive[0] = False; p.configure(cid, True); check("디스코드가 꺼져 있으면 조용히 기다림", until(lambda: p.status == "no_discord")); alive[0] = True; p.show("다다", "", 0, 0, True); check("켜지면 다시", until(lambda: any(c[0] == "update" and "칼리로 다 같이" in c[1]["state"] for c in calls)))
+P.AGAIN_S = .1; alive[0] = False; p.configure(cid, True); check("디스코드가 켜져 있는데 안 이어지면 꺼져 있다고 하지 않음", until(lambda: p.status == "no_answer"))
+(run / "discord-ipc-0").unlink(); p._wake.set(); check("디스코드가 꺼져 있으면 조용히 기다림", until(lambda: p.status == "no_discord")); (run / "discord-ipc-0").write_text(""); alive[0] = True; p.show("다다", "", 0, 0, True); check("켜지면 다시", until(lambda: any(c[0] == "update" and "칼리로 다 같이" in c[1]["state"] for c in calls)))
+real = RPC.update; miss = [1]
+def once(self, **k):
+    if miss: miss.pop(); raise ConnectionError("한 번 끊김")
+    real(self, **k)
+RPC.update = once; calls.clear(); p.show("라라", "", 0, 0, False); check("한 번 끊긴 것은 곧 다시 이어지고, 그동안 다른 말을 안 함", until(lambda: any(c[0] == "update" for c in calls)) and p.status == "on" and ("close",) in calls); RPC.update = real
 p.configure("", True); check("ID가 없으면 쉼", until(lambda: p.status == "no_id")); p.shutdown()

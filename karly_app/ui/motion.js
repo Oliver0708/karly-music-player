@@ -203,16 +203,17 @@ function step() {                                                               
 }
 
 // ---- 날아가는 커버: 늘 하나뿐. 가로와 세로의 빠르기가 달라 휘어지고, 닿는 순간의 레코드 각도로 돌아서 붙음
-const F = {el: null, t: null, hide: null, give: null, old: null};      // old: 날아온 것이 닿을 때까지 새 커버를 덮고 있는 옛 커버. 못 닿고 끊겨도 반드시 걷어야 함
-function flyOff() { drop(F.t); drop(F.give); F.t = F.give = null; F.el?.remove(); if (F.hide) F.hide.style.opacity = ""; F.old?.remove(); F.el = F.hide = F.old = null; }
+const F = {el: null, t: null, hide: null, give: null, old: null, back: null};      // old: 날아온 것이 닿을 때까지 새 커버를 덮고 있는 옛 커버. 못 닿고 끊겨도 반드시 걷어야 함
+function flyOff() { drop(F.t); drop(F.give); F.t = F.give = null; F.el?.remove(); if (F.hide) F.hide.style.opacity = ""; F.old?.remove(); F.back?.(); F.el = F.hide = F.old = F.back = null; }
 // 돌고 있는 레코드의 라벨은 둘러싼 네모가 45도에서 1.41배까지 커짐: 도는 각도만큼 되돌려 진짜 크기를 셈
 const rectOf = (n) => { const r = n.getBoundingClientRect(), t = (parseFloat(getComputedStyle(n).rotate) || 0) * Math.PI / 180; return {x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width / (Math.abs(Math.cos(t)) + Math.abs(Math.sin(t)))}; };
-function fly(src, from, to, {round, hide, onto, was, ms = 400, land}) {      // hide: 닿을 때까지 숨길 칸 / onto: 그대로 있다가, 위에 내려앉으면 살짝 눌리는 칸
-  flyOff(); const w = Math.max(from.w, to.w), X = F.el = el("div", {class: "flyx", "aria-hidden": "true"}), Y = el("div", {class: "flyx"}), C = el("div", {class: "fly"}, typeof src === "string" ? el("img", {src, alt: ""}) : null), dot = el("i"); if (typeof src !== "string") C.style.background = src.bg; C.append(dot); Y.append(C); X.append(Y); document.body.append(X); C.style.width = C.style.height = `${w}px`; C.style.margin = `${-w / 2}px`;
+// 채팅이나 메뉴가 화면을 덮고 있으면(S.peek) 날리지 않음: 그 위로 지나감. 날렸으면 true
+function fly(src, from, to, {round, hide, onto, was, ms = 400, land, back}) {      // hide: 닿을 때까지 숨길 칸 / onto: 그대로 있다가, 위에 내려앉으면 살짝 눌리는 칸 / back: 닿았든 끊겼든 되돌릴 것
+  flyOff(); F.back = back || null; if (S.peek) { flyOff(); return false; } const w = Math.max(from.w, to.w), X = F.el = el("div", {class: "flyx", "aria-hidden": "true"}), Y = el("div", {class: "flyx"}), C = el("div", {class: "fly"}, typeof src === "string" ? el("img", {src, alt: ""}) : null), dot = el("i"); if (typeof src !== "string") C.style.background = src.bg; C.append(dot); Y.append(C); X.append(Y); document.body.append(X); C.style.width = C.style.height = `${w}px`; C.style.margin = `${-w / 2}px`;
   const sq = `${Math.min(50, 13 * U.r)}%`, r0 = was ? "50%" : sq, r1 = round ? "50%" : sq, slow = ms / 400, due = onto ? ms : ms * 1.12; C.style.borderRadius = r1; run(C, {borderRadius: [r0, r1]}, {duration: 240}); run(dot, {opacity: round ? [0, 0, 1] : [1, 0]}, {duration: round ? ms : 160}); dot.style.opacity = round ? 1 : 0;
   mv(X, "translate").set([from.x, 0]).to([to.x, 0], {r: .33 * slow}); mv(Y, "translate").set([0, from.y]).to([0, to.y], {r: .26 * slow}); mv(C, "scale").set(from.w / w).to(to.w / w, {r: .31 * slow}); mv(C, "rotate").set(was ? near(disc.now()[0]) : 0).to(round && plate() ? near(disc.at((disc.l ? (disc.l.currentTime || 0) / 1000 : 0) + due / 1000 / U.sp)[0]) : 0, {r: .37 * slow});
   if (onto) { run(C, {opacity: [1, 1, 0], offset: [0, .8, 1]}, {duration: ms}); F.give = soon(ms * .8, () => mv(onto, "scale").to(1, {v: -3.2, r: .32, z: .5})); }
-  if (hide) { hide.style.opacity = 0; F.hide = hide; } F.t = soon(due, () => { flyOff(); land?.(); });      // due: 스프링이 1점 안으로 가라앉은 뒤에 진짜 커버로 바꿔야 튀지 않음
+  if (hide) { hide.style.opacity = 0; F.hide = hide; } F.t = soon(due, () => { flyOff(); land?.(); }); return true;      // due: 스프링이 1점 안으로 가라앉은 뒤에 진짜 커버로 바꿔야 튀지 않음
 }
 const coverOf = () => { const i = $("cover-img"); return i.hidden || !i.getAttribute("src") ? {bg: $("cover-label").style.background || "#22202c"} : i.getAttribute("src"); };
 // 메뉴를 옮길 때: 지금 곡의 커버가 레코드에서 목록의 그 줄(없으면 재생바의 커버 위)로, 돌아올 때는 거꾸로
@@ -221,7 +222,7 @@ const flat = (v) => ["now", "queue", "pick", "find", "mine", "library"].includes
 const bare = () => { for (const n of document.querySelectorAll("#cover-label .was")) n.remove(); };
 function leave(v, from) { flyOff(); bare(); if (v === from || !on("cover") || !flat(v) || !flat(from) || v !== "now" && from !== "now" || !cur() || S.snap?.video?.on) return null; let x = null; guard("cover", () => { const n = from === "now" ? $("cover-label") : here(from); if (n?.offsetParent) x = {from: rectOf(n), src: coverOf(), round: from === "now" && taste("now_shape") === "record"}; }); return x; }
 function arrive(x, v) {
-  if (v === "now") { const l = $("cover-label"); if (!l.offsetParent) return; bare(); const kids = [...l.children]; for (const k of kids) k.style.opacity = 0; const back = l.style.background; F.back = () => { for (const k of kids) k.style.opacity = ""; }; return fly(x.src, x.from, rectOf(l), {round: taste("now_shape") === "record", hide: l, land: () => { F.back(); play("rec", () => mv(l, "scale").to(1, {v: -.9, r: .26, z: .55})); }}); }
+  if (v === "now") { const l = $("cover-label"); if (!l.offsetParent) return; bare(); const kids = [...l.children]; flyOff(); for (const k of kids) k.style.opacity = 0; return fly(x.src, x.from, rectOf(l), {round: taste("now_shape") === "record", hide: l, back: () => { for (const k of kids) k.style.opacity = ""; }, land: () => { play("rec", () => mv(l, "scale").to(1, {v: -.9, r: .26, z: .55})); }}); }
   const n = here(v); if (n) fly(x.src, x.from, rectOf(n), {was: x.round, [n === $("bar-cover") ? "onto" : "hide"]: n});
 }
 fix.cover = () => { flyOff(); bare(); still($("bar-cover")); for (const k of $("cover-label").children) k.style.opacity = ""; };
@@ -243,7 +244,7 @@ function song(x, t) {
 }
 function coverIn(x, t) {                                                          // 옛 커버를 새 커버 위에 한 장 덮어 두고, 날아온 것이 닿으면(아니면 바로) 걷음
   const l = $("cover-label"); if (!l.offsetParent) return; const old = typeof x.src === "string" ? el("img", {class: "was", src: x.src, alt: ""}) : el("i", {class: "was"}); if (typeof x.src !== "string") old.style.background = x.src.bg; l.append(old);
-  const off1 = (r) => mv(old, "opacity").to(0, {r, done: () => old.remove()}), src = t.cover && imgSrc(t.cover); if (x.card && src && !SONG.light) { mv(old, "opacity").to(.35, {r: .5}); fly(src, x.card, rectOf(l), {round: taste("now_shape") === "record", ms: 500, land: () => { mv(l, "scale").to(1, {v: -1.1, r: .3, z: .5}); }}); F.old = old; } else off1(.4);
+  const off1 = (r) => mv(old, "opacity").to(0, {r, done: () => old.remove()}), src = t.cover && imgSrc(t.cover); if (x.card && src && !SONG.light && fly(src, x.card, rectOf(l), {round: taste("now_shape") === "record", ms: 500, land: () => { mv(l, "scale").to(1, {v: -1.1, r: .3, z: .5}); }})) { mv(old, "opacity").to(.35, {r: .5}); F.old = old; } else off1(.4);
 }
 function words(h) { const t = h.textContent, bits = t.split(" "); if (bits.length > 24) return [h]; const out = []; h.replaceChildren(...bits.flatMap((w, i) => { const s = el("span", {class: "word", text: w}); out.push(s); return i ? [" ", s] : [s]; })); return out; }
 function plain(h) { if (h.querySelector(".word")) h.textContent = h.textContent; }

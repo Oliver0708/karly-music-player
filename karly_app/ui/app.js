@@ -1183,9 +1183,9 @@ function renderConn() {
   if (s.party?.role || tg) {}                                                    // 같이 듣는 칸(live-box)이 대신 보여 줌
   else if (st === "online") line.append(el("span", {class: "dot ok"}), document.createTextNode("칼리 대기 중"));
   else line.append(el("span", {class: "dot " + (st === "connecting" ? "warn" : "bad")}), document.createTextNode(graceText(s.access) || s.conn.message || ""));
-  const pres = {on: "디스코드 프로필에 듣는 곡 표시 중", no_discord: "디스코드 앱이 꺼져 있어 상태를 못 띄워요",
+  const pres = {on: "디스코드 프로필에 듣는 곡 표시 중", no_discord: "디스코드 앱이 꺼져 있어 상태를 못 띄워요", no_answer: "디스코드와 이어지지 않아 상태를 못 띄워요",
     no_id: "", off: ""};
-  $("conn-presence").textContent = pres[s.presence] || ""; $("conn-presence").hidden = !pres[s.presence];      // 앱 ID가 없는 것은 쓰는 사람의 탓이 아니라서 말하지 않음
+  $("conn-presence").textContent = pres[s.presence] || ""; $("conn-presence").title = s.presence === "no_answer" ? "디스코드를 껐다 켜면 이어질 때가 많아요. 관리자 권한으로 켠 디스코드에는 이어지지 않아요." : ""; $("conn-presence").hidden = !pres[s.presence];      // 앱 ID가 없는 것은 쓰는 사람의 탓이 아니라서 말하지 않음
   askPresence();
 }
 // 디스코드 프로필에 듣는 곡을 보일지 처음 한 번만 물어봄. 창을 보고 있고 다른 창이 안 떠 있을 때. 5초 넘게 보였으면 물어본 것으로 적어서, 답 없이 앱을 꺼도 다시 안 물음(안 보이는 채로)
@@ -2425,7 +2425,7 @@ const ACTIONS = {
   adv_edit: () => setAdv(true), adv_cancel: () => setAdv(false),
   adv_save: async () => { const ch = {}; for (const k of ADV_KEYS) ch[k] = $(`s-${k}`).value;
     const r = await call("save_settings", {changes: ch}); if (r.ok) setAdv(false); toast(r.ok ? "저장했어요." : r.message); },
-  slim_more: () => togglePanel("side"), slim_chat: () => { S.peek = "aside"; applyPanels(); },
+  slim_more: () => togglePanel("side"), slim_chat: () => { MO.flyOff(); S.peek = "aside"; applyPanels(); },
   beside: async () => { const small = !!S.snap.app.beside?.small; openMore(false); if (S.peek) { S.peek = null; applyPanels(); } const r = await call("beside", {on: !small}); if (!r.ok) toast(r.message); },
   beside_again: async () => { S.peek = null; applyPanels(); const r = await call("beside", {on: true}); if (!r.ok) toast(r.message); },
   fold_side: () => togglePanel("side"), fold_aside: () => togglePanel("aside"),

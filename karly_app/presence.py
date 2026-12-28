@@ -16,6 +16,7 @@ from typing import Optional
 from .names import SHORT, fit
 
 log = logging.getLogger("karly.presence")
+ANSWER_S, AGAIN_S = 10.0, 2.0     # 이어질 때 대답을 기다리는 시간, 처음 안 됐을 때 다시 해 보기까지
 
 
 def near() -> bool:
@@ -39,7 +40,7 @@ class Presence:
         self.client_id = ""
         self.enabled = False
         self.asking = False          # 아직 안 물어봄: 디스코드가 켜져 있고 곡이 나오면 status가 ask(화면이 한 번 물어봄)
-        self.status = "off"          # off | ask | no_id | no_discord | on
+        self.status = "off"          # off | ask | no_id | no_discord(꺼져 있음) | no_answer(켜져 있는데 안 이어짐) | on
         self._rpc = None
         self._want: Optional[dict] = None
         self._lock = threading.Lock()
@@ -71,47 +72,63 @@ class Presence:
         self._wake.set()
 
     def _close(self) -> None:
-        if self._rpc is not None:
+        for name in ("clear", "close") if self._rpc is not None else ():      # 지우지 못해도 끊기는 함
             try:
-                self._rpc.clear()
-                self._rpc.close()
+                getattr(self._rpc, name)()
             except Exception:
                 pass
         self._rpc = None
 
+    @staticmethod
+    def _connect(cid: str):
+        import asyncio
+
+        from pypresence import Presence as RPC
+
+        class Line(RPC):
+            async def handshake(self):                      # 받기만 하고 대답이 없으면 끝없이 기다리던 것
+                await asyncio.wait_for(super().handshake(), ANSWER_S)
+                self.sock_reader.read = self.sock_reader.readexactly      # 긴 대답이 나뉘어 오면 앞부분만 읽고 틀렸다고 하던 것
+        rpc = Line(cid)
+        rpc.connect()
+        return rpc
+
     def _loop(self) -> None:
         import asyncio
         asyncio.set_event_loop(asyncio.new_event_loop())      # pypresence가 스레드 안에서 루프를 씀
-        last = None
+        last, missed, said = None, 0, ""
         while not self._stop:
-            self._wake.wait(15)
+            self._wake.wait(AGAIN_S if missed == 1 else 15)
             self._wake.clear()
             with self._lock:
                 cid, enabled, want, asking = self.client_id, self.enabled, self._want, self.asking
             if not enabled:
                 self._close()
-                self.status, last = "ask" if asking and cid and want and near() else "off", None
+                self.status, last, missed = "ask" if asking and cid and want and near() else "off", None, 0
                 continue
             if not cid:
                 self.status = "no_id"
                 continue
             try:
                 if self._rpc is None:
-                    from pypresence import Presence as RPC
-                    rpc = RPC(cid)
-                    rpc.connect()
-                    self._rpc, last = rpc, None
+                    self._rpc, last = self._connect(cid), None
                 if want != last:
                     if want is None:
                         self._rpc.clear()
                     else:
                         self._rpc.update(**self._activity(want))
                     last = want
-                self.status = "on"
-            except Exception as e:             # 디스코드 앱이 꺼져 있음 등: 15초 뒤 다시
-                log.info("presence unavailable: %s", e)
-                self._rpc = None
-                self.status = "no_discord"
+                self.status, missed, said = "on", 0, ""
+            except Exception as e:             # 디스코드 앱이 꺼져 있음 등. 켜져 있으면 곧 한 번 더, 그다음부터는 15초마다
+                here, why, missed = near(), f"{type(e).__name__} {e}", missed + 1
+                if why != said:                # 같은 까닭을 15초마다 적지 않음
+                    log.info("디스코드 상태를 못 띄움(디스코드 %s): %s", "켜져 있음" if here else "꺼져 있음", why)
+                said = why
+                self._close()
+                if not here:
+                    self.status = "no_discord"
+                elif missed > 1:
+                    self.status = "no_answer"
         self._close()
 
     @staticmethod
