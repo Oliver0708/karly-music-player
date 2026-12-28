@@ -160,8 +160,8 @@ function renderNow() {
     if (tg) b.append(el("span", {class: "badge", text: s.settings.hear_while_sharing ? "통화방과 내 PC에서 재생 중" : "통화방에서 재생 중"}));
     else if (s.player.playing && s.player.fading) b.append(el("span", {class: "badge", text: "앞 곡과 겹치는 중"}));
     else if (s.player.playing) b.append(el("span", {class: "badge", text: s.player.null_output ? "소리 장치가 없어 소리 없이 재생 중" :
-      (t.hires && s.player.out_rate && s.player.out_rate < (t.sample_rate || 0) ? `장치가 ${s.player.out_rate / 1000}kHz까지라 바꿔서 재생 중` : t.kind === "stream" ? "같이 듣는 사람이 보내 주는 소리" : (s.player.speed || 1) !== 1 ? "내 PC에서 재생 중" : s.player.even_db ? "소리 크기 맞춤" : "원음 그대로 재생 중")}));
-    else later((s.player.speed || 1) !== 1 ? "내 PC에서 재생 중" : s.player.even_db ? "소리 크기 맞춤" : "원음 그대로 재생 중");
+      (t.hires && s.player.out_rate && s.player.out_rate < (t.sample_rate || 0) ? `장치가 ${s.player.out_rate / 1000}kHz까지라 바꿔서 재생 중` : t.kind === "stream" ? "같이 듣는 사람이 보내 주는 소리" : (s.player.speed || 1) !== 1 ? "내 PC에서 재생 중" : s.settings.even ? "소리 크기 맞춤" : "원음 그대로 재생 중")}));
+    else later((s.player.speed || 1) !== 1 ? "내 PC에서 재생 중" : s.settings.even ? "소리 크기 맞춤" : "원음 그대로 재생 중");
   }
   if (t && (s.player.speed || 1) !== 1) b.append(el("span", {class: "badge fmt", text: `${s.player.speed}배속${s.player.keep_pitch === false ? " · 음정도 같이" : ""}`}));
   if (t && t.skips?.length && s.settings.skip_sponsors) b.append(el("span", {class: "badge extra", text: `광고 구간 ${t.skips.length}곳 건너뜀`}));
