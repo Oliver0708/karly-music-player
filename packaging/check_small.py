@@ -171,7 +171,8 @@ def look(exe):
     frames(w, "끝", 8, 0.066); w.see("설치 완료", 100); time.sleep(2); w.shot("08-끝"); w.press("나중에"); until(lambda: w.p.poll() is not None, 10)
     if S.shots:                                              # 찍은 것을 짧은 영상으로(깐 앱의 ffmpeg로)
         for d, fps in (("움직임", 10), ("끝", 15)):
-            subprocess.run([str(HERE.app / "_internal/karly_app/bin/ffmpeg.exe"), "-loglevel", "error", "-framerate", str(fps), "-i", str(S.shots / d / "%04d.jpg"), "-c:v", "libx264", "-crf", "24", "-pix_fmt", "yuv420p", str(S.shots / f"{d}.mp4")])
+            print("  ", d, len(list((S.shots / d).glob("*"))), "장", flush=True)
+            subprocess.run([str(HERE.app / "_internal/karly_app/bin/ffmpeg.exe"), "-y", "-loglevel", "error", "-framerate", str(fps), "-i", str(S.shots / d / "%04d.jpg"), "-c:v", "libx264", "-crf", "24", "-pix_fmt", "yuv420p", str(S.shots / f"{d}.mp4")])
             shutil.rmtree(S.shots / d)
     clean()
 

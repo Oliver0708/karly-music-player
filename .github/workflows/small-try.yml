@@ -38,6 +38,15 @@ jobs:
         run: |
           python -m pip install -q pythonnet keyring
           powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }" | Out-Null
+          # 윈도우의 백신을 켜 둔 채로(구름에 묻기까지) 받은 파일처럼 표시를 붙여서 켜 봄
+          if ("${{ matrix.what }}" -eq "fresh") {
+            Set-MpPreference -DisableRealtimeMonitoring $false -MAPSReporting Advanced -SubmitSamplesConsent NeverSend -CloudBlockLevel High -DisableBlockAtFirstSeen $false -PUAProtection Enabled; Update-MpSignature -ErrorAction SilentlyContinue
+            Get-MpPreference | Select-Object -ExpandProperty ExclusionPath | ForEach-Object { Remove-MpPreference -ExclusionPath $_ }
+            Set-Content -Path "dist\Karly-Music-Player.exe" -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"; Start-Sleep 5
+            Get-MpComputerStatus | Format-List RealTimeProtectionEnabled, BehaviorMonitorEnabled, IoavProtectionEnabled, AntivirusSignatureLastUpdated, AMRunningMode
+            foreach ($n in "", "-full") { & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$PWD\dist\Karly-Music-Player$n.exe" -DisableRemediation; "defender$n`: $LASTEXITCODE" }
+          }
           python packaging/check_small.py dist --shots shots ${{ matrix.what }}; $r = $LASTEXITCODE
+          if ("${{ matrix.what }}" -eq "fresh") { $d = @(Get-MpThreatDetection); "백신이 잡은 것: $($d.Count)"; $d | Format-List }
           if (Test-Path shots) { Get-ChildItem shots -File | ForEach-Object { "@@ " + $_.Name; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -split '(.{4000})' | Where-Object { $_ }; "@@ end" } }
           exit $r

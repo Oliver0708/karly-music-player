@@ -1,5 +1,5 @@
 // 받고 까는 동안의 화면: 위에는 도는 레코드와 앱 소개, 아래에는 진행 칸. 그림은 slides.txt(길로 그린 것)와 셈으로 그린 레코드라 사진이 없음
-// 가볍게: 레코드의 빛은 한 번만 그려 두고 가운데 이름표만 돌림(초에 30번). 윈도우에서 움직임을 꺼 뒀으면 막대만 움직임
+// 가볍게: 레코드의 빛은 한 번만 그려 두고 가운데 이름표만 돌림(초에 20~30번). 윈도우에서 움직임을 꺼 뒀으면 막대만 움직임
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -71,13 +71,13 @@ namespace Karly
         // 레코드 한 장. 가운데 이름표만 turn으로 돎
         Canvas Record(double radius, out RotateTransform turn)
         {
-            double k = radius / 196, m = PresentationScale();
+            double k = radius / 196, m = VisualTreeHelper.GetDpi(this).DpiScaleX;
             var c = new Canvas { Width = radius * 2, Height = radius * 2 };
             var img = new Image { Width = radius * 2, Height = radius * 2, Source = Vinyl.Draw(radius, m) };
-            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.Linear);      // 화면의 점에 꼭 맞게 그려서 늘일 일이 거의 없음(고운 늘이기는 느림)
             c.Children.Add(img);
             turn = new RotateTransform(0, 70, 70);
-            var label = new Canvas { Width = 140, Height = 140, RenderTransform = turn, CacheMode = new BitmapCache(m * k * 1.5) };
+            var label = new Canvas { Width = 140, Height = 140, RenderTransform = turn, CacheMode = new BitmapCache(m * k) };
             label.Children.Add(new Ellipse { Width = 140, Height = 140, Fill = new LinearGradientBrush(Color.FromRgb(0xC9, 0xB0, 0xFF), Color.FromRgb(0x6E, 0x5C, 0xF2), 50) });
             label.Children.Add(new Path { Stroke = B("#F6F3FF"), StrokeThickness = 12.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Data = Geometry.Parse("M34,54 V86 M58.5,32 V108 M83,44 V96 M106,55 V85") });
             var box = new Canvas { Width = 140, Height = 140, LayoutTransform = new ScaleTransform(k, k) };
@@ -91,11 +91,8 @@ namespace Karly
             return c;
         }
 
-        double PresentationScale()
-        {
-            var s = PresentationSource.FromVisual(this);
-            return s != null && s.CompositionTarget != null ? Math.Max(1, s.CompositionTarget.TransformToDevice.M11) : 1.5;
-        }
+        // 그래픽 카드가 없는 컴퓨터에서는 덜 자주 그림
+        static readonly int Frames = RenderCapability.Tier >> 16 == 0 ? 20 : 30;
 
         // 천천히 돌기 시작하고, 멈출 때는 미끄러지다 멈춤
         static void Turn(RotateTransform t, bool on)
@@ -104,13 +101,13 @@ namespace Karly
             const double speed = 60;                                                  // 1초에 60도
             double now = t.Angle % 360;
             var a = new DoubleAnimation(now, now + speed * (on ? .6 : .55), TimeSpan.FromSeconds(1.2)) { EasingFunction = new QuadraticEase { EasingMode = on ? EasingMode.EaseIn : EasingMode.EaseOut } };
-            Timeline.SetDesiredFrameRate(a, 30);
+            Timeline.SetDesiredFrameRate(a, Frames);
             if (on) a.Completed += (_, e) =>
             {
                 double from = now + speed * .6;
                 if (Math.Abs(t.Angle - from) > .5) return;                            // 그 사이 멈추라고 했음
                 var go = new DoubleAnimation(from, from + 360, TimeSpan.FromSeconds(360 / speed)) { RepeatBehavior = RepeatBehavior.Forever };
-                Timeline.SetDesiredFrameRate(go, 30); t.BeginAnimation(RotateTransform.AngleProperty, go);
+                Timeline.SetDesiredFrameRate(go, Frames); t.BeginAnimation(RotateTransform.AngleProperty, go);
             };
             t.BeginAnimation(RotateTransform.AngleProperty, a);
         }
