@@ -1,0 +1,27 @@
+name: setup      # 설치 파일만 빨리 봄(0.2.1의 앱을 넣어서). 앱 파일이나 릴리스를 만들지 않음
+on:
+  push: {branches: [one-exe]}
+permissions:
+  contents: read
+jobs:
+  go:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env: {PYTHONUTF8: "1"}
+    strategy:
+      fail-fast: false
+      matrix: {what: ["fresh remove", "over", "cut", "full korean", "view2"]}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - shell: pwsh
+        run: |
+          python -m pip install -q pythonnet keyring
+          Invoke-WebRequest https://github.com/${{ github.repository }}/releases/download/v0.2.1/Karly-Music-Player-windows.zip -OutFile old.zip
+          Expand-Archive old.zip d
+          python -c "import sys; sys.path.insert(0, 'packaging'); import build_setup as b; b.VERSION = '0.2.1'; sys.argv = ['x', 'd/Karly Music Player']; b.main()"; if ($LASTEXITCODE) { exit 1 }
+          powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }"
+          python packaging/check_setup.py d/Karly-Music-Player.exe --shots shots ${{ matrix.what }}; $r = $LASTEXITCODE
+          if (Test-Path shots) { Get-ChildItem shots | ForEach-Object { "@@ " + $_.Name; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -split '(.{4000})' | Where-Object { $_ }; "@@ end" } }
+          exit $r
