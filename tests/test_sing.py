@@ -15,6 +15,7 @@ FAKE = '''
 import os, sys, threading, time, types
 import numpy as np
 AIR, MARK = np.zeros(48000 * 4, np.float32), os.environ.get("FAKE_MARK", "")
+API = "Windows WASAPI" if sys.platform == "win32" else "ALSA"
 DEV = [dict(name="USB 마이크", hostapi=0, index=0, max_input_channels=1, max_output_channels=0, default_samplerate=48000.0), dict(name="헤드폰 (USB)", hostapi=0, index=1, max_input_channels=0, max_output_channels=2, default_samplerate=48000.0), dict(name="AirPods Pro", hostapi=0, index=2, max_input_channels=1, max_output_channels=2, default_samplerate=48000.0)]
 class S:
     def __init__(s, **k):
@@ -38,7 +39,7 @@ class S:
     stop = close = abort
 class InputStream(S): pass
 class OutputStream(S): pass
-sd = types.SimpleNamespace(InputStream=InputStream, OutputStream=OutputStream, query_devices=lambda i=None: DEV if i is None else DEV[i], query_hostapis=lambda i=None: [dict(name="ALSA", default_input_device=0, default_output_device=1)] if i is None else dict(name="ALSA", default_input_device=0, default_output_device=1), _terminate=lambda: None, _initialize=lambda: None)
+sd = types.SimpleNamespace(InputStream=InputStream, OutputStream=OutputStream, query_devices=lambda i=None: DEV if i is None else DEV[i], query_hostapis=lambda i=None: [dict(name=API, default_input_device=0, default_output_device=1)] if i is None else dict(name=API, default_input_device=0, default_output_device=1), _terminate=lambda: None, _initialize=lambda: None)
 sys.modules["sounddevice"] = sd
 '''
 

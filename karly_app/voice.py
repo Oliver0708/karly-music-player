@@ -454,7 +454,7 @@ class Desk:
                 sd._terminate(); sd._initialize()                   # 새로 꽂은 것도 보이게
             except Exception:
                 pass
-        way = ways(sd)[0]
+        way = next(iter(ways(sd)), ("none", None, {}))
         blue = mac_blue() if sys.platform == "darwin" else set()
         kind = lambda n: "bt" if n in blue else kind_of(n)
         rows = [x for x in sd.query_devices() if way[1] is None or x["hostapi"] == way[1]]
