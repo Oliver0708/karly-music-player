@@ -6,7 +6,7 @@ jobs:
   go:
     strategy:
       fail-fast: false
-      matrix: {include: [{os: macos-15-intel, what: "look load"}, {os: macos-26, what: "look load"}]}
+      matrix: {include: [{os: macos-14, what: "fresh cancel over marked"}, {os: macos-14, what: "look resume race load"}]}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env: {PYTHONUTF8: "1", KARLY_QUICK: "1", OLD_APP: "1"}
