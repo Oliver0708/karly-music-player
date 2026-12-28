@@ -1,6 +1,9 @@
 """진짜 창을 최소화했다 꺼냈을 때 레코드가 이어서 도는지, 날아온 커버의 크기가 라벨과 같은지. python packaging/check_spin.py"""
 import json, os, re, subprocess, sys, tempfile, threading, time
 import webview
+if sys.platform == "win32":
+    import ctypes
+    ctypes.windll.user32.SystemParametersInfoW(0x1043, 0, ctypes.c_void_p(1), 3)       # 시험 컴퓨터는 창의 움직임이 꺼져 있음
 app = subprocess.Popen([sys.executable, "-u", "-m", "karly_app", "--browser"], stdout=subprocess.PIPE, text=True, encoding="utf-8", env={**os.environ, "KARLY_HOME": tempfile.mkdtemp(), "PYTHONUTF8": "1"}); url = ""
 for line in app.stdout:
     if m := re.search(r"http://\S+", line): url = m[0]; break
