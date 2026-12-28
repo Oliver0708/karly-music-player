@@ -1,18 +1,36 @@
-name: mac-try      # 검사 도구가 왜 멈추는지 보는 것
+name: mac-try      # 맥의 작은 설치 파일을 만드는 동안만 쓰는 것(가지 small-setup). 0.2.2의 앱으로 빨리 묶어서 봄
 on:
-  push: {branches: [small-setup], paths: [".github/workflows/mac-try.yml"]}
+  push: {branches: [small-setup], paths: ["packaging/setup_mac/**", "packaging/build_setup_mac.sh", "packaging/check_small_mac.py", "packaging/check_ax.swift", ".github/workflows/mac-try.yml"]}
 permissions: {contents: read}
 jobs:
-  go:
+  compile:       # 먼저 묶이는지만. 맥은 몇 대뿐이라 안 묶이는 것으로 여럿을 쓰지 않게
     runs-on: macos-15-intel
     timeout-minutes: 8
-    env: {PYTHONUTF8: "1"}
     steps:
       - uses: actions/checkout@v7
+      - run: python3 packaging/set_release.py "$GITHUB_REPOSITORY" && bash packaging/build_setup_mac.sh
+  go:
+    needs: compile
+    strategy:
+      fail-fast: false
+      matrix: {os: [macos-15-intel], what: ["look", "fresh cancel", "resume", "wrong away", "over full", "race home load"]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1", KARLY_QUICK: "1", OLD_APP: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
       - run: |
-          echo "손쉬운 사용 보기"; python3 packaging/set_release.py "$GITHUB_REPOSITORY"; (bash packaging/build_setup_mac.sh > b.txt 2>&1 || cat b.txt) & 
-          swiftc -O packaging/check_ax.swift -o ax; wait
-          mkdir d; ditto -x -k packaging/dist/Karly-Music-Player-mac.zip d; d/*.app/Contents/MacOS/Setup & S=$!; sleep 4
-          (printf 'ok\nlook\t%s\npress\t%s\t부품과 라이선스 자세히\nlook\t%s\n' $S $S $S; sleep 25) | ./ax > out.txt & sleep 6; echo "--- 6초 뒤"; cat out.txt | cut -c1-900; sample ax 2 2>/dev/null | sed -n '/Call graph/,/Total number/p' | head -40
-          echo "--- 화면"; screencapture -x a.png; ls -l a.png; echo "@@ a.png"; base64 -b 4000 -i a.png; echo "@@ end"
-          osascript -e 'tell application "System Events" to get name of every button of window 1 of (first process whose unix id is '$S')' & sleep 8; kill $S; exit 0
+          sed -i '' 's/^APP_VERSION = .*/APP_VERSION = "0.2.2"/' karly_app/__init__.py      # 받아 온 앱이 0.2.2라서
+          python packaging/set_release.py "$GITHUB_REPOSITORY"
+          time bash packaging/build_setup_mac.sh
+          python -m pip install -q numpy
+          Z="Karly-Music-Player-mac-$(uname -m | sed 's/x86_64/intel/;s/arm64/apple/').zip"
+          curl -sSL -o "packaging/dist/$Z" "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.2.2/$Z"
+          python packaging/parts_table.py mac "packaging/dist/$Z"
+      - run: |
+          r=0; python packaging/check_small_mac.py packaging/dist --shots shots ${{ matrix.what }} || r=$?
+          for f in shots/*.mov; do [ -e "$f" ] && avconvert -s "$f" -o "${f%.mov}.mp4" -p Preset640x480 --replace >/dev/null 2>&1 && rm "$f"; done; ls -l shots 2>/dev/null || true
+          for f in shots/*; do [ -f "$f" ] && { echo "@@ $(basename "$f")"; base64 -b 4000 -i "$f"; echo "@@ end"; }; done
+          exit $r

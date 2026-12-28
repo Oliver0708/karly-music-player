@@ -76,7 +76,7 @@ final class Screen: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for l in Info.text("parts.txt").split(separator: "\n") {
             let c = l.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
             if c.count < 3 { continue }
-            let r = Flip(frame: NSRect(x: 0, y: 0, width: wide - 10, height: 0)), a = Text(c[0], 13, .white, bold: true), b = Text(" · " + c[1], 13, Muted, width: wide - 20 - a.frame.width), d = Text(c[2], 13, Sub, width: wide - 10)
+            let r = Flip(frame: NSRect(x: 0, y: 0, width: wide - 10, height: 0)), a = Text(c[0], 13, .white, bold: true), b = Text("· " + c[1], 13, Muted, width: wide - 20 - a.frame.width), d = Text(c[2], 13, Sub, width: wide - 10)
             b.setFrameOrigin(NSPoint(x: a.frame.width, y: 0)); d.setFrameOrigin(NSPoint(x: 0, y: b.frame.height + 2)); r.setFrameSize(NSSize(width: wide - 10, height: b.frame.height + 2 + d.frame.height)); for x in [a, b, d] { r.addSubview(x) }
             v.append((r, 9))
         }

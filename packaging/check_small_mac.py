@@ -40,7 +40,7 @@ def until(what, seconds=30, every=0.2):
 
 def left(app=True):
     """남은 것. app이 False면 앱과 앱의 설정 폴더는 있어도 됨."""
-    out = subprocess.run(["find", str(LIB), *map(str, APPS), str(TMP), "-iname", "*karly*", "-prune"], capture_output=True, text=True).stdout.split("\n")[:-1]
+    out = subprocess.run(["find", *(str(p) for p in LIB.iterdir() if p.name not in ("Android", "Developer")), *map(str, APPS), str(TMP), "-maxdepth", "3", "-iname", "*karly*", "-prune"], capture_output=True, text=True).stdout.split("\n")[:-1]
     fine = [str(APP), str(DATA), str(LIB / "Logs/Karly"), str(LIB / "Caches/Karly"), *(str(p) for p in LIB.rglob("com.karly.player*"))] if not app else []
     return [p for p in out if p not in fine and "DiagnosticReports" not in p] + ([str(GOT)] if GOT.exists() else [])
 
@@ -162,12 +162,12 @@ def look(exe):
 
 
 def fresh(exe):
-    t = time.time(); w = Win(exe); print(f"  창이 뜨기까지 {time.time() - t:.1f}초, 묶은 파일 {(exe.parents[3] / 'x').parent.name}", flush=True)
+    t = time.time(); w = Win(exe); print(f"  창이 뜨기까지 {time.time() - t:.1f}초", flush=True)
     check("동의 화면이 바로 뜨고 무엇을 받는지 말함", w.see("GitHub에서") and all(x in w.text() for x in ("설치할까요?", "FFmpeg", "yt-dlp", "WebKit", "모두 지우고 닫기")), w.text())
     check("받을 크기를 알게 되면 보여 줌", w.see(f"{(len(hub.real[PACK]) + 500000) // 1000000}MB를 받아요", 15), w.text())
     w.press("부품과 라이선스 자세히"); check("부품 자세히", w.see("GPL")); w.press("돌아가기")
     mine = [p for p in left() if "com.karly.setup" not in p]; check("동의하기 전에는 아무것도 안 남기고 짐도 안 받음", not mine and not any(PACK in a for a, _ in hub.asked), mine)
-    w.press("동의 안 해요"); check("동의 안 하면 안 깔았다고 말함", w.see("설치하지 않았어요")); subprocess.run(["pkill", "Safari"]); w.press("닫기"); w.gone(); check("그때 남는 것이 없음", not until(lambda: not left(), 5) and False or not left(), left())
+    w.press("동의 안 해요"); check("동의 안 하면 안 깔았다고 말함", w.see("설치하지 않았어요")); subprocess.run(["pkill", "Safari"]); w.press("닫기"); w.gone(); check("그때 남는 것이 없음", until(lambda: not left(), 5), left())
     w = begin(exe); t = time.time()
     if not check("받아서 깔림", w.see("설치 완료", 240) and APP.exists(), w.text()):
         return
@@ -275,7 +275,7 @@ def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8"); a = sys.argv[1:]
     if "--shots" in a:
         i = a.index("--shots"); shots = Path(a[i + 1]).absolute(); shots.mkdir(exist_ok=True); del a[i:i + 2]
-    DIST = Path(a[0]).absolute(); d = Path(tempfile.mkdtemp(prefix="ch-"))
+    DIST = Path(a[0]).absolute(); d = Path(tempfile.mkdtemp(prefix="ch-", dir="/tmp"))
     subprocess.run(["swiftc", "-O", str(HERE / "check_ax.swift"), "-o", str(d / "ax")], check=True); subprocess.run(["ditto", "-x", "-k", str(DIST / "Karly-Music-Player-mac.zip"), str(d)], check=True)
     exe = next(d.glob("*.app")) / "Contents/MacOS/Setup"; ax = subprocess.Popen([str(d / "ax")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     ax.stdin.write("ok\n"); ax.stdin.flush(); print("손쉬운 사용:", ax.stdout.readline().strip(), "/ 작은 파일", (DIST / "Karly-Music-Player-mac.zip").stat().st_size, "/ 짐", (DIST / PACK).stat().st_size, flush=True)
