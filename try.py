@@ -11,3 +11,4 @@ for title, sec in (("10CM - 사랑은 은하수 다방에서 [가사/Lyrics]", 1
     try: L = lyrics.look(t)[0]; print("결과", title[:24], len(L), "줄", (L[0][0], L[-1][0]) if L else "", "어긋남" if lyrics.bent(L) else "멀쩡", "물어본 수", n[0])
     except Exception as e: print("결과", title, type(e).__name__, e)
 t = Track("10CM - 사랑은 은하수 다방에서", "x", kind="web", duration_ms=171000); print("결과 직접", [(r["id"], r["duration"]) for r in lyrics.by_hand("사랑은 은하수 다방에서", "10CM", t)][:5])
+# 2
