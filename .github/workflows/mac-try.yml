@@ -4,7 +4,7 @@ on:
 permissions: {contents: read}
 jobs:
   compile:       # 먼저 묶이는지만. 맥은 몇 대뿐이라 안 묶이는 것으로 여럿을 쓰지 않게
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v7

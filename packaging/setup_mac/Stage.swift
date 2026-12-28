@@ -23,7 +23,7 @@ final class Stage: Flip {
         again = "M21,9 A8.5,8.5 0 0 0 5.2,9.6 M21,4 V9 H16 M4.6,15 A8.5,8.5 0 0 0 20.4,14.4 M4.6,20 V15 H9.6"
 
     init() {
-        slides = Self.read()
+        slides = Stage.read()
         super.init(frame: NSRect(x: 0, y: 0, width: Self.wide, height: Self.up + Self.low))
         // 위
         let top = Flip(frame: NSRect(x: 0, y: 0, width: Self.wide, height: Self.up)); top.wantsLayer = true; top.layer!.masksToBounds = true; addSubview(top)
