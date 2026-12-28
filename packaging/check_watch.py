@@ -10,11 +10,13 @@ def karly(): return sh("pgrep", "-f", str(exe) if mode == "old" else f"{exe.pare
 def kill():
     for p in karly(): subprocess.run(["kill", "-9", p], capture_output=True)
 def log(): return LOG.read_text(encoding="utf-8", errors="replace") if LOG.exists() else ""
+DATA = SCRIPT.parent; DATA.mkdir(parents=True, exist_ok=True); (DATA / "settings.json").write_text('{"volume": 0.33, "close_to": "quit"}'); (DATA / "access.json").write_text('{"at": %d, "who": ""}' % time.time())
 subprocess.run(["open", str(app)]); end = time.time() + 60
 while time.time() < end and "디스코드와 함께 열기" not in log(): time.sleep(.5)
-time.sleep(2); kill(); s = SCRIPT.read_text()
-new = s.replace('karly || open -g "$app"', '{ date +%T; pgrep -U "$uid" -lf "/Contents/MacOS/Karly Music Player" && echo "이미 떠 있다고 봄"; } >>/tmp/w.log 2>&1\n      karly || open -g "$app"').replace("--args --", "--args --")
+time.sleep(3); kill(); s = SCRIPT.read_text()
+new = s.replace('karly || open -g "$app"', '{ date +%T; pgrep -U "$uid" -lf "/Contents/MacOS/Karly Music Player" && echo "이미 떠 있다고 봄"; } >>/tmp/w.log 2>&1\n      karly || open -g "$app"')
 i = new.index('karly || open -g "$app"'); j = new.index("\n", i); new = new[:j] + ' >>/tmp/w.log 2>&1; echo "open 끝 $?" >>/tmp/w.log' + new[j:]
+while not SCRIPT.exists(): time.sleep(.2)
 print(new[new.index("if discord"):new.index("elif [")], flush=True); bad = 0
 for k in range(N):
     SCRIPT.write_text(new); W.unlink(missing_ok=True); subprocess.run(["launchctl", "kickstart", "-k", ME]); time.sleep(6 + k % 5); d = subprocess.Popen([str(D)]); t0 = time.time(); up = False
