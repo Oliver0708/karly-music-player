@@ -229,6 +229,33 @@ class PlayOrder:
         self._again = []
         return True
 
+    def next_many(self, ids: list[str]) -> int:
+        """고른 곡들을 준 차례 그대로 지금 곡 바로 뒤로. 지금 곡은 빼고. 옮긴 곡 수."""
+        cur, by = self.current, {t.id: t for t in self.queue}
+        put = [by[i] for i in dict.fromkeys(ids) if i in by and by[i] is not cur]
+        if put:
+            rest = _without(self.queue, put)
+            at = _at(rest, cur) + 1 if cur is not None else 0
+            self.queue = rest[:at] + put + rest[at:]
+            self.index = at - 1 if cur is not None else -1
+            self._again = []
+        return len(put)
+
+    def put_back(self, was: list[Track], gone: list[Track], ahead: list[Track]) -> int:
+        """뺐던 곡(gone)을 되돌림. was: 빼기 전의 차례, ahead: 그때 아직 안 나온 곡. 앞에 있던 곡 바로 뒤로, 그사이 지나간 자리면 지금 곡 바로 뒤로."""
+        put = [t for t in gone if not _has(self.queue, t)]
+        for t in put:
+            before = next((x for x in reversed(was[:_at(was, t)]) if _has(self.queue, x)), None)
+            at = _at(self.queue, before) + 1 if before is not None else 0
+            if _has(ahead, t):
+                at = max(at, self.index + 1)
+            self.queue.insert(at, t)
+            if at <= self.index:
+                self.index += 1
+            if self._plain:
+                self._plain.append(t)
+        return len(put)
+
     def clear(self) -> int:
         """지금 곡만 남기고 비움. 뺀 곡 수."""
         cur, n = None if self._slid else self.current, len(self.queue)

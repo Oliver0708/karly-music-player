@@ -690,6 +690,7 @@ class Party:
             self.out = LocalPlayer(lambda t: None, p.volume, lambda text: core.loop.call_soon_threadsafe(self._bad_speaker),
                                    on_broken=lambda t, pos, e, gen, held: core.loop.call_soon_threadsafe(self._bad_sound, t, gen))
         self.out.set_volume(p.volume)
+        self.out.level = p.level                              # 소리 크기 맞추기도 내 설정대로
         self.role, self.id, self.key, self.host, self.members, self.gen = "guest", d["party_id"], d.get("key") or "", d.get("host") or {}, [], 0
         self.note = "만든 사람이 튼 것을 기다리는 중이에요."
         self._loop_task = self._spawn(self._guest_loop())

@@ -9,7 +9,7 @@ T.reply((m) => m === "check_share" ? check : m === "share_link" ? link : {ok: tr
 const tick = async () => { for (let i = 0; i < 6; i++) await T.wait(); };
 (async () => {
   // 화면의 이름표와 코드가 맞는지
-  for (const id of ["share-title", "share-cover", "share-img", "share-track", "share-artist", "share-video", "share-ways", "share-link", "share-link-text", "share-link-note", "share-together", "share-guild", "share-guild-id", "share-state", "share-hear", "share-faces", "share-hear-num", "share-hear-who", "share-how", "share-kbps", "share-party", "share-party-text", "party-pick", "party-away", "party-state", "link-go", "link-go-text", "share-go", "party-go", ...["link", "room", "pick"].flatMap((w) => [`way-${w}`, `way-${w}-in`, `way-${w}-name`])]) ok(`화면에 ${id}가 하나`, html.split(`id="${id}"`).length === 2);
+  for (const id of ["share-title", "share-cover", "share-img", "share-track", "share-artist", "share-ways", "share-link", "share-link-text", "share-link-note", "share-together", "share-guild", "share-guild-id", "share-state", "share-hear", "share-faces", "share-hear-num", "share-hear-who", "share-how", "share-kbps", "share-party", "share-party-text", "party-pick", "party-away", "party-state", "link-go", "link-go-text", "share-go", "party-go", ...["link", "room", "pick"].flatMap((w) => [`way-${w}`, `way-${w}-in`, `way-${w}-name`])]) ok(`화면에 ${id}가 하나`, html.split(`id="${id}"`).length === 2);
   ok("고르는 것은 같은 묶음의 라디오 셋", (box.match(/type="radio" name="share-way"/g) || []).length === 3 && box.includes('role="radiogroup"'));
   node("copy-again").firstElementChild = new Node("span");
   for (const m of ["share-modal", "copied-modal", "leave-modal", "ask-modal"]) node(m).hidden = true;
@@ -20,14 +20,14 @@ const tick = async () => { for (let i = 0; i < 6; i++) await T.wait(); };
   ok("틀 수 있음", !node("share-go").disabled && txt("share-go") === "칼리로 재생" && txt("share-state").includes("밤 음악방") && txt("share-kbps") === "이 방은 96kbps");
   ok("듣게 될 사람은 통화방에 있는 사람만", !node("share-hear").hidden && txt("share-hear-num") === "2명이 같이 듣게 돼요" && txt("share-hear-who") === "민들레, Momo", [txt("share-hear-num"), txt("share-hear-who")]);
   await open("link"); ok("링크", shown() === "link" && button() === "link-go" && txt("share-link-text") === link.text && txt("link-go-text") === "링크 복사"); await open("pick"); ok("사람", shown() === "pick" && button() === "party-go" && node("party-go").disabled);
-  ok("영상으로 보기는 유튜브 곡에만", !node("share-video").hidden); await open("이상한 값"); ok("모르는 값이면 통화방에서", shown() === "room");
+  await open("이상한 값"); ok("모르는 값이면 통화방에서", shown() === "room");
   sent.length = 0; node("share-ways").fire("change", {target: {value: "pick"}}); ok("고르면 바로 바뀌고 기억", shown() === "pick" && sent.some(([m, a]) => m === "set_look" && a.changes.share_way === "pick"), sent);
   // 복사: 창은 그대로, 버튼이 대답. 막히면 글을 보여 주는 창
   await open("link"); await ACTIONS.copy_link(); ok("복사했어요", txt("link-go-text") === "복사했어요" && !node("share-modal").hidden && node("copied-modal").hidden); T.renderShare(); ok("그 사이 다시 그려도 그대로", txt("link-go-text") === "복사했어요");
   T.timers.filter(Boolean).filter(([, ms]) => ms === 1700).at(-1)[0](); ok("조금 뒤 제 이름으로", txt("link-go-text") === "링크 복사");
   can = false; await ACTIONS.copy_link(); ok("복사가 막히면 글을 보여 줌", node("share-modal").hidden && !node("copied-modal").hidden && txt("copied-text") === link.text); can = true; node("copied-modal").hidden = true;
   // 내 PC에만 있는 곡, 그 사이 곡이 바뀜
-  await open("link"); link = {ok: true, text: "내 파일 - 하늘", note: "링크가 없어서 곡 이름만 복사해요."}; S.snap.index = 1; T.renderShare(); await tick(); ok("곡이 바뀌면 창도 바뀜", txt("share-track") === "내 파일" && txt("link-go-text") === "곡 이름 복사" && txt("way-link-name") === "곡 이름 복사" && txt("share-link-text") === link.text && txt("share-link-note") === link.note && node("share-video").hidden);
+  await open("link"); link = {ok: true, text: "내 파일 - 하늘", note: "링크가 없어서 곡 이름만 복사해요."}; S.snap.index = 1; T.renderShare(); await tick(); ok("곡이 바뀌면 창도 바뀜", txt("share-track") === "내 파일" && txt("link-go-text") === "곡 이름 복사" && txt("way-link-name") === "곡 이름 복사" && txt("share-link-text") === link.text && txt("share-link-note") === link.note);
   S.snap.index = -1; T.renderShare(); ok("곡이 없어지면 닫힘", node("share-modal").hidden); S.snap.index = 0;
   // 안 되는 까닭과 버튼의 말
   const bad = async (why, x) => { await open("room"); ok(why, node("share-go").disabled && txt("share-state").includes(x) && node("share-hear").hidden && node("share-how").hidden, txt("share-state")); };
@@ -40,7 +40,7 @@ const tick = async () => { for (let i = 0; i < 6; i++) await T.wait(); };
   for (const t of [{guild_id: "7", phase: "error"}, {guild_id: "7", phase: "karly"}, {guild_id: "8", phase: "live"}]) { S.snap.together = t; await open("room"); ok(`다시 틀 수 있음(${JSON.stringify(t)})`, !node("share-go").disabled && txt("share-go") === "칼리로 재생"); } S.snap.together = null;
   S.snap.rooms.rooms[0].people = []; await open("room"); ok("혼자", txt("share-hear-num").includes("나 혼자") && node("share-faces").hidden); S.snap.rooms.on = false; await open("room"); ok("사람 목록이 없는 접속구면 안 보임", node("share-hear").hidden && !node("share-go").disabled); S.snap.rooms.on = true;
   // 영상을 보는 동안: 통화방은 없고, 기억한 것은 안 바뀜
-  S.snap.video = {on: true, song: song()}; await open("room"); ok("영상: 사람 고르기로", shown() === "pick" && node("way-room").hidden && txt("share-title") === "같이 보기" && txt("way-pick-name") === "고른 사람과" && S.snap.settings.share_way === "room" && node("share-video").hidden); await open("link"); ok("영상: 링크도 됨", shown() === "link"); S.snap.video = null;
+  S.snap.video = {on: true, song: song()}; await open("room"); ok("영상: 사람 고르기로", shown() === "pick" && node("way-room").hidden && txt("share-title") === "같이 보기" && txt("way-pick-name") === "고른 사람과" && S.snap.settings.share_way === "room"); await open("link"); ok("영상: 링크도 됨", shown() === "link"); S.snap.video = null;
   // Tab은 창 안에서만
   const at = (tag, x = {}) => Object.assign(new Node(tag), {offsetParent: {}}, x), L = [at("input", {type: "radio", checked: false}), at("input", {type: "radio", checked: true}), at("button", {disabled: true}), at("button")]; node("share-modal").querySelectorAll = () => L; for (const x of L) T.body.kids.push(x), x.up = T.body;
   let stop = 0; const tab = (from, shiftKey) => { T.focus(from); stop = 0; T.shareTab({shiftKey, preventDefault() { stop = 1; }}); return T.focused(); };

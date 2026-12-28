@@ -1,6 +1,7 @@
 """내 기록: 날마다 들은 시간과, 그날 들은 링크 곡의 횟수.
 
-추천곡의 횟수(plays.json)에는 날짜가 없어서 이번 주와 이번 달을 셀 수 없습니다. 그래서 날짜별 기록은 0.1.9부터 days.json에 따로 둡니다.
+추천곡의 횟수(plays.json)에는 날짜가 없어서 최근 며칠을 셀 수 없습니다. 그래서 날짜별 기록은 0.1.9부터 days.json에 따로 둡니다.
+여기에는 들은 날 40일까지만 있고, 올해와 지난 해는 years.py가 끝난 날을 옮겨 적어 둔 것으로 셉니다.
 plays.json은 그대로 쓰므로 0.1.8로 돌아가도 추천곡과 장르가 그대로입니다(0.1.8은 days.json을 읽지도 고치지도 않음).
 한 번으로 세는 기준은 plays.py와 같고, 내 PC 파일은 경로가 남지 않게 시간만 더합니다. 어디에도 보내지 않고, 앱을 지울 때 같이 지워집니다.
 """
@@ -18,12 +19,12 @@ from . import paths
 from .library import is_url
 from .media import Track
 from .plays import song_id
-from .titles import joined, key, singer
+from .titles import credits, joined, key, singer
 
 log = logging.getLogger("karly.days")
 DAYS, SONGS = 40, 1000              # 들은 날과 곡을 이만큼까지만 둠. 넘치면 오늘에서 먼 날, 적게 들은 곡부터 버림
 SAVE_MS = 5 * 60_000                # 한 곡을 세지 않아도 이만큼 들으면 저장(긴 곡을 듣다 꺼져도 시간이 남게)
-TOP, TOP_SINGERS, PER_SINGER = 50, 6, 30       # 화면에 보이는 수
+TOP, TOP_SINGERS, PER_SINGER = 50, 20, 30       # 화면에 보이는 수
 CARD_SONGS, LAST_UNTIL, LAST_FIRST = 3, 9, 7    # 카드를 만들 수 있는 곡 수, 지난달 카드를 만들 수 있는 날(들은 날 40일이 지난달을 다 담는 동안), 지난달을 먼저 고르는 날
 
 
@@ -44,7 +45,8 @@ def _count(v) -> int:
 
 
 class Days:
-    def __init__(self) -> None:
+    def __init__(self, years=None) -> None:
+        self.years = years                                  # 끝난 날을 옮겨 적는 곳(years.py). 없으면 올해를 못 셈
         self.path: Path = paths.data_dir() / "days.json"
         self.since = today()                                # 세기 시작한 날
         self.days: dict[date, dict] = {}                    # 날 → {"ms": 들은 시간, "songs": {곡: 횟수}}
@@ -70,6 +72,8 @@ class Days:
                 os.replace(self.path, self.path.with_suffix(".broken"))
             except OSError:
                 pass
+        if years:
+            years.keep(self, today())
 
     def _put(self, r: dict) -> str:
         k = song_id(r["url"])
@@ -94,6 +98,8 @@ class Days:
         """앱을 끌 때: 아직 안 적은 시간이 있으면 적음."""
         if self._unsaved:
             self.save()
+        if self.years and self.years.unsaved:
+            self.years.save()
 
     def today_ms(self) -> int:
         """오늘 들은 시간. 왼쪽 메뉴에 보임."""
@@ -103,6 +109,8 @@ class Days:
     def _today(self) -> dict:
         now = today()
         if now not in self.days:
+            if self.years:                                  # 아래에서 옛날을 버리기 전에
+                self.years.keep(self, now)
             self.days[now] = {"ms": 0, "songs": Counter()}
             while len(self.days) > DAYS:                    # 시계가 잠깐 틀려서 생긴 먼 날도 이렇게 빠짐
                 del self.days[max(self.days, key=lambda d: abs((d - now).days))]
@@ -142,16 +150,23 @@ class Days:
 
     def remove(self, url: str) -> bool:
         """기록에서 곡을 뺌(들은 시간은 그대로). 저장이 안 되면 그대로 두고 거짓."""
-        k = song_id(url)
-        if k not in self.songs:
+        k, y = song_id(url), self.years
+        old_year = bool(y and k in y.songs)
+        if k not in self.songs and not old_year:
             return True
-        old = dict(self.songs), {d: Counter(r["songs"]) for d, r in self.days.items()}
+        old = dict(self.songs), {d: Counter(r["songs"]) for d, r in self.days.items()}, (dict(y.songs), {m: Counter(c) for m, c in y.months.items()}) if old_year else None
         self._drop(k)
+        if old_year:
+            y.remove(k)
         if self.save():
-            return True
+            if not old_year or y.save():
+                return True
         self.songs = old[0]
         for d, songs in old[1].items():
             self.days[d]["songs"] = songs
+        if old_year:
+            y.songs, y.months = old[2]
+        self.save()
         return False
 
     # ---- 화면
@@ -186,20 +201,39 @@ class Days:
         pick = next((i for i, m in enumerate(months) if m["last"] and now.day <= LAST_FIRST), 0)
         return {"months": months, "pick": pick}
 
-    def public(self, span: str = "week") -> dict:
-        """이번 주(월요일부터) 또는 이번 달(1일부터) 오늘까지."""
+    def public(self, span: str = "7") -> dict:
+        """span: "7", "30"(오늘까지 그만큼의 날), "year"(올해) 또는 지난 한 해("2026")."""
         now = today()
-        start = now.replace(day=1) if span == "month" else now - timedelta(days=now.weekday())
-        rows, count, order = self._between(start, now)
-        song = {k: {**{x: v for x, v in self.songs[k].items() if x != "who"}, "n": count[k]} for k in order}
+        span = str(now.year) if span == "year" else span
+        began = [d for d in (min(self.since, now, *self.days), self.years.first() if self.years else None) if d]
+        since = min(began)
+        lost = [0, 0]
+        if len(span) == 4 and self.years:
+            year = int(span)
+            start = date(year, 1, 1)
+            ms, count, by_month, last, songs, lost = self.years.rows(self, year)
+            month = Counter()
+            for d, v in ms.items():
+                month[d.month] += v
+            order = sorted(count, key=lambda k: (count[k], last[k]), reverse=True)
+            bars = [{"at": f"{year}-{m:02}-01", "ms": month[m], "n": by_month[m], "off": (year, m) > (now.year, now.month) or (year, m) < (since.year, since.month)} for m in range(1, 13)]
+            total = sum(ms.values())
+            all_years = sorted({d.year for d in (*self.years.days, *self.days) if d <= now} | {now.year})
+        else:
+            start = now - timedelta(days=int(span) - 1)
+            rows, count, order = self._between(start, now)
+            by_day = dict(rows)
+            songs, total, all_years = self.songs, int(sum(r["ms"] for _, r in rows)), []
+            bars = [{"at": d.isoformat(), "ms": int(by_day[d]["ms"]) if d in by_day else 0, "n": sum(by_day[d]["songs"].values()) if d in by_day else 0, "off": d < since} for d in (start + timedelta(days=i) for i in range(int(span)))]
+        song = {k: {**{x: v for x, v in songs[k].items() if x != "who"}, "n": count[k]} for k in order}
         singers: dict[str, dict] = {}
+        who = credits(songs)
         for k in order:
-            name = self.songs[k]["who"]
+            name = who[k]
             if key(name):
                 s = singers.setdefault(key(name), {"name": name, "n": 0, "songs": []})
                 s["n"] += count[k]
                 s["songs"].append(song[k])
-        since = min(self.since, now, *self.days)
-        return {"span": "month" if span == "month" else "week", "card": span == "month" and bool(self.cards()["months"]), "from": start.isoformat(), "since": since.isoformat() if since > start else "",
-                "ms": int(sum(r["ms"] for _, r in rows)), "plays": sum(count.values()), "count": len(count), "songs": [song[k] for k in order[:TOP]],
+        return {"span": span, "card": span == "30" and bool(self.cards()["months"]), "from": start.isoformat(), "since": since.isoformat() if since > start else "", "today": now.isoformat(), "years": all_years, "bars": bars,
+                "ms": total, "plays": sum(count.values()) + lost[1], "count": len(count) + lost[0], "songs": [song[k] for k in order[:TOP]],
                 "singers": [{**s, "count": len(s["songs"]), "songs": s["songs"][:PER_SINGER]} for s in sorted(singers.values(), key=lambda s: -s["n"])[:TOP_SINGERS]]}

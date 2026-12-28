@@ -60,7 +60,7 @@ class Chimer:
         """새 글이 옴."""
         s = self.core.settings
         off = [x for x in str(s.get("chat_sound_off") or "").split(",") if x]
-        if wants(m, s.get("chat_sound"), str((self.core.me or {}).get("user_id") or ""), off, self.looking) and self.bell.hit(time.monotonic()):
+        if s.get("chat_side") != "off" and wants(m, s.get("chat_sound"), str((self.core.me or {}).get("user_id") or ""), off, self.looking) and self.bell.hit(time.monotonic()):
             self.ring()
 
     def ring(self) -> bool:

@@ -71,6 +71,14 @@ def marks():
     q = Plays(); check("껐다 켜도 그대로", lists(q) == lists(p)); q.learned(Y(3), "Rock"); listen(q, Track("곡 3", kind="web", page_url=Y(3), duration_ms=200_000), 40); check("다시 듣거나 답이 와도 그대로", "곡 3" in lists(Plays())["힙합"])
     check("되돌리면 알아서 나눈 곳으로", q.move(Y(1), "") and "[OST] 잔치" in lists(q)["OST"] and q.move(Y(5), "") and q.unknown()["title"] == "곡 5" and "own" not in q.rows[plays.song_id(Y(1))])
     was = q.save; q.save = lambda: False; check("저장이 안 되면 그대로", not q.move(Y(3), "팝") and "곡 3" in lists(q)["힙합"] and not q.move(Y(3), "") and "곡 3" in lists(q)["힙합"]); q.save = was
+    # 이 가수 노래 모두: 있는 곡도, 앞으로 듣는 곡도. 따로 옮긴 곡도 같이 가고, 되돌리면 그것까지 그대로
+    before = lists(q); r = q.move_singer(Y(1), "재즈"); check("가수의 노래를 모두", r[0] and r[1] == "가수" and r[2] == 5 and set(lists(q)) == {"재즈", "힙합"}, (r, lists(q)))
+    listen(q, Track("새로 들은 곡", "가수", kind="web", page_url=Y(77), duration_ms=200_000), 40); listen(q, Track("남의 곡", "다른 가수", kind="web", page_url=Y(78), duration_ms=200_000), 40)
+    s = Plays(); g = {x["name"]: x["songs"] for x in s.public()["genres"]}; check("앞으로 듣는 곡도, 껐다 켜도", "새로 들은 곡" in names(g["재즈"]) and names(g[""]) == ["남의 곡"] and all(x["by_who"] and x["who"] == "가수" for x in g["재즈"]), g); check("그 가수의 곡은 안 물어봄", s.unknown()["title"] == "남의 곡" and s.public()["finding"] == 1)
+    check("이 곡만 따로", s.move(Y(77), "록") and "새로 들은 곡" in lists(s)["록"] and s.move(Y(77), "")); q.rows.pop(plays.song_id(Y(77))); q.rows.pop(plays.song_id(Y(78))); check("되돌리기", q.undo_singer() and lists(q) == before and not q.undo_singer(), lists(q))
+    q.save = lambda: False; check("저장이 안 되면 그대로", not q.move_singer(Y(1), "재즈")[0] and lists(q) == before); q.save = was; q.move_singer(Y(1), "재즈"); check("알아서 나누기로", q.move_singer(Y(1), "")[0] and "재즈" not in lists(q) and not q.singers); q.save()
+    for bad in (5, {}, [3, {"name": "가수"}, {"name": 1, "genre": "록"}, {"name": " ", "genre": "록"}]): d = json.loads(path.read_text(encoding="utf-8")); path.write_text(json.dumps({**d, "singers": bad}), encoding="utf-8"); check(f"이상한 가수 표 {str(bad)[:12]}", not Plays().singers and Plays().rows)
+    p = Plays(); p.move(Y(3), "힙합"); p.move(Y(6), "발라드"); q = p
     keep = plays.KEEP, plays.FRESH; plays.KEEP, plays.FRESH = 8, 1; q.rows[plays.song_id(Y(6))]["last"] = 1; [listen(q, T(200 + i), 40) for i in range(12)]; check("많아져도 직접 옮긴 곡은 나중에 버림", {plays.song_id(Y(3)), plays.song_id(Y(6))} <= set(q.rows) and len(q.rows) == 8); plays.KEEP, plays.FRESH = keep
     for bad in (5, None, [], {}, ""): path.write_text(json.dumps({"store": "US", "songs": [row(1, "K-Pop", own=bad)]}), encoding="utf-8"); check(f"이상한 값 {bad!r}은 없는 것", list(lists(Plays())) == ["케이팝"])
     path.unlink()
