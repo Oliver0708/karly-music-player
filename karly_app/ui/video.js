@@ -96,7 +96,7 @@ function renderVideoList(v) {
   const key = JSON.stringify([v.items, host, S.imgGen]); if (key === VD.listKey || VD.drag) return; VD.listKey = key; const list = $("vd-list"), held = document.activeElement?.dataset?.vn;
   list.replaceChildren(...(v.items.length ? v.items.map((i, n) => {
     const li = trackRow({title: i.title, artist: i.bad || (v.together ? `${i.mine && i.who?.user_id === S.snap.me?.user_id ? "내가" : `${i.who?.name || "누군가"}님이`} 넣음` : i.artist), duration_ms: i.ms, url: `https://www.youtube.com/watch?v=${i.id}`}, n, false, () => {},
-      i.mine ? el("button", {class: "icon-btn small", "aria-label": `${i.title} 빼기`, title: "빼기", text: "✕", onclick: async () => { const r = await call("video_drop", {n: i.n}); if (!r.ok) toast(r.message); }}) : null);
+      i.mine ? el("button", {class: "icon-btn small x-ic", "aria-label": `${i.title} 빼기`, title: "빼기", onclick: async () => { const r = await call("video_drop", {n: i.n}); if (!r.ok) toast(r.message); }}) : null);
     li.classList.toggle("bad", !!i.bad); delete li.dataset.song;
     if (host && v.items.length > 1) { const g = el("button", {class: "q-grip", type: "button", "data-vn": i.n, title: "끌어서 순서 바꾸기 (위아래 화살표로도 돼요)", "aria-label": `${i.title}, ${v.items.length}개 중 ${n + 1}번째. 위아래 화살표로 순서 바꾸기`}); g.innerHTML = GRIP; li.prepend(g); }
     return li; }) : [el("li", {class: "muted", text: v.together ? "누구나 넣을 수 있어요. 끝나면 이어서 나와요." : "넣어 두면 끝난 뒤 이어서 나와요."})]));

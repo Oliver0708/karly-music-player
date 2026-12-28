@@ -7,7 +7,7 @@ function mk() {
     classList: {add: (c) => cls.add(c), remove: (...cs) => cs.forEach((c) => cls.delete(c)), contains: (c) => cls.has(c), toggle: (c, on) => { on = on ?? !cls.has(c); on ? cls.add(c) : cls.delete(c); return on; }, replace: (a, b) => { cls.delete(a); cls.add(b); }},
     append() {}, prepend() {}, replaceChildren() {}, remove() {}, on: {}, addEventListener(k, f) { this.on[k] = f; }, setAttribute(k, v) { this[k] = v; }, getAttribute() { return null; }, removeAttribute() {}, querySelector: () => mk(), querySelectorAll: () => [], focus() {}, scrollTo() {}, contains: () => false};
 }
-const document = {getElementById: (id) => els[id] ??= mk(), createElement: mk, createTextNode: (t) => t, addEventListener() {}, querySelectorAll: () => [], querySelector: () => mk(), body: mk(), documentElement: mk()};
+const document = {getElementById: (id) => els[id] ??= mk(), createElement: mk, createElementNS: mk, createTextNode: (t) => t, addEventListener() {}, querySelectorAll: () => [], querySelector: () => mk(), body: mk(), documentElement: mk()};
 const ctx = {document, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
 vm.createContext(ctx);
 vm.runInContext(require("./page.js")("motion.js") + "\n" + require("./page.js")("app.js") + "\n" + require("./page.js")("video.js") + "\n;globalThis.T={S,lyLines,UP_ROWS,askPresence,sayPresence,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,newsStay,gateChange,glowPixels,spreadGlow,nextUp,drawNext,lyricAt,songPos,renderMore,emojiCodes,expandEmojis,addEmoji,renderProgress,endSeek,updateLook,renderUpdate,queueParts,canShare,refreshShareState,COVERS,coverKey,coverAsk,wantCover,sendCovers,gotCovers,nowState,renderQueueNow,sizeText,closeTrays,sendRoom,pickSpeed,lockLook,graceText,upSnap,upHeight,splitShape,accentOn,accentVars,accentNow,overImage,coverTint,setTint,noTint,mix,lum,taste,renderSettings,applyLook,renderModes,fitLine,LOOK_VARS,LOOK_START,TASTE,DARK_CELLS,SILVER,lyricRoom,fitAuto,todayText,renderNavNotes,nextSpots,dropSpot,dropRow};", ctx);
@@ -24,10 +24,10 @@ assert(els["tb-stop"].textContent === "서버 재생 끝내기", "옛 접속구�
 handle({kind: "together", data: {}});                                    // 끝나면 파이썬이 빈 값을 보냄
 assert(els["share-box"].hidden && els["share-pill"].hidden, "송출 칸이 사라져야 함");
 handle({kind: "player", data: {playing: true, paused: false, position_ms: 5000}});
-assert(spin() && els["np-eyebrow"].textContent === "NOW PLAYING", "내 PC 재생이면 레코드가 돎");
+assert(spin() && els["np-eyebrow"].textContent === "", "내 PC 재생이면 레코드가 돎");
 handle({kind: "together", data: live});
 handle({kind: "tick", data: {player: {playing: true, paused: false, position_ms: 6000}, together: null, presence: "off"}});
-assert(els["share-box"].hidden && els["np-eyebrow"].textContent === "NOW PLAYING", "알림을 놓쳐도 1초 안에 맞춰짐");
+assert(els["share-box"].hidden && els["np-eyebrow"].textContent === "", "알림을 놓쳐도 1초 안에 맞춰짐");
 
 // ---- 배경 색: 어떤 색을 골라도 글씨가 읽히는지(대비 4.5)
 const T = ctx.T; let worst = 99;
