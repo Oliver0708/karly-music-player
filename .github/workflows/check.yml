@@ -1,5 +1,5 @@
 name: lyrics-check      # 진짜 LRCLIB에서 가사 찾기가 되는지 한 번 봄. 앱 파일은 만들지 않음
-on: {push: {branches: [lyrics-check]}}
+on: {push: {branches: [lyrics-check], paths: [try.py]}}
 permissions: {contents: read}
 jobs:
   look:
@@ -9,4 +9,4 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13"}
-      - run: pip install -q aiohttp yt-dlp && python try.py . && python try.py old
+      - run: pip install -q aiohttp yt-dlp && python try.py
