@@ -1,38 +1,16 @@
-name: shots      # 처음 열 때 컴퓨터가 띄우는 경고를 한국어로 찍어 봄(설치 안내용)
+name: shots      # 고친 검사(old)를 이미 묶은 설치 파일로 먼저 돌려 봄
 on: workflow_dispatch
-permissions:
-  contents: read
+permissions: {contents: read, actions: read}
 jobs:
-  mac:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix: {os: [macos-15]}
+  old:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env: {PYTHONUTF8: "1"}
     steps:
       - uses: actions/checkout@v7
-      - run: |
-          sw_vers; mkdir -p shots; defaults write -g AppleLanguages '("ko-KR")'; defaults write -g AppleLocale ko_KR; sudo defaults write /Library/Preferences/.GlobalPreferences AppleLanguages '("ko-KR")'; sudo killall cfprefsd 2>/dev/null || true; launchctl setenv LANG ko_KR.UTF-8; sleep 1; killall -9 CoreServicesUIAgent Finder Dock 2>/dev/null || true; sleep 3
-          curl -sL -o m.zip https://github.com/Oliver0708/karly-music-player/releases/latest/download/Karly-Music-Player-mac-apple.zip
-          ditto -xk m.zip got; A="$(find got -maxdepth 3 -name '*.app' | head -1)"; rm -rf "/Applications/$(basename "$A")"; mv "$A" /Applications/; A="/Applications/$(basename "$A")"
-          xattr -r -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" "$A"; spctl -a -vv "$A" || true; spctl --status || true
-          python3 - <<'P'
-          import plistlib,glob,re
-          for pat in ("/System/Library/CoreServices/CoreServicesUIAgent.app/Contents/Resources/*.loctable","/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.appex/Contents/Resources/*.loctable"):
-              for f in glob.glob(pat):
-                  try: t=plistlib.load(open(f,"rb"))
-                  except Exception as e: print(f,e); continue
-                  for k,v in (t.get("ko") or {}).items():
-                      if isinstance(v,str) and re.search("그래도|휴지통|악성|차단되|열지 않|손상",v): print("##",f.split("/")[-1],k,"=",v)
-          P
-          killall -9 CoreServicesUIAgent 2>/dev/null || true; (open "$A" &) ; sleep 8; screencapture -x shots/m1.png
-          osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to get {name of every button of window 1, value of every static text of window 1}' || true
-          osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button 2 of window 1' || true; sleep 2; screencapture -x shots/m1b.png
-          open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 9; screencapture -x shots/m2.png
-          osascript -e 'tell application "System Events" to tell process "System Settings" to get {name of window 1, position of window 1, size of window 1}' || true
-          osascript -e 'tell application "System Events"' -e 'tell process "System Settings"' -e 'set L to entire contents of window 1' -e 'repeat with e in L' -e 'try' -e 'if class of e is button and name of e contains "그래도" then' -e 'click e' -e 'return "눌렀음"' -e 'end if' -e 'end try' -e 'end repeat' -e 'end tell' -e 'end tell' || true
-          sleep 4; screencapture -x shots/m3.png
-          osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to get {name of every button of window 1, value of every static text of window 1}' || true
-          osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "그래도 열기" of window 1' || true; sleep 4; screencapture -x shots/m4.png
-          for f in shots/*.png; do sips -s format jpeg -s formatOptions 70 -Z 1500 "$f" --out "${f%.png}.jpg" >/dev/null; done
-          for f in shots/*.jpg; do echo "@@ ${{ matrix.os }}-$(basename "$f")"; base64 -i "$f" | fold -w 4000; echo "@@ end"; done
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - uses: actions/download-artifact@v8
+        with: {name: Karly-windows, path: a, run-id: "52221713511", github-token: "${{ github.token }}"}
+      - run: python -m pip install -q pythonnet keyring
+      - run: python packaging/check_setup.py a/Karly-Music-Player.exe old

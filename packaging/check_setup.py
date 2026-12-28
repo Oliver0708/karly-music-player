@@ -1,6 +1,7 @@
 """윈도우 설치 파일(Karly-Music-Player.exe)을 친구들처럼 눌러 가며 봄. 빌드 컴퓨터에서만(설치 폴더, Karly 설정, 레지스트리를 건드림). pythonnet이 있어야 함.
   python packaging/check_setup.py "exe" [--shots 폴더] [이름…]        이름을 주면 그 검사만 (fresh over old cut full korean remove view2, 깔기만 하는 put)
 창의 단추는 화면을 읽는 프로그램(UI Automation)이 누르는 방법으로 누름."""
+import json
 import os
 import shutil
 import subprocess
@@ -334,18 +335,19 @@ def old(exe):
         subprocess.run(["cmd", "/c", "Install.cmd"], cwd=d / v / FILE, input=b"\n", capture_output=True, timeout=180)
         (ROAM / "Karly").mkdir(exist_ok=True)
         (ROAM / "Karly/settings.json").write_text('{"volume": 0.33, "bg_color": "#123456", "bg_mode": "color"}', encoding="utf-8")
+        (ROAM / "Karly/access.json").write_text(json.dumps({"at": int(time.time()), "who": "test"}), encoding="utf-8")      # 확인된 적이 있는 사람: 아니면 앱이 감시를 스스로 뺌(access.may_watch)
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN) as k:
             winreg.SetValueEx(k, FILE, 0, winreg.REG_SZ, f'"{HERE.exe}" --watch-discord')
-        watch = subprocess.Popen([str(HERE.exe), "--watch-discord"], cwd=os.environ["SystemRoot"])
+        watch = subprocess.Popen([str(HERE.exe), "--watch-discord"], cwd=os.environ["SystemRoot"]); time.sleep(5)      # 앱이 또 하나를 켜기 전에 자리를 잡게
         app = opens(f"{v}이 깔려서 켜짐", keep=True)
         w = Win([exe])
         check(f"{v} 위: 바꿀지 묻고, 켜진 것을 앎", "바꿀까요?" in w.text() and "켜져 있어요" in w.text() and "플레이리스트는 그대로" in w.text(), w.text())
         w.press("동의 안 해요"); w.see("그대로예요"); browsers_off()
-        check(f"{v} 위: 거절하면 앱도 감시도 그대로", app.poll() is None and watch.poll() is None and (HERE.app / "Install.cmd").exists() and "0.33" in (ROAM / "Karly/settings.json").read_text(encoding="utf-8"))
+        check(f"{v} 위: 거절하면 앱도 감시도 그대로", app.poll() is None and watch.poll() is None and (HERE.app / "Install.cmd").exists() and "0.33" in (ROAM / "Karly/settings.json").read_text(encoding="utf-8"), [app.poll(), watch.poll(), value(RUN, FILE)])
         w.press("마음이 바뀌었어요"); w.press("동의하고 바꾸기")
         check(f"{v} 위: 바뀜", w.see("다 됐어요", 240)); w.press("나중에 켜기")
         check(f"{v} 위: 켜져 있던 앱과 감시가 끝남", until(lambda: app.poll() is not None and watch.poll() is not None, 5) and not pids(), pids())
-        check(f"{v} 위: 옛 설치 파일은 없고 설정과 디스코드 감시 설정은 남음", not (HERE.app / "Install.cmd").exists() and "0.33" in (ROAM / "Karly/settings.json").read_text(encoding="utf-8") and value(RUN, FILE) and not HERE.left(False), HERE.left(False))
+        check(f"{v} 위: 옛 설치 파일은 없고 설정과 디스코드 감시 설정은 남음", not (HERE.app / "Install.cmd").exists() and "0.33" in (ROAM / "Karly/settings.json").read_text(encoding="utf-8") and value(RUN, FILE) and (ROAM / "Karly/access.json").exists() and not HERE.left(False), [HERE.left(False), value(RUN, FILE)])
         opens(f"{v} 위: 새 앱이 켜짐")
         check(f"{v} 위: 새 앱은 동의를 또 묻지 않음", "동의를 물음" not in (LOCAL / "Karly/Logs/karly.log").read_text(encoding="utf-8", errors="replace"))
         check(f"{v} 위: 지우면 남는 것이 없음", not clean(), HERE.left())
