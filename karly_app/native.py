@@ -32,6 +32,38 @@ def soft(fn):
     return run
 
 
+# -------------------------------------------------------------------- 붙여넣기 (윈도우의 글 칸 우클릭. Mac은 Mac의 메뉴를 씀)
+@soft
+def _clip() -> str:
+    import ctypes
+    from ctypes import wintypes as w
+    u, k = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+    u.OpenClipboard.argtypes, u.GetClipboardData.argtypes, u.GetClipboardData.restype = [w.HWND], [w.UINT], w.HANDLE
+    k.GlobalLock.argtypes, k.GlobalLock.restype, k.GlobalUnlock.argtypes = [w.HGLOBAL], ctypes.c_void_p, [w.HGLOBAL]
+    for _ in range(10):                          # 다른 앱이 잠깐 쥐고 있을 수 있음
+        if u.OpenClipboard(None):
+            break
+        time.sleep(0.02)
+    else:
+        return ""
+    try:
+        h = u.GetClipboardData(13)               # CF_UNICODETEXT
+        p = k.GlobalLock(h) if h else None
+        if not p:
+            return ""
+        try:
+            return ctypes.wstring_at(p)[:20000]
+        finally:
+            k.GlobalUnlock(h)
+    finally:
+        u.CloseClipboard()
+
+
+def clip_text() -> str:
+    """복사해 둔 글. 글이 아니거나 못 읽으면 빈 글."""
+    return (_clip() or "") if WIN else ""
+
+
 # -------------------------------------------------------------------- 두 번 켜지지 않게 (윈도우. Mac은 Mac이 막아 줌)
 def only_one(quiet: bool) -> bool:
     """켜도 되면 True. 이미 켜져 있으면 그 창을 보여 주게 하고 False. 켜진 앱이 5초 동안 답이 없으면 그냥 켬."""

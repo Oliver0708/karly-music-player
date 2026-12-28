@@ -69,6 +69,7 @@ class Track:
     cuts: list = field(default_factory=list)    # 음악이 아닌 구간을 아는 대로 전부. 건너뛰기를 꺼 두어도 가사 시간을 맞추는 데 씀
     skips_known: bool = False                   # cuts를 찾아봤음
     auto: bool = False             # 연관 재생이 붙인 곡
+    by: str = ""                   # 같이 듣는 친구가 신청한 곡이면 그 이름(wishes)
     home: str = ""                 # 이 곡을 튼 플레이리스트(어디|번호). 분위기(moods)에만 씀
     cover: str = ""                # 저장해 둔 앨범 커버 이름(ImageCache). 없으면 색으로 그림
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])

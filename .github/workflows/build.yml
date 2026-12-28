@@ -36,7 +36,7 @@ jobs:
         run: |
           export PATH="$PWD/ff:$PATH"
           python -m pip install -q -r requirements.txt
-          python tests/run.py --again covers login speaker quit look order fade along sound loudness hearts taste speed related plays days years find titles themes moods beside lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video guest sing presence sturdy links parts
+          python tests/run.py --again covers login speaker quit look order fade along sound loudness hearts taste speed related plays days years find titles themes moods beside lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video guest sing presence sturdy links parts wishes
           for j in tests/test_*.js; do echo "--- $j"; node "$j"; done
       - name: sound follows the output device
         timeout-minutes: 4
@@ -140,7 +140,7 @@ jobs:
         run: |
           python -m pip install -q -r requirements.txt
           if ($LASTEXITCODE) { exit 1 }
-          python tests/run.py --again covers login speaker quit look order fade along sound loudness hearts taste speed related plays days years find titles themes moods beside lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video guest sing presence sturdy links parts; if ($LASTEXITCODE) { exit 1 }
+          python tests/run.py --again covers login speaker quit look order fade along sound loudness hearts taste speed related plays days years find titles themes moods beside lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video guest sing presence sturdy links parts wishes; if ($LASTEXITCODE) { exit 1 }
           python packaging/check_sound.py; if ($LASTEXITCODE) { exit 1 }
       - name: release address
         run: python packaging/set_release.py $env:GITHUB_REPOSITORY

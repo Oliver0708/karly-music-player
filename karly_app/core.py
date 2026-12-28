@@ -18,7 +18,7 @@ from typing import Awaitable, Callable, Optional
 
 import aiohttp
 
-from . import APP_VERSION, agree, front, genres, media, news, paths, related, search, speaker, sponsor, taste, themes, updater, winapp
+from . import APP_VERSION, agree, front, genres, media, native, news, paths, related, search, speaker, sponsor, taste, themes, updater, winapp
 from .access import WHY, Access
 from .along import DELAY_MAX, Along
 from .cache import ImageCache, emoji_url
@@ -41,6 +41,7 @@ from .names import NAME, fit
 from .net import link_in, same_gate
 from .playorder import REPEATS, PlayOrder
 from .plays import Plays, song_id
+from .cards import Cards
 from .previews import Previewer, first_link
 from .rooms import Rooms
 from .settings import Settings
@@ -51,6 +52,7 @@ from .themes import Themes
 from .titles import guesses, joined, key, singer
 from .timeline import Timeline, can_fine, speed_of
 from .vault import Vault
+from .wishes import Wishes
 from .years import Years
 
 try:
@@ -132,6 +134,7 @@ class Core:
         self._cover_miss: dict[str, float] = {}              # 커버가 없던 곡 → 다시 찾아볼 시각
         self._cover_jobs: set[asyncio.Task] = set()
         self.previewer = Previewer()
+        self.cards = Cards(self._known_ms)      # 채팅에 올린 곡 링크의 카드
         self.presence = presence or Presence()
         self._set_presence()
         self.player = LocalPlayer(self._on_local_end, self.settings.get("volume"), self._on_local_error,
@@ -145,6 +148,7 @@ class Core:
                              self.vault.get, self._on_gate_event, lambda: (self.settings.get("front"), self.settings.get("front_pin")))
         self.order = PlayOrder(self.settings)      # 대기열, 반복, 섞기
         self._started = 0.0                        # 지금 곡을 틀기 시작한 시각
+        self._done = -1.0                          # 대기열을 끝까지 다 들었을 때 그 마지막 곡의 _started
         self._readying: Optional[Track] = None     # 겹치려고 미리 주소를 찾는 중인 다음 곡
         self._early: Optional[Track] = None        # 앞 곡이 시작되자마자 주소를 찾아 둔 연관 곡
         self._not_ready: Optional[Track] = None    # 미리 찾지 못한 곡(겹치지 않고 보통대로 넘어감)
@@ -217,6 +221,7 @@ class Core:
         self.rooms = Rooms(self)        # 서버별 채팅방
         self.sing = Sing(self)          # 노래방(혼자 부르기)
         self.video = Video(self)        # 유튜브 영상 보기(혼자, 같이)
+        self.wishes = Wishes(self)      # 그 방에서 주고받는 신청곡
         self.party = Party(self)        # 고른 사람하고만 같이 듣기
         self.chimer = Chimer(self)     # 채팅 알림 소리
         self.carry = Carry(self)       # 넘기거나 끈 뒤 칼리가 남은 대기열까지 이어서 틀기
@@ -280,7 +285,7 @@ class Core:
     def snapshot(self) -> dict:
         return {
             "first": self.first.public() if self.first else None,
-            "app": {"name": NAME, "wipe": "folder" if winapp.remover() else "trash" if agree.can_trash() else "", "version": APP_VERSION, "news": news.current(), "mp3": mp3 is not None, "autostart": self._autostart_public(), "bar": self.bar, "outputs": speaker.system is not None, "stay": self.stay, "mini": self.mini_on, "beside": self.beside_on},
+            "app": {"name": NAME, "wipe": "folder" if winapp.remover() else "trash" if agree.can_trash() else "", "version": APP_VERSION, "news": news.current(), "mp3": mp3 is not None, "autostart": self._autostart_public(), "bar": self.bar, "outputs": speaker.system is not None, "stay": self.stay, "mini": self.mini_on, "beside": self.beside_on, "paste": native.WIN},
             "access": self.access.public(), "conn": self.conn, "me": self.me, "guilds": self.guilds, "features": self.features,
             **self._queue_public(),
             "player": self._player_state(), "together": self._together_public(), "share": self.share_state,
@@ -523,20 +528,45 @@ class Core:
         self.busy = text
         self.emit("busy", {"text": text})
 
-    async def _add(self, tracks: list[Track], play: bool) -> int:
+    async def _add(self, tracks: list[Track], play: bool, first: bool = False) -> int:
+        """play: 바로 틀기. first: 지금 곡 바로 다음에."""
         if not tracks:
             return 0
         self._drop_related()                                # 직접 넣은 곡이 먼저. 대기열이 끝나 가면 다시 골라 붙임
         idle = self.index < 0 and not self.video.on         # 영상을 보는 중이면 넣어만 둠
-        first = self.order.add(tracks, tracks[0] if play else None)
+        at = self.order.add(tracks, tracks[0] if play else None)
+        if first and self.index >= 0:
+            self.order.next_many([t.id for t in tracks])
         self._queue_changed()
         asyncio.ensure_future(self._load_covers(tracks[:LIB_COVERS]))
         if (play or idle) and self.party.guest:             # 넣어만 둠
             if play:
                 self._guest_only()
         elif play or idle:
-            await self.play_index(first)
+            await self.play_index(at)
         return len(tracks)
+
+    async def add_wished(self, tracks: list[Track]) -> None:
+        """친구가 신청한 곡: 지금 곡 바로 다음에, 앞서 받은 신청곡이 이어져 있으면 그 뒤에. 틀던 곡이 다 끝나 있으면 바로 틂."""
+        quiet = self.index < 0 or not self.player.playing and not self.preparing and self._done == self._started
+        ahead = []
+        for t in self.queue[self.index + 1:]:
+            if not t.by:
+                break
+            ahead.append(t.id)
+        self.order.add(tracks)
+        self.order.next_many(ahead + [t.id for t in tracks])
+        self._queue_changed()
+        asyncio.ensure_future(self._load_covers(tracks[:LIB_COVERS]))
+        if quiet and not self.video.on and not self.together:
+            await self.play_index(self.order.find(tracks[0]))
+
+    def _known_ms(self, url: str) -> int:
+        """이 앱이 이미 아는 곡의 길이. 모르면 0."""
+        vid = media.video_id(url)
+        near = lambda u: bool(u) and (media.video_id(u) == vid if vid else u == url)
+        return next((t.duration_ms for t in self.queue if t.duration_ms and near(t.page_url)), 0) \
+            or next((int(r.get("duration_ms") or 0) for r in reversed(self.recent.rows) if near(r.get("url"))), 0)
 
     async def _load_covers(self, tracks: list[Track]) -> None:
         """앨범 커버는 재생을 막지 않게 뒤에서 받음. 못 받으면 지금처럼 색으로 그림."""
@@ -903,6 +933,7 @@ class Core:
         else:
             self.player.stop()
             self.player.park(track, 0)                      # 다 들었으니 다시 누르면 처음부터
+            self._done = self._started
             self.emit("player", self._player_state())
 
     def _look_loudness(self) -> None:
@@ -1860,7 +1891,7 @@ class Core:
         return added, already, bad, why
 
     async def lib_play(self, songs: list, mode: str = "play", home: str = "") -> dict:
-        """목록의 곡을 대기열에. mode: play(첫 곡부터 바로) | queue(뒤에 넣기만)."""
+        """목록의 곡을 대기열에. mode: play(첫 곡부터 바로) | next(지금 곡 바로 다음에) | queue(뒤에 넣기만)."""
         tracks, missing = [], 0
         for s in (clean_song(x) for x in list(songs or [])[:LIB_SONGS]):
             if s and "path" in s:
@@ -1874,7 +1905,7 @@ class Core:
             return {"ok": False, "message": "파일이 없어졌어요. 옮겼으면 다시 담아 주세요." if missing else "틀 곡이 없어요."}
         for t in tracks:
             t.home = home_ok(home)
-        asyncio.ensure_future(self._add(tracks, mode == "play"))       # 음원을 여는 동안 화면을 붙잡지 않음
+        asyncio.ensure_future(self._add(tracks, mode == "play", mode == "next"))       # 음원을 여는 동안 화면을 붙잡지 않음
         return {"ok": True, "added": len(tracks), "missing": missing}
 
     async def lib_genre(self, name: str) -> dict:
@@ -1924,10 +1955,12 @@ class Core:
         return {"ok": True}
 
     # ---------------------------------------------------------------- 공유: 링크 복사
-    def share_link(self) -> dict:
-        t = self.now_track
+    def share_link(self, song: Optional[dict] = None) -> dict:
+        """복사할 글. song이 없으면 지금 듣는 곡, 있으면 그 곡(목록의 줄, 채팅의 카드)."""
+        s = clean_song(song) if song else None
+        t = (track_of(s) if "url" in s else Track(s["title"], s["artist"])) if s else None if song else self.now_track
         if not t:
-            return {"ok": False, "message": "지금 듣는 곡이 없어요."}
+            return {"ok": False, "message": "복사할 수 없는 곡이에요." if song else "지금 듣는 곡이 없어요."}
         text = media.link_for(t, self.settings.get("share_link_template"))
         return {"ok": True, "text": text, "has_link": bool(t.page_url),
                 "note": "" if t.page_url else "내 PC에만 있는 곡이라 링크가 없어서 곡 이름만 복사해요."}
@@ -2466,6 +2499,16 @@ class Core:
 
     async def party_let(self, user_id: str, ok: bool) -> dict:
         return await self.party.let(str(user_id), bool(ok))
+
+    async def wish(self, song: Optional[dict] = None) -> dict:
+        return await self.wishes.ask(song)
+
+    async def wish_answer(self, ids: Optional[list] = None, ok: bool = True) -> dict:
+        return await self.wishes.answer(list(ids or []), bool(ok))
+
+    def paste_text(self) -> dict:
+        """글 칸의 우클릭 메뉴에서 '붙여넣기'를 골랐을 때만 부름(윈도우). 읽은 글은 그 칸에만 들어가고 어디에도 남기지 않음."""
+        return {"ok": True, "text": native.clip_text()}
 
     async def party_leave(self) -> dict:
         return await self.party.leave()

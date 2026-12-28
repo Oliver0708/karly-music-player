@@ -11,6 +11,7 @@ import time
 from collections import deque
 from typing import Optional
 
+from . import cards
 from .previews import first_link
 
 KEEP = 200
@@ -111,6 +112,7 @@ class Rooms:
 
     def party_ended(self) -> None:
         self.data.pop(PARTY, None)
+        self.core.wishes.clear()
         self.changed()
 
     # ---------------------------------------------------------------- 칼리가 보낸 말
@@ -177,14 +179,60 @@ class Rooms:
             if was and not m["reply"].get("gone") and not m["reply"].get("text"):      # 칼리는 글을 10분만 기억함: 내가 받아 둔 글로
                 m["reply"]["text"] = short(was["text"])
         self._put_marks(m, d)
+        songs, ask = cards.find(m["text"]), core.settings.get("link_previews")
+        if songs:
+            m["songs"] = [{"url": url, "raw": raw, "title": "", "artist": "", "wait": True} for raw, url in songs]
+        if key == PARTY and core.wishes.got(m):              # 만든 사람이 신청곡에 한 대답: 그 카드가 바뀌고, 글로는 안 보임
+            return core.chimer.got(m)
+        if songs and not ask:                                # 미리보기를 끔: 아무 데도 안 물음. 신청곡만 글에 적힌 이름으로, 커버 없이
+            songs = []
+            m["songs"] = [{**m["songs"][0], "wait": False, "plain": True}] if m.get("wish") else []
+            if not m["songs"]:
+                m.pop("songs")
+        self._say(m)
         self.data.setdefault(key, self._new())["messages"].append(m)
         core.emit("room_msg", self._out(m))
         core.chimer.got(m)
         asyncio.ensure_future(core._cache_people([m]))
         core._cache_msg_emojis(m)
+        core.wishes.came(m)
+        if songs:
+            asyncio.ensure_future(self._cards(key, m))
+            return
+        self._peek(m)
+
+    def _peek(self, m: dict) -> None:
+        """곡이 아닌 링크의 제목 미리보기(전과 같음)."""
         link = first_link(m["text"])
-        if link and core.settings.get("link_previews"):
-            asyncio.ensure_future(core._preview(m, link))
+        if link and not m.get("songs") and self.core.settings.get("link_previews"):
+            asyncio.ensure_future(self.core._preview(m, link))
+
+    # ---- 곡 링크는 카드로 (cards.py)
+    @staticmethod
+    def _say(m: dict) -> None:
+        """카드로 보인 링크를 뺀, 화면에 보일 글."""
+        if m.get("wish"):
+            m["say"] = ""
+        elif m.get("songs"):
+            m["say"] = cards.rest(m["text"], m["songs"])
+        else:
+            m.pop("say", None)
+
+    async def _cards(self, key: str, m: dict) -> None:
+        """제목을 물어서 카드를 채움. 못 찾은 곡은 카드를 거두고 전처럼 링크로. 신청곡은 글에 적힌 이름으로라도 남음."""
+        found = await asyncio.gather(*(self.core.cards.look(s["url"]) for s in m["songs"]))
+        if m.get("deleted") or not m.get("songs"):
+            return
+        rows = [{**s, **c, "wait": False} if c else None for s, c in zip(m["songs"], found)]
+        if m.get("wish") and rows[0] is None:
+            rows = [{**m["songs"][0], "wait": False}]
+        m["songs"] = [s for s in rows if s]
+        if not m["songs"]:
+            m.pop("songs")
+            self._peek(m)
+        self._say(m)
+        self._set(key, [m])
+        self.core.wishes.fresh(m)
 
     # ---- 이모지, 지우기
     def _find(self, key: str, mid) -> Optional[dict]:
@@ -210,7 +258,9 @@ class Rooms:
         out = []
         for m in self.data.get(key, self._new())["messages"]:
             if m["id"] == mid and not m.get("deleted"):
-                m.pop("preview", None)
+                for k in ("preview", "songs", "say", "wish"):
+                    m.pop(k, None)
+                self.core.wishes.gone([mid])
                 m.update(deleted=True, text="", emoji_imgs={}, marks=[])
                 out.append(m)
             elif (m.get("reply") or {}).get("id") == mid and m["reply"].get("gone") != "deleted":

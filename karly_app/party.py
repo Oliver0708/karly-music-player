@@ -241,13 +241,15 @@ class Party:
         return {"role": self.role, "id": self.id, "host": self._face(self.host) if self.host else {}, "song": song, "note": self.note,
                 "members": [self._face(m) for m in self.members], "me_paused": self._me_paused, "wait": self.wait, "next": nxt.public() if nxt else None, "online": self._online,
                 "invites": [{**i, "from": self._face(i["from"])} for i in self.invites.values()], "supported": self.supported,
-                "asks": [self._face(p) for p in self.asks.values()], "asked": list(self.asked)}
+                "asks": [self._face(p) for p in self.asks.values()], "asked": list(self.asked),
+                "wish": self.core.wishes.can, "wishes": self.core.wishes.public()}
 
     def _face(self, p: dict) -> dict:
         return self.core._decorate_person(p)
 
     def changed(self) -> None:
         self._wait = self.wait
+        self.core.wishes.look()
         self.core.emit("party", self.public())
         self.core.showing.tick()                             # 같이 듣기에 들어가면 내 곡은 바로 안 보이게
 
@@ -616,6 +618,7 @@ class Party:
         self._stale = not await self._send("song", gen=self.gen, start_ms=v.line.start_ms, speed=pack_speed(v.line.speed, v.line.keep_pitch),
                                            skips=[list(s) for s in v.line.skips][:50], song=self._card(t, url))
         self._mind_sound(restart=True)
+        self.core.wishes.look()
 
     @staticmethod
     def _card(t: Track, url: str) -> dict:

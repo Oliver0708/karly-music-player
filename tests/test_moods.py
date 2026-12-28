@@ -28,7 +28,7 @@ async def app():
     core = Core(asyncio.get_running_loop()); seen = []
     async def sub(x): seen.append(x["kind"])
     core.subscribers.add(sub); got = []
-    async def add(tracks, now): got.extend(tracks)
+    async def add(tracks, now, first=False): got.extend(tracks)
     core._add = add; song = {"url": "https://www.youtube.com/watch?v=abcdefghijk", "title": "가", "artist": "나"}
     await core.lib_play([song], "play", "pc|1"); await core.lib_play([song], "queue"); await core.lib_play([song], "queue", "<b>"); await asyncio.sleep(.02); check("곡에 어느 목록에서 왔는지 붙음, 이상한 이름은 빈 글", [t.home for t in got] == ["pc|1", "", ""] and got[0].public()["home"] == "pc|1")
     made = await core.lib_act("pl_create", "pc", title="바다"); home = f"pc|{made['created']}"; check("정하기", core.mood_set(home, "#1b2a41")["ok"] and core.snapshot()["moods"][home]["bg"] == "#1b2a41" and not core.mood_set(home, "빨강")["ok"])

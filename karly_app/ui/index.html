@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="/ui/set.css">
 <link rel="stylesheet" href="/ui/sing.css">
 <link rel="stylesheet" href="/ui/emoji.css">
+<link rel="stylesheet" href="/ui/menu.css">
 <link rel="preload" href="/ui/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body class="locked">
@@ -191,6 +192,7 @@
       </form>
       <p class="muted small" id="busy-line"></p>
       <div class="queue-now" id="queue-now" hidden></div>
+      <ol class="track-list wish-list" id="queue-wish" aria-label="신청곡" hidden></ol>
       <ol class="track-list" id="queue-list"></ol>
       <div class="sel-bar" id="q-sel-bar" role="toolbar" aria-label="고른 곡에 할 일" hidden><b id="q-sel-n" role="status"></b><button class="btn ghost small" data-sel="all"></button><button class="btn ghost small" data-sel="end">취소</button><span class="sel-gap"></span>
         <button class="btn ghost small" data-sel="next">다음에 듣기</button><button class="btn ghost small" data-sel="pl">플레이리스트에 추가</button><button class="btn danger-ghost small" data-sel="remove">빼기</button></div>
@@ -361,7 +363,7 @@
           <div class="si"><label class="check sw-row" for="s-chat_tip"><span class="ck"><b id="n-chat_tip">채팅 위에 안내 한 줄 보이기</b></span><input type="checkbox" id="s-chat_tip" aria-labelledby="n-chat_tip"></label></div>
         </div>
         <div class="card sect"><h4>링크</h4>
-          <div class="si"><label class="check sw-row" for="s-link_previews"><span class="ck"><b id="n-link_previews">채팅 링크 미리보기</b><small>유튜브처럼 잘 알려진 사이트만 보여 줘요 <button type="button" class="why" aria-expanded="false">자세히</button></small></span><input type="checkbox" id="s-link_previews" aria-labelledby="n-link_previews"></label><p class="muted small why-t" hidden>내 앱이 직접 열어 제목만 읽어요.</p></div>
+          <div class="si"><label class="check sw-row" for="s-link_previews"><span class="ck"><b id="n-link_previews">채팅 링크 미리보기</b><small>유튜브처럼 잘 알려진 사이트만 보여 줘요 <button type="button" class="why" aria-expanded="false">자세히</button></small></span><input type="checkbox" id="s-link_previews" aria-labelledby="n-link_previews"></label><p class="muted small why-t" hidden>내 앱이 직접 열어 제목과 커버만 읽어요. 곡 링크는 커버 카드로 보여요.</p></div>
           <div class="si"><label>링크 복사 모양<span class="field"><input id="s-share_link_template" type="text" placeholder="{title} · {artist} {url}"><button class="btn ghost" data-act="save_field" data-key="share_link_template">저장</button></span></label><p class="muted small">비우면 곡의 원래 링크를 복사해요.</p></div>
         </div>
       </div>
@@ -448,7 +450,7 @@
   <p class="muted small">나에게 온 것: 내 글에 단 답장, 고른 사람끼리의 채팅</p></div>
 <!-- 곡 메뉴: 재생 화면의 점 세 개 버튼. 첫 단은 넘기지 않고 다 보이게, 자세한 것은 두 칸을 펼쳐서(한 번에 하나) -->
 <div class="more-panel song-menu" id="more-panel" role="dialog" aria-label="곡 메뉴" hidden>
-  <div class="more-save"><button class="more-do" id="fav-btn" data-act="fav" aria-pressed="false"><span class="more-ic" id="fav-ic"></span><span id="fav-t">즐겨찾기</span></button><button class="more-do" data-act="open_pl" title="플레이리스트에 담기" aria-label="플레이리스트에 담기"><span class="more-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="M3.9 6.4h16.6M3.9 12h10M3.9 17.6h7"/></g><g class="k"><path d="M17.6 13.6v7M14.1 17.1h7"/></g></svg></span><span>플레이리스트</span></button><button class="more-do" id="mp3-btn" data-act="mp3" hidden><span class="more-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="o"><path d="M4.4 14.6v3.2c0 1.2 1 2.2 2.2 2.2h10.8c1.2 0 2.2-1 2.2-2.2v-3.2z"/></g><g class="x"><path d="M12 3.6v10M8.2 10l3.8 3.8L15.8 10"/></g></svg></span><span id="mp3-t">MP3</span></button><button class="more-do" id="watch-btn" data-act="watch_now" title="영상으로 보기 (베타)" aria-label="영상으로 보기 (베타)" hidden><span class="more-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="o"><rect x="3.4" y="5" width="17.2" height="14" rx="3"/></g><g class="k"><path d="M10.2 9.2v5.6l4.6-2.8z"/></g></svg></span><span>영상 (베타)</span></button></div>
+  <div class="more-save"><button class="more-do" id="fav-btn" data-act="fav" aria-pressed="false"><span class="more-ic" id="fav-ic"></span><span id="fav-t">즐겨찾기</span></button><button class="more-do" data-act="open_pl" title="플레이리스트에 담기" aria-label="플레이리스트에 담기"><span class="more-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="M3.9 6.4h16.6M3.9 12h10M3.9 17.6h7"/></g><g class="k"><path d="M17.6 13.6v7M14.1 17.1h7"/></g></svg></span><span>플레이리스트</span></button><button class="more-do" data-act="copy_now" title="링크 복사" aria-label="링크 복사"><span class="more-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="M10 14a4 4 0 0 0 5.700 0l3.300-3.300a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0L5 13.300A4 4 0 0 0 10.700 19l1-1"/></g></svg></span><span>링크</span></button><button class="more-do" id="mp3-btn" data-act="mp3" hidden><span class="more-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="o"><path d="M4.4 14.6v3.2c0 1.2 1 2.2 2.2 2.2h10.8c1.2 0 2.2-1 2.2-2.2v-3.2z"/></g><g class="x"><path d="M12 3.6v10M8.2 10l3.8 3.8L15.8 10"/></g></svg></span><span id="mp3-t">MP3</span></button><button class="more-do" id="watch-btn" data-act="watch_now" title="영상으로 보기 (베타)" aria-label="영상으로 보기 (베타)" hidden><span class="more-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="o"><rect x="3.4" y="5" width="17.2" height="14" rx="3"/></g><g class="k"><path d="M10.2 9.2v5.6l4.6-2.8z"/></g></svg></span><span>영상 (베타)</span></button></div>
   <p class="muted small" id="mp3-say" role="status" hidden></p>
   <div class="more-part"><button class="more-head" data-act="more_part" data-part="ly" aria-expanded="false" aria-controls="more-ly"><b>가사</b><small id="more-ly-sum"></small><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
   <div class="more-body" id="more-ly" role="group" aria-label="가사" hidden>
@@ -768,6 +770,7 @@
 <script src="/ui/fine.js"></script>
 <script src="/ui/emoji.js"></script>
 <script src="/ui/app.js"></script>
+<script src="/ui/menu.js"></script>
 <script src="/ui/set.js"></script>
 <script src="/ui/video.js"></script>
 <script src="/ui/sing.js"></script>
