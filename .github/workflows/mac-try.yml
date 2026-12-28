@@ -13,7 +13,7 @@ jobs:
     needs: compile
     strategy:
       fail-fast: false
-      matrix: {include: [{os: macos-15-intel, what: "look marked"}]}
+      matrix: {include: [{os: macos-15-intel, what: "look load"}]}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env: {PYTHONUTF8: "1", KARLY_QUICK: "1", OLD_APP: "1"}

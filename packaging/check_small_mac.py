@@ -295,8 +295,10 @@ def main() -> int:
         i = a.index("--shots"); shots = Path(a[i + 1]).absolute(); shots.mkdir(exist_ok=True); del a[i:i + 2]
     DIST = Path(a[0]).absolute(); d = Path(tempfile.mkdtemp(prefix="ch-", dir="/tmp"))
     subprocess.run(["swiftc", "-O", str(HERE / "check_ax.swift"), "-o", str(d / "ax")], check=True); subprocess.run(["ditto", "-x", "-k", str(DIST / "Karly-Music-Player-mac.zip"), str(d)], check=True)
+    # 빌드 맥은 '동작 줄이기'가 켜져 있어서, 그대로 두면 레코드도 바늘도 안 움직이고 부담도 가볍게 나옴
+    subprocess.run(["defaults", "write", "com.apple.universalaccess", "reduceMotion", "-bool", "false"]); subprocess.run(["killall", "cfprefsd"]); time.sleep(2)
     exe = next(d.glob("*.app")) / "Contents/MacOS/Setup"; ax = subprocess.Popen([str(d / "ax")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-    ax.stdin.write("ok\n"); ax.stdin.flush(); print("손쉬운 사용:", ax.stdout.readline().strip(), "/ 작은 파일", (DIST / "Karly-Music-Player-mac.zip").stat().st_size, "/ 짐", (DIST / PACK).stat().st_size, flush=True)
+    ax.stdin.write("ok\n"); ax.stdin.flush(); can = json.loads(ax.stdout.readline()); check("움직임이 켜진 맥에서 봄", can["ok"] and not can["still"], can); print("손쉬운 사용:", can, "/ 작은 파일", (DIST / "Karly-Music-Player-mac.zip").stat().st_size, "/ 짐", (DIST / PACK).stat().st_size, flush=True)
     clean(); hub = Hub(DIST, JSON, PACK)
     try:
         for name in a[1:] or ["fresh", "cancel", "resume", "wrong", "away", "over", "full", "race", "home", "marked", "load"]:

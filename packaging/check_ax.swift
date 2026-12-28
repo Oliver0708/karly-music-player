@@ -13,7 +13,7 @@ func all(_ e: AXUIElement, _ f: (AXUIElement, String, String) -> Void) {
 func out(_ x: Any) { print(String(decoding: try! JSONSerialization.data(withJSONObject: x), as: UTF8.self)) }
 while let l = readLine() {
     let c = l.split(separator: "\t").map(String.init)
-    if c[0] == "ok" { out(["ok": AXIsProcessTrusted()]); continue }
+    if c[0] == "ok" { out(["ok": AXIsProcessTrusted(), "still": NSWorkspace.shared.accessibilityDisplayShouldReduceMotion]); continue }
     guard c.count > 1, let pid = pid_t(c[1]) else { out([String: String]()); continue }
     let app = AXUIElementCreateApplication(pid), wins = get(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
     var texts: [String] = [], buttons: [String] = [], hit: AXUIElement?
