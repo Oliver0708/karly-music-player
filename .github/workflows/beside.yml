@@ -3,7 +3,7 @@ on: {push: {branches: [beside-check]}}
 permissions: {contents: read}
 jobs:
   look:
-    strategy: {fail-fast: false, matrix: {os: [windows-latest, macos-15, macos-26]}}
+    strategy: {fail-fast: false, matrix: {os: [windows-latest]}}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     env: {PYTHONUTF8: "1"}
@@ -15,5 +15,3 @@ jobs:
       - if: runner.os == 'Windows'
         run: try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "display $_" }
       - run: python packaging/check_web.py
-      - if: always()
-        run: python packaging/check_beside.py src

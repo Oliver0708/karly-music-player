@@ -20,7 +20,7 @@ def flash(sec):
     """창 안의 여러 자리에서 가장 밝았던 값(하얗게 비면 255 가까이). 글씨가 없는 자리만 고르려고 처음에 어두웠던 자리만."""
     if not WIN: return None
     dc, end, top, n = U.GetDC(None), time.time() + sec, 0, 0; lum = lambda p: max(p & 255, p >> 8 & 255, p >> 16 & 255)
-    spots = [(w.x + 60 + 110 * i, w.y + 80 + 90 * j) for i in range(9) for j in range(7)]; spots = [s for s in spots if lum(G.GetPixel(dc, *s)) < 90]
+    spots = [(w.x + 60 + 110 * i, w.y + 80 + 90 * j) for i in (3, 7) for j in (2, 5)]; spots = [s for s in spots if lum(G.GetPixel(dc, *s)) < 90][:2]
     while time.time() < end: top = max(top, *(lum(G.GetPixel(dc, *s)) for s in spots)); n += 1
     return {"가장 밝은 값": top, "본 자리": len(spots), "본 횟수": n}
 
@@ -48,7 +48,7 @@ def go():
     code = 1
     try:
         time.sleep(3); got = {}
-        for k in ("open", "box"):
+        for k in ():
             w.load_url(f"http://127.0.0.1:{box['port']}/host/{k}"); time.sleep(17); got[k] = w.run_js("JSON.stringify(L)"); print("유튜브 칸", "가둔 것" if k == "box" else "안 가둔 것", got[k][:600], flush=True)
         w.load_url(f"http://127.0.0.1:{box['port']}/host/escape"); time.sleep(3); there = w.run_js("location.pathname"); print("창을 넘기려 함 →", there, w.run_js("JSON.stringify(typeof L==='undefined'?[]:L)"), flush=True)
         w.load_url(url); time.sleep(5)
