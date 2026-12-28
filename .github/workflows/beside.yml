@@ -3,7 +3,7 @@ on: {push: {branches: [beside-check]}}
 permissions: {contents: read}
 jobs:
   look:
-    strategy: {fail-fast: false, matrix: {os: [windows-latest, macos-15, macos-26]}}
+    strategy: {fail-fast: false, matrix: {os: [macos-15, macos-26]}}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     env: {PYTHONUTF8: "1"}
@@ -12,6 +12,7 @@ jobs:
       - uses: actions/setup-python@v7
         with: {python-version: "3.13"}
       - run: python -m pip install -q -r requirements.txt
+      - run: sed -i "" -E "s/calm = window.matchMedia\?\.\([^)]*\)\"\)/calm = null/" karly_app/ui/motion.js ui_new_motion.js && grep -c "calm = null" karly_app/ui/motion.js ui_new_motion.js
       - name: 고치기 전
         continue-on-error: true
         run: python packaging/check_spin.py
