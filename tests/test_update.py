@@ -118,7 +118,7 @@ async def main():
         gh.asset = asset; n = len(Web.asked); u = new(); await u.check(); await u.press(); await finish(u, "failed")
         check(what, word in u.s["reason"] and not prepared and not handed and not swap.home().exists() and not any("download" in a for a in Web.asked[n:]), (u.s, Web.asked[n:])); gh.reset(); return u
     await refuse("sha256이 없으면 받지 않음", "확인할 값", digest=None)
-    await refuse("다른 곳의 주소면 받지 않음", "Karly의 것", browser_download_url=f"https://github.com/else/karly/releases/download/v9.9.9/{NAME}")
+    await refuse("다른 곳의 주소면 받지 않음", "마루의 것", browser_download_url=f"https://github.com/else/karly/releases/download/v9.9.9/{NAME}")
     await refuse("이 컴퓨터용 파일이 없으면 받지 않음", "아직 없어요", name="x.zip")
     await refuse("올리는 중인 파일은 받지 않음", "아직 없어요", state="new")
     await refuse("크기가 이상하면 받지 않음", "크기", size=10 ** 12)

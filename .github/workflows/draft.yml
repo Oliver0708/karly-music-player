@@ -48,5 +48,5 @@ jobs:
       - uses: actions/download-artifact@v8
         with: {pattern: "Karly-*", path: out, merge-multiple: true, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}"}
       - run: |
-          gh release create "$TAG" out/* --draft --target "$GITHUB_SHA" --title "Karly Music Player $TAG" --notes-file packaging/FRIENDS.md
+          gh release create "$TAG" out/* --draft --target "$GITHUB_SHA" --title "마루(Maru) $TAG" --notes-file packaging/FRIENDS.md
           gh release view "$TAG" --json isDraft,tagName,assets,targetCommitish --jq '"draft=\(.isDraft) \(.tagName) \(.targetCommitish)", (.assets[] | "\(.name) \(.size) \(.digest // "")")'

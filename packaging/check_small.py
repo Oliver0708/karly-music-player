@@ -191,7 +191,7 @@ def fresh(exe):
         return
     print(f"  동의부터 끝까지 {time.time() - t:.0f}초(이 컴퓨터 안에서 받음)", flush=True)
     check("받은 것은 바로 지움", until(lambda: not GOT.exists(), 5) or not got(), list(GOT.glob("*")) if GOT.exists() else "")
-    w.press("Karly 시작하기")
+    w.press(f"{S.APP} 시작하기")
     log = LOCAL / "Karly/Logs/karly.log"
     check("시작하기로 앱이 뜸", until(lambda: log.exists() and "화면이 떴어요" in log.read_text(encoding="utf-8", errors="replace"), 90))
     check("설치 창은 닫히고 받은 폴더도 없음", until(lambda: w.p.poll() is not None, 10) and not GOT.exists())
@@ -261,8 +261,8 @@ def over(exe):
     """이미 깔려 있을 때: 같은 버전, 옛 버전, 인터넷 없음."""
     w = begin(exe); w.see("설치 완료", 240); w.press("나중에"); until(lambda: w.p.poll() is not None, 10)
     note = S.ROAM / "Karly/settings.json"; note.parent.mkdir(exist_ok=True); note.write_text('{"volume": 0.33}', encoding="utf-8")
-    w = Win([exe]); check("같은 버전이 깔려 있으면 켜기부터 권하고 받지 않음", w.see("켜기만 하면 돼요", 15) and "Karly 켜기" in w.buttons(), w.text()); w.close()
-    hub.off = True; w = Win([exe]); check("인터넷이 없어도 켤 수 있음", w.see("인터넷이 안 되는", 30) and "Karly 켜기" in w.buttons(), w.text()); w.shot("24-깔려-있고-끊김"); hub.off = False; check("이어지면 저절로 봄", w.see("켜기만 하면 돼요", 40), w.text()); w.close()
+    w = Win([exe]); check("같은 버전이 깔려 있으면 켜기부터 권하고 받지 않음", w.see("켜기만 하면 돼요", 15) and f"{S.APP} 켜기" in w.buttons(), w.text()); w.close()
+    hub.off = True; w = Win([exe]); check("인터넷이 없어도 켤 수 있음", w.see("인터넷이 안 되는", 30) and f"{S.APP} 켜기" in w.buttons(), w.text()); w.shot("24-깔려-있고-끊김"); hub.off = False; check("이어지면 저절로 봄", w.see("켜기만 하면 돼요", 40), w.text()); w.close()
     t = json.loads(hub.real[JSON]); t["version"], v = "9.9.9", hub.version; hub.version = "9.9.9"; hub.files[JSON] = json.dumps(t).encode()
     w = Win([exe]); check("더 새 버전이 있으면 바꿀지 묻고 크기를 말함", w.see("9.9.9로 바꿀까요?", 15) and "MB를 받아요" in w.text() and "그대로 남아요" in w.text(), w.text()); w.shot("25-새-버전")
     was = HERE.exe.stat().st_ctime_ns; w.press("동의하고 바꾸기"); check("받은 앱의 버전이 말과 다르면 바꾸지 않음", w.see("켜지지 않아요", 240)); w.close(); check("쓰던 앱과 설정은 그대로", HERE.exe.stat().st_ctime_ns == was and "0.33" in note.read_text(encoding="utf-8") and not HERE.left(False), HERE.left(False))

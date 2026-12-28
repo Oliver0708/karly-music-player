@@ -14,6 +14,7 @@ from ctypes import wintypes as W
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
+TITLE = json.loads((Path(__file__).resolve().parent.parent / "karly_app/name.json").read_text(encoding="utf-8"))["name"]
 app, shot = Path(sys.argv[1]).absolute() / "Karly Music Player.exe", sys.argv[2] if len(sys.argv) > 2 else None
 u, g = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
 P, N = ctypes.c_void_p, ctypes.c_ssize_t
@@ -70,7 +71,7 @@ class Win:
             def each(h, _):
                 pid, t = W.DWORD(), ctypes.create_unicode_buffer(99)
                 u.GetWindowThreadProcessId(h, ctypes.byref(pid)); u.GetWindowTextW(h, t, 99)
-                if pid.value == self.p.pid and t.value == "Karly Music Player" and (hidden or u.IsWindowVisible(h)):
+                if pid.value == self.p.pid and t.value == TITLE and (hidden or u.IsWindowVisible(h)):
                     self.h = h
                 return True
             u.EnumWindows(each, 0)

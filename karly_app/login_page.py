@@ -9,7 +9,7 @@ import secrets
 
 from aiohttp import web
 
-from .names import SHORT, fit
+from .names import NAME, SLOGAN, fit
 
 RICK = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"       # 장난: 취소했거나 옛 창을 누른 사람에게
 SONG = f'<a href="{RICK}" rel="noreferrer">{{}}</a>'
@@ -38,6 +38,7 @@ main{{display:flex;flex-direction:column;align-items:center}}
 .label{{position:absolute;inset:0;margin:auto;width:104px;height:104px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(140deg,#A78BFA,#5865F2);box-shadow:0 0 0 4px #08080b}}
 .mark{{width:60px;height:60px;border-radius:50%;display:grid;place-items:center;background:#0E0E12;color:{color}}}
 .mark svg{{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}}
+small{{margin-top:34px;color:#8B8898;font-size:13px}}
 .brand{{margin:0 0 6px;color:#A78BFA;font-size:14px;font-weight:700}}
 h1{{margin:0 0 10px;font-size:26px;line-height:1.35;font-weight:800;word-break:keep-all}}
 p{{margin:0;color:#C9C6D4;word-break:keep-all}}
@@ -47,14 +48,14 @@ a:hover{{background:#BBA5FC}}a:focus-visible{{outline:3px solid #ECEAF2;outline-
 @media (prefers-reduced-motion:reduce){{.spin .shine{{animation:none}}}}
 </style></head><body><main>
 <div class="record{spin}" aria-hidden="true"><div class="disc"></div><div class="shine"></div><div class="label"><div class="mark"><svg viewBox="0 0 24 24">{icon}</svg></div></div></div>
-<div class="brand">{name}</div><h1>{title}</h1><p>{text}</p>{extra}
+<div class="brand">{name}</div><h1>{title}</h1><p>{text}</p>{extra}<small>{slogan}</small>
 </main><script nonce="{nonce}">try{{history.replaceState(null,"",location.pathname)}}catch(e){{}}</script></body></html>"""
 
 
 def page(kind: str, status: int = 200) -> web.Response:
     title, text, icon, color, spin = PAGES[kind]
     nonce = secrets.token_urlsafe(12)
-    html = HTML.format(title=fit(title), text=fit(text), name=SHORT, extra=EXTRA.get(kind, ""), icon=icon, color=color, spin=" spin" if spin else "", nonce=nonce)
+    html = HTML.format(title=fit(title), text=fit(text), name=NAME, slogan=SLOGAN, extra=EXTRA.get(kind, ""), icon=icon, color=color, spin=" spin" if spin else "", nonce=nonce)
     return web.Response(text=html, content_type="text/html", charset="utf-8", status=status, headers={
         "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": f"default-src 'none'; img-src data:; style-src 'nonce-{nonce}'; "

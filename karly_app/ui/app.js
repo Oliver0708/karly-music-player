@@ -1215,7 +1215,7 @@ function renderLock() {
   if (!on) { if (was !== false) { $("login-err").textContent = ""; if (was === undefined || S.view === "lock") setView(S.view === "lock" ? "now" : S.view); } return; }
   if (S.lockState !== a.state) { S.lockState = a.state; $("login-err").textContent = ""; }
   const l = lockLook(a);
-  $("lock-title").textContent = l.title; $("lock-text").textContent = l.text;
+  $("lock-name").hidden = !["checking", "login", "setup"].includes(a.state); $("lock-title").textContent = l.title; $("lock-text").textContent = l.text;
   for (const [id, show] of [["lock-undo", !!S.snap.settings?.gate_before?.url && ["login", "denied", "offline"].includes(a.state)], ["lock-login", l.login], ["lock-pair", a.state === "login"], ["lock-update", l.update], ["lock-again", l.again], ["lock-out", l.out]]) $(id).hidden = !show;
   if (!was) { ACTIONS.close_modal(); EMO.close(); openMore(false); openOut(false); openShareBox(false); S.peek = null; if (S.view !== "settings") setView("lock"); }
 }

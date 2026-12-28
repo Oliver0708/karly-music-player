@@ -54,7 +54,7 @@ def compile_(kind: str, out: Path, nums: dict) -> None:
     title, version = NAMES["name"] + (" 지우기" if kind == "remove" else " 설치"), VERSION if kind == "setup" else "1.0.0"      # 나머지 둘은 앱의 버전이 바뀌어도 그대로여야 함
     with tempfile.TemporaryDirectory() as t:
         t = Path(t)
-        (t / "info.txt").write_text("".join(f"{k}={v}\n" for k, v in {"kind": kind, "name": NAMES["name"], "short": NAMES["short"], **({"version": VERSION} if kind == "setup" else {}), **nums}.items()), encoding="utf-8")
+        (t / "info.txt").write_text("".join(f"{k}={v}\n" for k, v in {"kind": kind, "name": NAMES["name"], "short": NAMES["short"], "slogan": NAMES["slogan"], "before": "|".join(NAMES["before"]), **({"version": VERSION} if kind == "setup" else {}), **nums}.items()), encoding="utf-8")
         (t / "About.cs").write_text('using System.Reflection;\n[assembly: AssemblyTitle("%s")] [assembly: AssemblyProduct("%s")] [assembly: AssemblyCompany("%s")] [assembly: AssemblyVersion("%s.0")] [assembly: AssemblyFileVersion("%s.0")] [assembly: AssemblyInformationalVersion("%s")]\n'
                                     % (title, NAMES["name"], NAMES["name"], version, version, version), encoding="utf-8")
         icon = ROOT / "karly_app/ui/icon-violet.ico"

@@ -11,10 +11,11 @@ import re
 from . import paths
 
 _D = json.loads(paths.resource("name.json").read_text(encoding="utf-8"))
-NAME: str = _D["name"]                       # 창 제목처럼 앱을 가리키는 온전한 이름
+NAME: str = _D["name"]                       # 창 제목, 왼쪽 위, 시작 메뉴처럼 앱을 가리키는 이름
 SHORT: str = _D["short"]                     # 글 속에서 부르는 이름
 LATIN: str = _D["latin"]                     # 영어 글자만 되는 곳(파일 이름 등)
-BEFORE: tuple[str, ...] = tuple(_D["before"])    # 전에 쓰던 이름. 옛 이름으로 남긴 것을 치울 때 봄
+SLOGAN: str = _D["slogan"]
+BEFORE: tuple[str, ...] = tuple(_D["before"])    # 전에 쓰던 이름. 옛 이름의 시작 메뉴 바로 가기를 새 이름으로 바꿀 때 봄(winapp.py, packaging/setup/Work.cs)
 _PAIRS = {"을": ("을", "를"), "를": ("을", "를"), "은": ("은", "는"), "는": ("은", "는"), "이": ("이", "가"), "가": ("이", "가"),
           "과": ("과", "와"), "와": ("과", "와"), "으로": ("으로", "로"), "로": ("으로", "로"), "이에요": ("이에요", "예요"), "예요": ("이에요", "예요")}
 _SLOT = re.compile(r"\{앱\}(이에요|예요|으로|로|을|를|은|는|이|가|과|와)?")

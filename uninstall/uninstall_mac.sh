@@ -1,5 +1,5 @@
 #!/bin/bash
-# Karly Music Player 를 Mac에서 남김없이 지우기.
+# 마루(Karly Music Player)를 Mac에서 남김없이 지우기.
 # 지우는 것: 앱(/Applications 또는 ~/Applications)과 업데이트하다 남은 앱(.karly-new, .karly-old), 키체인 토큰(칼리 쪽 로그인도 이 기기만 끊음),
 #           디스코드가 켜지면 여는 감시 기능(~/Library/LaunchAgents/com.karly.player.discord.plist),
 #           ~/Library 의 Karly 설정·캐시·기록, 앱 창(WebKit)이 만든 com.karly.player 폴더
@@ -18,7 +18,7 @@ for a in "${APPS[@]}" "${LEFT[@]}"; do [ -e "$a" ] && echo "  - $a"; done
 echo "  - 키체인의 'Karly Music Player' 기기 토큰 (있으면)"
 for d in "${DIRS[@]}"; do [ -e "$d" ] && echo "  - $d"; done
 if [ "${1:-}" != "--yes" ]; then
-  read -r -p "지울까요? Karly가 켜져 있으면 먼저 꺼 주세요. (y/N) " ans
+  read -r -p "지울까요? 마루가 켜져 있으면 먼저 꺼 주세요. (y/N) " ans
   [ "$ans" = "y" ] || { echo "지우지 않았어요."; exit 1; }
 fi
 rm -f "$WATCH"; launchctl bootout "gui/$(id -u)/com.karly.player.discord" >/dev/null 2>&1 || true      # 지우는 중에 앱을 다시 열지 않게 맨 먼저

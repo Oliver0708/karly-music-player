@@ -31,6 +31,7 @@ export PYTHONHASHSEED=1                                # 같은 소스면 같은
 "$HERE/.buildenv/bin/pyinstaller" --noconfirm --windowed --name "Karly Music Player" --icon "$HERE/icon.icns" \
   --osx-bundle-identifier com.karly.player --distpath "$HERE/dist" --workpath "$HERE/build/pyi" --specpath "$HERE/build" \
   --paths "$ROOT" --collect-submodules yt_dlp "${ADD[@]}" "$HERE/launch.py"
+"$HERE/.buildenv/bin/python" "$HERE/mac_name.py" "$HERE/dist/Karly Music Player.app"      # 독과 메뉴 막대에 보이는 이름
 OUT="Karly-Music-Player-mac-$(uname -m | sed 's/x86_64/intel/;s/arm64/apple/')"      # apple = M1 이후, intel = 그 전
 rm -rf "$HERE/dist/$OUT" "$HERE/dist/$OUT.zip"; mkdir "$HERE/dist/$OUT"
 ditto "$HERE/dist/Karly Music Player.app" "$HERE/dist/$OUT/Karly Music Player.app"

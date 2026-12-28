@@ -104,7 +104,10 @@ jobs:
             log show --last 2m --predicate 'process CONTAINS "Karly"' --style compact | tail -40
             (~/Applications/"Karly Music Player.app/Contents/MacOS/Karly Music Player" & P=$!; sleep 15; kill -0 $P && echo "runs when started directly"; kill $P) 2>&1 | tail -60; exit 1; }
           screencapture -x screen.png || true
-          osascript -e 'tell application "System Events" to get name of windows of process "Karly Music Player"' || true
+          osascript -e 'tell application "System Events" to get name of windows of (first process whose bundle identifier is "com.karly.player")' || true
+          want="$(python3 -c 'import json; print(json.load(open("karly_app/name.json"))["name"])')"      # 독과 Finder에 보이는 이름
+          got="$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSFileManager.defaultManager.displayNameAtPath($("~/Applications/Karly Music Player.app").stringByExpandingTildeInPath).js + "|" + $.NSRunningApplication.runningApplicationsWithBundleIdentifier("com.karly.player").objectAtIndex(0).localizedName.js')"
+          echo "shown name: $got"; [ "${got//.app/}" = "$want|$want" ] || { echo "the name shown is not $want"; exit 1; }
           cat ~/Library/Logs/Karly/karly.log
           if grep -E 'ERROR|CRITICAL|Traceback' ~/Library/Logs/Karly/karly.log; then exit 1; fi
           grep -q '화면이 떴어요' ~/Library/Logs/Karly/karly.log || { echo "the window never loaded"; exit 1; }
@@ -154,7 +157,7 @@ jobs:
           $env:PYTHONUTF8 = "1"
           $setup = "packaging\dist\Karly-Music-Player-full.exe"; python packaging\check_setup.py $setup put; if ($LASTEXITCODE) { exit 1 }
           $dest = "$env:LOCALAPPDATA\Programs\Karly Music Player"
-          $lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Karly Music Player.lnk"
+          $lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\" + (Get-Content -Raw -Encoding UTF8 karly_app\name.json | ConvertFrom-Json).name + ".lnk"
           if (-not (Test-Path $lnk)) { Write-Host "no start menu shortcut"; exit 1 }
           $py = (Get-Command python).Source
           & $py -c "import keyring; keyring.set_password('Karly Music Player', 'device-token', 'test')"
@@ -314,5 +317,5 @@ jobs:
           TAG="v$(sed -n 's/^APP_VERSION = "\(.*\)"$/\1/p' karly_app/__init__.py)"
           [ "$(cd out && ls | sort | xargs)" = "$(sort packaging/release_files.txt | xargs)" ] || { ls -l out; exit 1; }
           if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG already has a release"; exit 1; fi
-          gh release create "$TAG" out/* --draft --target "$GITHUB_SHA" --title "Karly Music Player $TAG" --notes-file packaging/FRIENDS.md
+          gh release create "$TAG" out/* --draft --target "$GITHUB_SHA" --title "마루(Maru) $TAG" --notes-file packaging/FRIENDS.md
           gh release view "$TAG" --json isDraft,tagName,assets,targetCommitish --jq '"draft=\(.isDraft) \(.tagName) \(.targetCommitish)", (.assets[] | "\(.name) \(.size)")'

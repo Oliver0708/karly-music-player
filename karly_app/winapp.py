@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import APP_VERSION, FILE_NAME, swap
-from .names import NAME
+from .names import BEFORE, NAME
 
 WIN = sys.platform == "win32"
 KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\KarlyMusicPlayer"       # packaging/setup/Work.cs의 Where.List와 같음
@@ -45,10 +45,22 @@ def agreed() -> bool:
         return False
 
 
+def rename_links() -> None:
+    """앱 이름이 바뀌면 시작 메뉴의 바로 가기도 새 이름으로. 사람이 지운 것은 다시 만들지 않음."""
+    menu = Path(os.getenv("APPDATA") or Path.home() / "AppData/Roaming") / "Microsoft/Windows/Start Menu/Programs"
+    for old in (menu / f"{n}.lnk" for n in BEFORE):
+        try:
+            if old.is_file():
+                os.replace(old, menu / f"{NAME}.lnk")
+        except OSError as e:
+            log.warning("바로 가기의 이름을 바꾸지 못함: %s", e)
+
+
 def register() -> None:
     p = remover()
     if p is None:
         return
+    rename_links()
     import winreg
     root = p.parents[1]
     want = {"DisplayName": NAME, "DisplayVersion": APP_VERSION, "Publisher": NAME, "DisplayIcon": str(root / f"{FILE_NAME}.exe"), "InstallLocation": str(root),

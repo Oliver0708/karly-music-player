@@ -75,7 +75,8 @@ namespace Karly
         public const string File = "Karly Music Player";        // __init__.py의 FILE_NAME. 이름이 바뀌어도 이것은 그대로
         public static readonly string Local = Env("LOCALAPPDATA", Environment.SpecialFolder.LocalApplicationData), Roaming = Env("APPDATA", Environment.SpecialFolder.ApplicationData);
         public static readonly string App = Path.Combine(Local, "Programs", File), Set = App + ".karly-setup", New = App + ".karly-new", Old = App + ".karly-old", Exe = Path.Combine(App, File + ".exe");
-        public static readonly string Link = Path.Combine(Roaming, @"Microsoft\Windows\Start Menu\Programs", File + ".lnk");
+        public static readonly string Menu = Path.Combine(Roaming, @"Microsoft\Windows\Start Menu\Programs"), Link = Path.Combine(Menu, Info.Name + ".lnk");
+        public static readonly string[] Links = Info.Get("before").Split('|').Where(x => x != "").Select(x => Path.Combine(Menu, x + ".lnk")).ToArray();      // 옛 이름의 바로 가기
         public static readonly string Data = Path.Combine(Roaming, "Karly"), Cache = Path.Combine(Local, "Karly"), Update = Path.Combine(Cache, @"Cache\update"), Got = Path.Combine(Cache, @"Cache\setup");
         public const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run", Approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
         public const string List = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\KarlyMusicPlayer";      // karly_app/winapp.py도 씀
@@ -571,6 +572,7 @@ namespace Karly
             l.SetPath(Where.Exe); l.SetWorkingDirectory(Where.App);
             ((IPersistFile)l).Save(Where.Link, true);
             Marshal.ReleaseComObject(l);
+            foreach (string old in Where.Links) Files.Delete(old, 0);
         }
 
         public static void Open() { using (Process.Start(new ProcessStartInfo(Where.Exe) { UseShellExecute = false, WorkingDirectory = Where.App })) { } }
@@ -612,6 +614,7 @@ namespace Karly
                 catch (Exception e) { Log.Add("앱으로 지우기: " + e.Message); }
             foreach (string t in new[] { Where.File, "device-token@" + Where.File }) Native.CredDelete(t, 1, 0);
             var mine = new List<string> { Where.Set, Where.New, Where.Old, Where.Link, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Where.File + ".lnk"), Where.Data, Where.Cache };
+            mine.AddRange(Where.Links);
             if (Where.Strangers(Where.App).Count == 0) mine.Insert(0, Where.App);
             else mine.InsertRange(0, Directory.GetFileSystemEntries(Where.App).Except(Where.Strangers(Where.App)));      // 사람이 둔 파일이 있으면 그것과 폴더는 둠
             DateTime end = DateTime.UtcNow.AddSeconds(30);

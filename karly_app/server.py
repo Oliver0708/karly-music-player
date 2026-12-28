@@ -17,7 +17,7 @@ from aiohttp import WSMsgType, web
 from . import cleanup, paths
 from .core import Core
 from .moods import home_ok
-from .names import NAME, fit
+from .names import NAME, SLOGAN, fit
 
 log = logging.getLogger("karly.server")
 
@@ -109,7 +109,7 @@ class UIServer:
 
     @staticmethod
     def _page(name: str) -> str:
-        return fit(paths.resource("ui", name).read_text(encoding="utf-8").replace("{온전한 이름}", NAME))
+        return fit(paths.resource("ui", name).read_text(encoding="utf-8").replace("{온전한 이름}", NAME).replace("{슬로건}", SLOGAN))
 
     async def script(self, request: web.Request) -> web.Response:
         return web.Response(text=self._page(request.path.rpartition("/")[2]), content_type="text/javascript", charset="utf-8")

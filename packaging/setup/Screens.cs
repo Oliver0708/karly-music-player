@@ -159,7 +159,7 @@ namespace Karly
             var p = new StackPanel();
             string all = known ? Info.MB(Info.Num("all")) : "300MB쯤", from = !Info.Small ? "모두 이 파일 안에 들어 있어요." : Release.Ready ? "동의하면 GitHub에서 " + Info.MB(Release.Size) + "를 받아요." : "동의하면 GitHub에서 받아 와요.";
             Func<string, string> size = k => known ? Info.MB(Info.Num(k)) : "";
-            if (before == null) p.Children.Add(Head(Info.Fit("{이름}를\n설치할까요?")));
+            if (before == null) { p.Children.Add(Para(Info.Get("slogan"), 13, Muted, 0)); p.Children.Add(Head(Info.Fit("{이름}를 설치할까요?"))); }
             else p.Children.Add(Head(Info.Fit(before == Info.Version ? "{판}를 다시 깔까요?" : "{판}로 바꿀까요?")));
             p.Children.Add(Para(before == null ? "아래 부품이 있어야 노래가 나와요. " + (view || Info.Small ? from : "하나만 Microsoft에서 받아요.")
                                                : (before != "" && before != Info.Version ? Info.Fit("지금은 {전}이 깔려 있어요. ") : "") + "로그인, 설정, 플레이리스트는 그대로 남아요." + (Info.Small ? " " + from : ""), 14, Sub, 6));

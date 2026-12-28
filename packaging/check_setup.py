@@ -19,7 +19,8 @@ from System.Diagnostics import FileVersionInfo                                  
 from System.Drawing import Bitmap, Graphics, Imaging, Size                                              # noqa: E402
 from System.Windows.Automation import AutomationElement as El, ControlType, InvokePattern, PropertyCondition, TreeScope, Condition      # noqa: E402
 
-FILE = "Karly Music Player"
+FILE = "Karly Music Player"                # 파일 이름. 보이는 이름은 name.json
+NAMES = json.loads((Path(__file__).resolve().parent.parent / "karly_app/name.json").read_text(encoding="utf-8")); APP = NAMES["short"]
 RUN, LIST = r"Software\Microsoft\Windows\CurrentVersion\Run", r"Software\Microsoft\Windows\CurrentVersion\Uninstall\KarlyMusicPlayer"
 VIEW2 = r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 LOCAL, ROAM = Path(os.environ["LOCALAPPDATA"]), Path(os.environ["APPDATA"])
@@ -32,13 +33,13 @@ class Place:
     def __init__(self, local=LOCAL, roam=ROAM, temp=None):
         self.local, self.roam, self.temp = local, roam, temp or Path(tempfile.gettempdir())
         self.app, self.exe = local / "Programs" / FILE, local / "Programs" / FILE / f"{FILE}.exe"
-        self.link = roam / f"Microsoft/Windows/Start Menu/Programs/{FILE}.lnk"
+        self.link = roam / f"Microsoft/Windows/Start Menu/Programs/{NAMES['name']}.lnk"; self.olds = [self.link.with_name(f"{n}.lnk") for n in NAMES["before"]]
         self.env = {**os.environ, "LOCALAPPDATA": str(local), "APPDATA": str(roam), "TEMP": str(self.temp), "TMP": str(self.temp)}
 
     def left(self, app=True):
         """남은 것. app이 False면 설치 폴더와 바로가기는 있어도 됨."""
         side = [p for p in self.app.parent.glob(f"{FILE}*") if p != self.app] if self.app.parent.exists() else []
-        some = [*side, *self.temp.glob("KarlySetup-*"), *([self.app, self.link, self.roam / "Karly", self.local / "Karly"] if app else [])]
+        some = [*side, *self.temp.glob("KarlySetup-*"), *([self.app, self.link, *self.olds, self.roam / "Karly", self.local / "Karly"] if app else [])]
         return [str(p) for p in some if p.exists()] + ([LIST] if app and value(LIST, "DisplayName") else []) + ([RUN] if app and value(RUN, FILE) else [])
 
 
@@ -191,12 +192,12 @@ def fresh(exe):
         return print("  단추:", w.buttons())
     print(f"  처음부터 {time.time() - t:.0f}초", flush=True)
     w.shot("06-끝")
-    w.press("Karly 시작하기")
+    w.press(f"{APP} 시작하기")
     log = LOCAL / "Karly/Logs/karly.log"
     check("시작하기로 앱이 뜸", until(lambda: log.exists() and "화면이 떴어요" in log.read_text(encoding="utf-8", errors="replace"), 90))
     check("설치 창은 닫힘", until(lambda: w.p.poll() is not None, 10))
     time.sleep(3)
-    app = El.RootElement.FindFirst(TreeScope.Children, PropertyCondition(El.NameProperty, FILE))
+    app = El.RootElement.FindFirst(TreeScope.Children, PropertyCondition(El.NameProperty, NAMES["name"]))
     if app:
         w.w = app; seen = until(lambda: "디스코드로 로그인" in " ".join(n for _, n, _ in w.all()), 20)
         check("앱에 바로 디스코드 로그인이 나옴(동의를 또 묻지 않음)", seen and "동의하고 시작" not in w.buttons(), w.buttons()); w.shot("07-앱")
@@ -228,7 +229,7 @@ def over(exe):
     old = opens("깔린 앱을 켜 둠", keep=True)
     before = {str(f): f.stat().st_mtime_ns for f in HERE.app.rglob("*") if f.is_file()}
     w = Win([exe])
-    check("이미 깔려 있으면 켜기부터 권함", "이미 깔려 있어요" in w.text() and "Karly 켜기" in w.buttons(), w.text()); w.shot("09-이미-같은-버전")
+    check("이미 깔려 있으면 켜기부터 권함", "이미 깔려 있어요" in w.text() and f"{APP} 켜기" in w.buttons(), w.text()); w.shot("09-이미-같은-버전")
     w.press("다시 깔기"); w.see("다시 깔까요?")
     check("깔려 있고 켜져 있는 것을 앎", "다시 깔까요?" in w.text() and "켜져 있어요" in w.text(), w.text())
     w.shot("10-이미-있음")
@@ -355,6 +356,7 @@ def old(exe):
         check(f"{v} 위: 바뀜", w.see("설치 완료", 240)); w.press("나중에")
         check(f"{v} 위: 켜져 있던 앱과 감시가 끝남", until(lambda: app.poll() is not None and watch.poll() is not None, 5) and not pids(), pids())
         check(f"{v} 위: 옛 설치 파일은 없고 설정과 디스코드 감시 설정은 남음", not (HERE.app / "Install.cmd").exists() and "0.33" in (ROAM / "Karly/settings.json").read_text(encoding="utf-8") and value(RUN, FILE) and (ROAM / "Karly/access.json").exists() and not HERE.left(False), [HERE.left(False), value(RUN, FILE)])
+        check(f"{v} 위: 시작 메뉴에는 새 이름 하나만", HERE.link.exists() and not any(p.exists() for p in HERE.olds), list(HERE.link.parent.glob("*.lnk")))
         opens(f"{v} 위: 새 앱이 켜짐")
         check(f"{v} 위: 새 앱은 동의를 또 묻지 않음", "동의를 물음" not in (LOCAL / "Karly/Logs/karly.log").read_text(encoding="utf-8", errors="replace"))
         check(f"{v} 위: 지우면 남는 것이 없음", not clean(), HERE.left())

@@ -18,7 +18,6 @@ import time
 from typing import Optional
 
 from . import FILE_NAME
-from .names import NAME
 
 MAC, WIN = sys.platform == "darwin", sys.platform == "win32"
 FLAG, QUIET = "--watch-discord", "--with-discord"        # 감시하기 / 디스코드 때문에 켜진 앱(최소화)
@@ -106,7 +105,7 @@ def _plist() -> str:
 
 def _script() -> str:
     from . import paths
-    return str(paths.data_dir() / NAME)       # Mac이 '백그라운드 항목'을 알릴 때 이 파일 이름이 보임
+    return str(paths.data_dir() / FILE_NAME)       # Mac이 '백그라운드 항목'을 알릴 때 이 파일 이름이 보임. 앱 이름이 바뀌어도 그대로: 바꾸면 Mac이 새 항목으로 보고, 사람이 꺼 둔 것도 다시 켜짐
 
 
 SCRIPT = r"""#!/bin/sh

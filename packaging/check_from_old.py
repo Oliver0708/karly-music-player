@@ -20,7 +20,8 @@ from pathlib import Path
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "")
 sent: list = []                                            # 내준 글자 수
-MAC, NAME = sys.platform == "darwin", "Karly Music Player"
+MAC, NAME = sys.platform == "darwin", "Karly Music Player"                # 파일 이름. 보이는 이름은 버전마다 다를 수 있음
+NAMES = json.loads((Path(__file__).resolve().parent.parent / "karly_app/name.json").read_text(encoding="utf-8"))
 HOSTS = ("api.github.com", "github.com", "release-assets.githubusercontent.com")
 CNF = f"""[req]
 distinguished_name=dn
@@ -132,7 +133,7 @@ def main() -> int:
         """윈도우: 앱 창이 연 주소. 여기로 화면의 버튼과 같은 부탁을 보냄."""
         return sh("powershell", "-NoProfile", "-Command", f"""
             Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
-            $w = $A::RootElement.FindFirst($T::Children, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, '{NAME}')))
+            $w = $null; foreach ($n in {", ".join(f"'{n}'" for n in (NAMES["name"], *NAMES["before"]))}) {{ if (-not $w) {{ $w = $A::RootElement.FindFirst($T::Children, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $n))) }} }}
             if ($w) {{ foreach ($d in $w.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {{
                 $v = $null; if ($d.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$v) -and $v.Current.Value -like 'http://127.0.0.1:*') {{ $v.Current.Value; break }} }} }}""")
 
@@ -157,7 +158,7 @@ def main() -> int:
 
     def press():
         """Mac의 창은 안의 주소를 밖에 안 알려 줌. 왼쪽 메뉴의 맨 아래부터 조금씩 올라가며 눌러서, 업데이트 버튼이 눌려 받기 시작하는지 봄."""
-        box = sh("osascript", "-e", f'tell application "System Events" to tell process "{NAME}"', "-e", "set frontmost to true", "-e", "get {position, size} of window 1", "-e", "end tell")
+        box = sh("osascript", "-e", f'tell application "System Events" to tell (first process whose unix id is {pids()[0]})', "-e", "set frontmost to true", "-e", "get {position, size} of window 1", "-e", "end tell")
         x, y, _, h = (int(n) for n in re.findall(r"-?\d+", box))
         for up in range(14, 200, 12):
             mouse(x + 90, y + h - up)
@@ -251,8 +252,18 @@ def main() -> int:
         check("쓰던 사람에게는 동의를 묻지 않음", "동의를 물음" not in text())
         if not MAC:
             check("윈도우의 앱 목록에 새 버전으로 적힘", tag.lstrip("v") in sh("reg", "query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KarlyMusicPlayer", "/v", "DisplayVersion"))
+            menu = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs"
+            mine = sorted(p.stem for p in menu.glob("*.lnk") if p.stem in (NAMES["name"], *NAMES["before"]))
+            check("시작 메뉴에는 새 이름 하나만", mine == [NAMES["name"]], mine)
+            check("앱 목록의 이름도 새것", NAMES["name"] in sh("reg", "query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KarlyMusicPlayer", "/v", "DisplayName"))
+            check("디스코드 감시는 그대로 하나", sh("reg", "query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run").count("--watch-discord") == 1)
+        else:
+            shown = sh("osascript", "-l", "JavaScript", "-e", f'ObjC.import("AppKit"); $.NSFileManager.defaultManager.displayNameAtPath("{app}").js + "|" + $.NSRunningApplication.runningApplicationWithProcessIdentifier({(pids() or [0])[0]}).localizedName.js')
+            check("Finder와 독에 보이는 이름", shown.replace(".app", "") == "|".join([NAMES["name"]] * 2), shown)
+            agents = [p.name for p in (lib / "LaunchAgents").glob("*karly*")]
+            check("디스코드 감시는 그대로 하나", agents == ["com.karly.player.discord.plist"] and (data / NAME).is_file(), agents)
         lines = text().splitlines()
-        cut = next((i for i, x in enumerate(lines) if f"{NAME} {tag.lstrip('v')} 시작 (" in x), len(lines))
+        cut = next((i for i, x in enumerate(lines) if f" {tag.lstrip('v')} 시작 (" in x), len(lines))
         wrong = [[x for x in part if any(w in x for w in (" ERROR ", " CRITICAL ", "Traceback"))] for part in (lines[:cut], lines[cut:])]
         print("  옛 앱의 기록에 있던 오류:", wrong[0][:5] or "없음", flush=True)
         check("새 앱의 기록에 오류가 없음", cut < len(lines) and not wrong[1], "\n".join(wrong[1][:10]))
