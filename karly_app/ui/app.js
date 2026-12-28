@@ -369,7 +369,7 @@ function songActs(row) {
   return el("div", {class: "song-acts", role: "group", "aria-label": `${song.title}에 할 일`},
     b("play", "지금 재생하기", "", () => { openSong(null); playSongs([song], "play"); }), b("queue", "대기열에 추가하기", "ghost", () => { openSong(null); playSongs([song], "queue"); }),
     opts.fav === false ? null : b("fav", `${fav ? "★" : "☆"} 즐겨찾기`, "ghost", () => toggleFav(song), {"aria-pressed": String(fav), title: fav ? "누르면 즐겨찾기에서 빼요" : "누르면 즐겨찾기에 담아요"}),
-    ytId(song.url) ? b("watch", watching() ? "다음 영상에 넣기" : "영상으로 보기", "ghost", () => { openSong(null); watchSong(song); }) : null,
+    ytId(song.url) ? b("watch", watching() ? "다음 영상에 넣기" : "영상으로 보기 (베타)", "ghost", () => { openSong(null); watchSong(song); }) : null,
     b("pl", "플레이리스트에 추가하기", "ghost", () => openPlModal(song)), opts.move ? b("move", "장르 옮기기", "ghost", opts.move) : null, opts.remove ? b("remove", "제거", "danger-ghost", opts.remove) : null);
 }
 function showActs(row, on) { row.li.classList.toggle("open", on); row.main.setAttribute("aria-expanded", String(on)); row.acts?.remove(); row.acts = on ? songActs(row) : null; if (on && row.opts.card) row.li.after(row.acts); else if (on) row.li.append(row.acts); }      // 커버로 볼 때는 그 줄 아래에 넓게
