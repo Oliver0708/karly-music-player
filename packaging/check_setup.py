@@ -90,7 +90,8 @@ class Win:
         return [n for t, n, _ in self.all() if t == ControlType.Button]
 
     def see(self, words, seconds=30):
-        if words in (until(lambda: next((x for x in [self.text()] if words in x or "기록 복사" in self.buttons()), ""), seconds) or ""):
+        got = until(lambda: next((x for x in [self.text()] if words in x), "") or ("기록 복사" in self.buttons() and self.text()), seconds)      # 안 됐다는 화면이면 더 안 기다림
+        if got and words in got:
             return True
         print("  보이는 글:", self.text(), flush=True)
         if "기록 복사" in self.buttons():                  # 설치 파일이 적어 둔 까닭
