@@ -65,9 +65,9 @@ jobs:
         run: |
           $u = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v0.2.2/Karly-Music-Player-windows.zip"; $f = "$PWD\part.bin"
           $web = [Reflection.Assembly]::LoadFile("$PWD\dist\Karly-Music-Player.exe").GetType("Karly.Web")
-          curl.exe -sSL -r 0-40000000 -o $f $u; "받아 둔 것 $((Get-Item $f).Length)"
+          curl.exe -sSL -r 0-40000000 -o $f $u; "have $((Get-Item $f).Length)"
           $script:seen = @(); $stop = [Func[bool]]{ $false }; $tell = [Action[long,string]]{ param($n, $why) if ($script:seen.Count -lt 3 -or $why) { $script:seen += "$n $why" } }
           $m = $web.GetMethod("File_", [Reflection.BindingFlags]"Public,Static"); $t = Get-Date
           $null = $m.Invoke($null, @($u, $f, [long]115005325, "436a4c332a1ec88f2f678ae24c8d98b9f175ca91628c722cbe97aa3a1da8d187", $stop, $tell))
-          "끝 $((Get-Item $f).Length), $([int]((Get-Date) - $t).TotalSeconds)초, 처음 알린 자리: $($script:seen -join ' / ')"; (Get-FileHash $f).Hash.ToLower()
-          Remove-Item $f; $x = $null; try { $null = $m.Invoke($null, @("https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/Karly-Music-Player-windows.json", $f, [long]10, "0", $stop, $tell)) } catch { $x = $_.Exception.InnerException; while ($x.InnerException) { $x = $x.InnerException }; "아직 표가 없는 릴리스: $($x.GetType().Name)" }
+          "end $((Get-Item $f).Length), $([int]((Get-Date) - $t).TotalSeconds) s, first told: $($script:seen -join ' / ')"; (Get-FileHash $f).Hash.ToLower()
+          Remove-Item $f; $x = $null; try { $null = $m.Invoke($null, @("https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/Karly-Music-Player-windows.json", $f, [long]10, "0", $stop, $tell)) } catch { $x = $_.Exception.InnerException; while ($x.InnerException) { $x = $x.InnerException }; "no table yet: $($x.GetType().Name)" }
