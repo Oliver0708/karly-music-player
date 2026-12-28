@@ -262,7 +262,7 @@ def _copy(a: Path, b: Path) -> None:
 
 
 def prepare(zip_: Path, version: str, stop: Cancel, start_args: Optional[list] = None, key: Optional[dict] = None) -> Path:
-    """zip을 풀고 확인해서 쓰던 앱 옆에 놓음. 바꿀 차례를 적은 plan.json의 자리를 돌려줌. 작업 스레드에서 부름."""
+    """zip(또는 이미 푼 폴더)을 확인해서 쓰던 앱 옆에 놓음. 바꿀 차례를 적은 plan.json의 자리를 돌려줌. 작업 스레드에서 부름."""
     root = app_root()
     why = blocked()
     if why or root is None:
@@ -272,7 +272,12 @@ def prepare(zip_: Path, version: str, stop: Cancel, start_args: Optional[list] =
         sweep_beside(3)
         if not _drop(home() / "run", 3) or new.exists() or old.exists():
             raise Problem(f"앱 옆에 있는 '{(old if old.exists() else new).name}'을 치우지 못했어요. 휴지통에 넣고 다시 해 주세요.")
-        unpack(zip_, home() / "run")
+        if zip_.is_dir():                                    # 바뀐 부분만 받아서 이미 만들어 둔 것(parts.py)
+            for n in ("parts.bin", "parts.json"):
+                (home() / n).unlink(missing_ok=True)
+            os.rename(zip_, home() / "run")
+        else:
+            unpack(zip_, home() / "run")
         if zip_.parent == home():
             zip_.unlink(missing_ok=True)
         app = find_app(home() / "run")
