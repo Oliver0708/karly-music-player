@@ -27,6 +27,7 @@ FAV, FAV_MOST = 3.0, 6.0            # 하트 한 곡, 한 가수에 많아도
 FULL = .8                           # 이만큼 들으면 끝까지 들은 것
 SKIP_S = (3, 30)                    # '다음'을 이 사이에 누르면 금방 넘긴 것. 더 빠르면 찾는 중이라 안 셈
 SINGERS, STOPS, USED = 500, 300, 150
+NOT_S, NOTS = 180 * 86400, 300      # 연관 재생이 넣은 곡을 대기열에서 뺀 것(✕): 반년 동안 다시 안 고름
 NEW_AT = 3                          # 다섯 곡에 하나(네 번째)는 처음 보는 가수
 
 
@@ -45,6 +46,7 @@ class Taste:
         self.genres: dict[str, dict] = {}
         self.stops: list[dict] = []             # 그만 듣기로 한 것: {"singer": 이름} 이나 {"url", "title", "artist"}
         self.used: list[str] = []               # 최근 추천에 쓴 곡(영상 번호)
+        self.nots: list[dict] = []              # ✕로 뺀 연관 곡 {"id", "name", "at"}
         self.today: dict = {}                   # 오늘의 추천 {"day", "songs"}
         self.new = True                         # 아직 한 번도 안 배움: 많이 들은 곡으로 한 번 채움
         self._track, self._heard, self._full = None, 0.0, False
@@ -58,6 +60,7 @@ class Taste:
             self.singers, self.genres = rows("singers", "name"), rows("genres", "name")
             self.stops = [s for s in map(self._stop, d.get("stops") if isinstance(d.get("stops"), list) else []) if s][-STOPS:]
             self.used = [v for v in (d.get("used") if isinstance(d.get("used"), list) else []) if isinstance(v, str) and len(v) == 11][-USED:]
+            self.nots = [{"id": str(x.get("id") or ""), "name": str(x.get("name") or "")[:200], "at": _num(x.get("at"), 0, now)} for x in (d.get("nots") if isinstance(d.get("nots"), list) else []) if isinstance(x, dict)][-NOTS:]
             t = d.get("today")
             self.today = t if isinstance(t, dict) and isinstance(t.get("day"), str) and isinstance(t.get("songs"), list) and all(isinstance(s, dict) and is_url(s.get("url")) for s in t["songs"]) else {}
             self.last = d["last"] if isinstance(d.get("last"), str) and len(d["last"]) == 11 else ""
@@ -80,7 +83,7 @@ class Taste:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".part")
-            tmp.write_text(json.dumps({"singers": self.singers, "genres": self.genres, "stops": self.stops, "used": self.used, "today": self.today, "last": self.last}, ensure_ascii=False), encoding="utf-8")
+            tmp.write_text(json.dumps({"singers": self.singers, "genres": self.genres, "stops": self.stops, "used": self.used, "nots": self.nots, "today": self.today, "last": self.last}, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, self.path)
             return True
         except OSError as e:
@@ -134,6 +137,19 @@ class Taste:
         """지금 '다음'을 누르면 금방 넘긴 것인가."""
         return t is self._track and not self._full and SKIP_S[0] <= self._heard / 1000 <= SKIP_S[1]
 
+    def not_now(self, title: str, who: str, genre: str, vid: str, back: bool = False) -> None:
+        """대기열에서 ✕로 뺀 연관 곡: 그 곡은 오래 안 고르고, 가수는 금방 넘긴 것의 반만큼만. back: 되돌리기."""
+        name, v = song_key(title), .5 if back else -.5
+        self.nots = [x for x in self.nots if not (x["id"] == vid and x["name"] == name)] + ([] if back else [{"id": vid, "name": name, "at": int(time.time())}])
+        self.nots = self.nots[-NOTS:]
+        self._add(self.singers, who, v)
+        self._add(self.genres, genre, v * GENRE)
+        self.save()
+
+    def refused(self) -> set[str]:
+        """✕로 뺀 지 반년이 안 된 곡의 번호와 이름."""
+        return {x[k] for x in self.nots if time.time() - x["at"] < NOT_S for k in ("id", "name")} - {""}
+
     def learn(self, who: str, genre: str, good: bool, vid: str = "") -> None:
         self._add(self.singers, who, 1.0 if good else -1.0)
         self._add(self.genres, genre, GENRE if good else -GENRE)
@@ -170,12 +186,12 @@ class Taste:
 
     def wipe(self, stops: bool = False) -> bool:
         """배운 점수와 최근 추천을 지움. 막은 것은 고르면. 많이 들은 곡으로 다시 채우지 않음."""
-        old = (self.singers, self.genres, self.used, self.today, self.stops, self.last)
-        self.singers, self.genres, self.used, self.today, self.last, self.stops = {}, {}, [], {}, "", [] if stops else self.stops
+        old = (self.singers, self.genres, self.used, self.today, self.stops, self.last, self.nots)
+        self.singers, self.genres, self.used, self.today, self.last, self.nots, self.stops = {}, {}, [], {}, "", [], [] if stops else self.stops
         self.new = False
         if self.save():
             return True
-        self.singers, self.genres, self.used, self.today, self.stops, self.last = old
+        self.singers, self.genres, self.used, self.today, self.stops, self.last, self.nots = old
         return False
 
     # ---- 고르기

@@ -80,6 +80,15 @@ async def app():
     asked.clear(); core.taste._full = True; await core.next(); await asyncio.sleep(.2); core.order.go(len(core.queue) - 1); core._queue_changed(); core._rel_tried = (None, None); core._plan_related(); await asyncio.sleep(.3); check("이어지는 물음도 넘긴 연관 곡이 아니라 내가 넣은 곡에서", vid(1) in asked and set(asked) <= {vid(1), vid(50), *core.recent.ids()}, asked)
     t = next((t for t in core.queue[core.index + 1:] if t.auto), None)
     if t: r = await core.taste_act("stop_song", {"url": t.page_url, "title": t.title, "artist": t.artist}); check("막으면 아직 안 나온 그 곡이 대기열에서 빠짐", r["ok"] and all(x is not t for x in core.queue))
+    # ---- 연관 재생이 넣은 곡의 ✕: 가수는 넘긴 것의 반만큼, 그 곡은 오래 안 나옴. 되돌리면 취소. 직접 넣은 곡, 비우기, 끈 때, 송출 중에는 안 셈
+    await core._add([W(80, "골목길")], False); X = Track("연관 곡", "산책로 - Topic", kind="web", page_url=link(81), duration_ms=100_000, auto=True); Y = Track("연관 곡 2", "산책로 - Topic", kind="web", page_url=link(82), duration_ms=100_000, auto=True)
+    core.queue.extend([X, Y]); core._queue_changed(); at = lambda t: next(i for i, x in enumerate(core.queue) if x is t); w = lambda n: round(core.taste._now(core.taste.singers, key(n)), 2); n = len(core.queue); r = await core.remove(at(X))
+    check("✕: 조금 덜 좋아하고, 그 곡은 오래 안 고름", r == {"ok": True, "learned": True} and w("산책로") == -.5 and vid(81) in core.taste.refused() and Taste().refused() == core.taste.refused(), (r, w("산책로")))
+    u = core.queue_many("undo", []); check("되돌리면 제자리로, 배운 것도 취소", u["ok"] and len(core.queue) == n and at(X) == at(Y) - 1 and w("산책로") == 0 and not core.taste.refused(), (u, w("산책로")))
+    was = dict(core.taste.singers); r = await core.remove(next(i for i, t in enumerate(core.queue) if t.title == "내 곡 80")); await core.save_settings({"learn": False}); q = await core.remove(at(Y)); await core.save_settings({"learn": True}); check("직접 넣은 곡과 배우기를 끈 때는 안 셈", not r["learned"] and not q["learned"] and core.taste.singers == was)
+    core.together = {"run": None}; core.queue.append(Y); r = await core.remove(at(Y)); core.together = None; core.queue.append(Y); core.clear_queue(); check("송출 중과 비우기도 안 셈", not r["learned"] and core.taste.singers == was and not core.taste.refused())
+    core.taste.not_now("연관 곡", "산책로", "", vid(81)); keep = mixes[vid(1)]; mixes[vid(1)] = [row(81, "산책로", "연관 곡"), row(83, "언덕", "연관 곡"), row(84, "언덕", "다른 곡")]; got = await core._by_taste([(vid(1), "heard")], 5); check("뺀 곡은 다른 영상으로도 안 나옴", [e["id"] for e in got] == [vid(84)], got); mixes[vid(1)] = keep
+    core.taste.nots[0]["at"] -= 181 * 86400; check("반년이 지나면 다시 고를 수 있음", not core.taste.refused())
     await core.save_settings({"related": False})
     # ---- 오늘의 추천
     asked.clear(); a, b = await asyncio.gather(core.today(), core.today()); check("오늘의 추천: 열 곡, 까닭이 붙음, 두 번 물어도 한 번만 만듦", a == b and len(a["songs"]) == 10 and all(s["why"] and s["url"].startswith("https://") for s in a["songs"]) and len(asked) <= 4 and not any(s["who"] == "별" for s in a["songs"]), (len(a["songs"]), asked))

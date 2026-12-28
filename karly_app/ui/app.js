@@ -951,7 +951,7 @@ function renderQueue() {
   const add = (i, first, at) => { const t = s.queue[i], li = trackRow(t, i, false, () => call("play_index", {i}),
     el("span", {class: "row-acts"}, t.auto && i > s.index ? el("span", {class: "badge", text: "연관"}) : null,
       first ? el("span", {class: "btn ghost small unseen", "aria-hidden": "true", text: "다음에"}) : el("button", {class: "btn ghost small", text: "다음에", title: "지금 곡 바로 다음에 재생", onclick: () => call("play_next", {i}).then(() => toast("다음 곡으로 옮겼어요."))}),
-      el("button", {class: "icon-btn small x-ic", "aria-label": "빼기", title: "빼기", onclick: () => { MO.Q.mark("drop"); call("remove", {i}); }}, crossIcon())));
+      el("button", {class: "icon-btn small x-ic", "aria-label": "빼기", title: "빼기", onclick: () => dropOne(i)}, crossIcon())));
     if (at >= 0) { li.dataset.at = at; li.prepend(gripOf(t, at, spots)); } if (!guest()) { li.dataset.sel = t.id; li.selSong = songOf(t); li.prepend(el("span", {class: "sel-tick", "aria-hidden": "true"})); } list.append(li); };
   const spots = nextSpots(s), at = spots.length > 1; next.forEach((i, n) => add(i, n === 0, at ? spots[n] : -1));
   if (held) { const g = [...list.querySelectorAll(".q-grip")], own = g.map((b, n) => [b, Math.abs(n - held.n)]).filter(([b]) => b.dataset.id === held.id).sort((x, y) => x[1] - y[1])[0]; (own?.[0] || g[Math.min(held.n, g.length - 1)])?.focus({preventScroll: true}); }      // 그 곡의 손잡이를 따라감(두 번 나오면 가까운 쪽)
@@ -993,6 +993,11 @@ function dragShow(d) {                                                          
   d.to = dropRow(d.rows, d.y - $("queue-list").getBoundingClientRect().top, d.from);
   if (!d.mo || !MO.play("queue", () => MO.Q.show(d))) dropLine(d);
   if (over && main.scrollTop !== was) d.frame = requestAnimationFrame(() => dragShow(d));
+}
+// 한 곡 빼기. 연관 재생이 넣은 곡이면 앱이 취향으로도 배움(core.py remove): 그렇다고 말하고 되돌릴 수 있게
+async function dropOne(i) {
+  MO.Q.mark("drop"); const r = await call("remove", {i}); if (!r?.learned) return;
+  toast("이 곡은 한동안 이어서 틀지 않을게요.", "되돌리기", async () => { MO.Q.mark(); const u = await call("queue_many", {op: "undo", ids: []}); if (!u.ok) toast("그사이 대기열이 바뀌어서 되돌리지 못했어요."); }, "drop");
 }
 function dropLine(d) {                                                           // 움직임이 꺼져 있으면 줄은 그대로 두고 놓을 자리에 선만
   const n = d.to + (d.to > d.from ? 1 : 0), y = n < d.rows.length ? d.rows[n][0] - 1 : d.rows[n - 1][1] + 1; d.line.style.transform = `translateY(${y}px)`; d.line.hidden = d.to === d.from;

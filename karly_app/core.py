@@ -161,6 +161,7 @@ class Core:
         self._ear = (0.0, 0)                       # 들은 시간을 마지막으로 셈한 때와 그때 곡의 자리
         self._genre_task: Optional[asyncio.Task] = None
         self._dropped: Optional[tuple] = None     # 대기열에서 방금 뺀 여러 곡(되돌리기 한 번)
+        self._not_now: Optional[Track] = None    # 그 가운데 취향으로도 배운 연관 곡(되돌리면 배운 것도 취소)
         self._genre_more = asyncio.Event()         # 장르를 물어볼 곡이 새로 생김
         self._rel_task: Optional[asyncio.Task] = None
         self._rel_more: Optional[asyncio.Task] = None
@@ -1042,13 +1043,13 @@ class Core:
     async def _by_taste(self, seeds: list[tuple[str, str]], n: int, late: list[str] = ()) -> list[dict]:
         """씨에서 이어지는 믹스를 받아 취향 차례로 n곡. 모자라면 최근 150곡 규칙을 50곡으로 줄이고, 막은 것은 끝까지 안 풀음."""
         rows = await asyncio.to_thread(related.gather, seeds)
-        now, no = self._taste_now(), self.taste.stopped()
+        now, no, never = self._taste_now(), self.taste.stopped(), self.taste.refused()
         here = {media.video_id(t.page_url) for t in self.queue} | {taste.song_key(t.title) for t in self.queue}
         good = []
         for e in rows:
             who = singer(str(e.get("title") or ""), str(e.get("channel") or e.get("uploader") or ""))
             name = taste.song_key(str(e.get("title") or ""))
-            if e["id"] not in here and name not in here - {""} and not no(f"https://www.youtube.com/watch?v={e['id']}", str(e.get("title") or ""), who):
+            if e["id"] not in here and name not in here - {""} and e["id"] not in never and name not in never and not no(f"https://www.youtube.com/watch?v={e['id']}", str(e.get("title") or ""), who):
                 good.append({**e, "who": who, "genre": now["genre"].get(key(who), ""), "name": name})
         fresh = [e for e in good if e["id"] not in now["ids"] and e["name"] not in now["names"]]
         if len(fresh) < n:
@@ -1480,15 +1481,29 @@ class Core:
         if self.video.on:
             self._player_changed()
 
-    async def remove(self, i: int) -> None:
+    async def remove(self, i: int) -> dict:
+        """대기열에서 한 곡 빼기. 연관 재생이 넣은 곡이면 취향으로도 배움: 답의 learned가 참이고, queue_many("undo")로 되돌리면 배운 것도 취소."""
+        learned = False
         if 0 <= i < len(self.queue):
             if i == self.index:
                 self.player.stop()
-            mine = self.queue[i].auto and i > self.index
+            t, was, ahead = self.queue[i], list(self.queue), self.queue[self.index + 1:]
+            mine = t.auto and i > self.index
             self.order.remove(i)
             if mine:
                 self._rel_tried = self._rel_at()            # 싫어서 뺀 자리를 바로 또 채우지 않음
+                learned = t.kind == "web" and self._learning()
+            if learned:
+                self._dropped, self._not_now = (was, [t], ahead), t
+                self._dislike(t)
             self._queue_changed()
+        return {"ok": True, "learned": learned}
+
+    def _dislike(self, t: Track, back: bool = False) -> None:
+        vid = media.video_id(t.page_url) or ""
+        who, genre = self._who_genre(vid or t.page_url, t.title, t.artist)
+        self.taste.not_now(t.title, who, genre, vid, back)
+        self.emit("taste", self.taste.public())
 
     def reorder(self, a: int, b: int, order: str = "") -> dict:
         """'다음 곡'의 차례를 손으로 바꿈. order: 화면이 보고 있던 차례의 이름. 그사이 바뀌었으면 엉뚱한 곡을 옮기지 않게 그만둠."""
@@ -1525,7 +1540,9 @@ class Core:
                 self._rel_tried = self._rel_at()            # 싫어서 뺀 자리를 바로 또 채우지 않음
         elif op == "undo" and self._dropped:
             n = self.order.put_back(*self._dropped)
-            self._dropped = None
+            if n and self._not_now and self._not_now in self._dropped[1]:
+                self._dislike(self._not_now, back=True)
+            self._dropped = self._not_now = None
         else:
             n = 0
         if n:
