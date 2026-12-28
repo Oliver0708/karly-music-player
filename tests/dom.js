@@ -19,7 +19,7 @@ class Node {
   after(n) { if (!this.up) return; n.remove(); n.up = this.up; this.up.kids.splice(this.up.kids.indexOf(this) + 1, 0, n); }
   contains(n) { return n === this || !!n?.up && this.contains(n.up); } get isConnected() { return this === body || !!this.up?.isConnected; }
   focus() { active = this; } setSelectionRange() {} scrollTo() {} getBoundingClientRect() { return {top: 0, left: 0, right: 0, width: 0, height: 0}; }
-  fire(k, e = {}) { const ev = {target: this, detail: 1, preventDefault() {}, ...e}; for (let n = this, up; n; n = up) { up = n.up; for (const f of n.on[k] || []) f(ev); } }
+  fire(k, e = {}) { const ev = {target: this, detail: 1, preventDefault() {}, stopPropagation() {}, ...e}; for (let n = this, up; n; n = up) { up = n.up; for (const f of n.on[k] || []) f(ev); } }
 }
 const body = new Node("body"), ids = {}, document = {getElementById: (id) => { if (!ids[id]) { ids[id] = new Node(id === "pl-new" ? "input" : "div"); body.append(ids[id]); } return ids[id]; }, createElement: (t) => new Node(t), createTextNode: (t) => { const n = new Node("#text"); n.textContent = t; return n; }, addEventListener() {}, querySelectorAll: () => [], querySelector: () => new Node("div"), body, documentElement: new Node("html"),
   get activeElement() { return active?.isConnected ? active : body; }};

@@ -16,6 +16,7 @@ from aiohttp import WSMsgType, web
 
 from . import cleanup, paths
 from .core import Core
+from .moods import home_ok
 from .names import NAME, fit
 
 log = logging.getLogger("karly.server")
@@ -23,18 +24,18 @@ log = logging.getLogger("karly.server")
 FIRST_OK = {"snapshot", "agree", "refuse", "agree_back", "first_close"}       # 처음 켤 때, 동의하기 전에 되는 것 전부(agree.py)
 METHODS = {
     *FIRST_OK,
-    "snapshot", "add_files", "add_web", "play_index", "toggle", "next", "prev", "seek", "set_volume", "outputs", "set_output", "set_mode", "remove", "reorder",
-    "find_songs", "chart", "chart_song", "listened", "card", "play_next", "clear_queue", "set_speed", "set_lyric_sync", "find_lyrics_again",
-    "lib_refresh", "lib_act", "lib_bulk", "lib_undo", "lib_play", "lib_genre", "save_mp3", "stop_mp3",
+    "snapshot", "add_files", "add_web", "play_index", "toggle", "next", "prev", "seek", "set_volume", "outputs", "set_output", "set_mode", "remove", "queue_many", "reorder",
+    "find_songs", "chart", "chart_song", "listened", "card", "play_next", "clear_queue", "set_speed", "set_lyric_sync", "find_lyrics_again", "lyric_search", "lyric_pick", "lyric_auto",
+    "lib_refresh", "lib_act", "lib_bulk", "lib_undo", "lib_play", "lib_genre", "today", "taste_act", "save_mp3", "stop_mp3",
     "library", "covers", "cache_info", "clear_cache", "share_link", "check_share", "start_together", "resend", "handoff", "rest_take", "rest_end", "rest_keep", "stop_together",
     "looking", "motion_broke", "chime_test", "room_open", "room_send", "room_react", "room_delete", "party_start", "party_answer", "party_kick", "party_leave", "party_ask", "party_unask", "party_let",
     "video_open", "video_close", "video_said", "video_skip", "video_hold", "video_free", "video_look", "video_add", "video_drop", "video_move", "video_react", "video_shown",
-    "send_chat", "report", "login", "pair", "logout", "recheck", "connect_undo", "save_settings", "set_look", "window_bar", "mini", "clear_background", "open_download", "update_now", "close_app",
+    "send_chat", "report", "login", "pair", "logout", "recheck", "connect_undo", "save_settings", "set_look", "theme_save", "theme_use", "theme_undo", "theme_edit", "theme_drop", "theme_undrop", "theme_code", "theme_read", "theme_add", "mood_set", "mood_drop", "window_bar", "mini", "beside", "clear_background", "open_download", "update_now", "close_app",
 }
 
 # 칼리가 확인하기 전이나 쓸 수 없는 사람에게도 되는 것: 로그인, 설정, 새 버전, 지우기. 나머지는 모두 거절
 LOCKED_OK = {
-    "snapshot", "login", "pair", "logout", "recheck", "check_gate", "connect_undo", "save_settings", "set_look", "window_bar", "mini", "clear_background", "image_name",
+    "snapshot", "login", "pair", "logout", "recheck", "check_gate", "connect_undo", "save_settings", "set_look", "theme_save", "theme_use", "theme_undo", "theme_edit", "theme_drop", "theme_undrop", "theme_code", "theme_read", "theme_add", "window_bar", "mini", "beside", "clear_background", "image_name",
     "cache_info", "clear_cache", "open_download", "update_now", "close_app", "wipe", *FIRST_OK,
 }
 
@@ -67,6 +68,9 @@ class UIServer:
         app.router.add_get("/img/{name}", self.image)
         app.router.add_get("/background", self.background)
         app.router.add_post("/background", self.set_background)
+        app.router.add_get("/theme/{id}", self.theme_pic)
+        app.router.add_get("/mood", self.mood_pic)
+        app.router.add_post("/mood", self.set_mood)
         app.router.add_post("/card", self.save_card)
         return app
 
@@ -140,6 +144,31 @@ class UIServer:
         if not p:
             raise web.HTTPNotFound()
         return web.FileResponse(p)
+
+    async def theme_pic(self, request: web.Request) -> web.StreamResponse:
+        row = self.core.themes.get(request.match_info["id"])
+        p = self.core.themes.pic(row["id"]) if row else None
+        if not p or not p.exists():
+            raise web.HTTPNotFound()
+        return web.FileResponse(p)
+
+    async def mood_pic(self, request: web.Request) -> web.StreamResponse:
+        home = home_ok(request.query.get("home"))
+        p = self.core.moods.pic(home) if home in self.core.moods.rows else None
+        if not p or not p.exists():
+            raise web.HTTPNotFound()
+        return web.FileResponse(p)
+
+    async def set_mood(self, request: web.Request) -> web.Response:
+        """플레이리스트의 사진 받기. 화면이 600px로 줄인 JPG만."""
+        if not self.core.access.open:
+            return web.json_response({"ok": False, "locked": True, "message": "칼리가 확인한 뒤에 쓸 수 있어요."})
+        data, q = await request.read(), request.query
+        try:
+            shade = float(q.get("shade", 0.7))
+        except ValueError:
+            shade = 0.7
+        return web.json_response(self.core.mood_picture(q.get("home", ""), data, shade if shade == shade else 0.7, q.get("own") == "1"))
 
     async def set_background(self, request: web.Request) -> web.Response:
         """배경 사진 받기. 화면이 줄여서 JPG로 바꾼 것만(2MB까지)."""

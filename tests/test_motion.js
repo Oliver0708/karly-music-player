@@ -11,7 +11,7 @@ Object.defineProperties(Node.prototype, {offsetTop: {get() { return this.up ? th
 S.snap = {settings: {motion_off: ""}, queue: [], next: [], player: {}, order: 1}; const set = (m, off = "") => { doc.documentElement.dataset.motion = m; S.snap.settings.motion_off = off; };
 let n = 0; const ok = (name, c) => { assert(c, name); n++; };
 
-ok("이름이 스물일곱, 서로 다름", MO.NAMES.length === 27 && new Set(MO.NAMES).size === 27);
+ok("이름이 서른다섯, 서로 다름", MO.NAMES.length === 35 && new Set(MO.NAMES).size === 35);
 ok("켜짐", MO.NAMES.every((x) => MO.on(x)) && MO.level() === 1); set("more"); ok("많이", MO.level() === 2); set("off"); ok("끄면 모두 꺼짐", MO.NAMES.every((x) => !MO.on(x) && !MO.has(x))); set("normal", " heart, btn"); ok("이름으로 하나만", !MO.on("heart") && !MO.on("btn") && MO.on("play") && !MO.has("heart"));
 set("normal"); reduce = true; ok("움직임 줄이기가 이김", MO.NAMES.every((x) => !MO.on(x))); reduce = false; doc.hidden = true; ok("창이 숨으면 안 움직이되 모양은 그대로", !MO.on("rec") && MO.has("rec")); doc.hidden = false;
 
@@ -31,4 +31,8 @@ const list = node("queue-list"), row = (i) => { const li = new Node("li"); li.da
 MO.play("queue", () => MO.Q.start(d)); d.to = 3; d.y = 160; MO.play("queue", () => MO.Q.show(d)); ok("비켜 줌", R[2].style.translate === "0.00px -50.00px" && R[3].style.translate === "0.00px -50.00px" && !R[4].style.translate && !R[0].style.translate && R[1].classList.contains("lift")); d.to = 0; MO.play("queue", () => MO.Q.show(d)); ok("돌아가며 반대로", !R[2].style.translate && !R[3].style.translate && R[0].style.translate === "0.00px 50.00px");
 MO.play("queue", () => MO.Q.end(d, false)); run(); MO.settle(); ok("그만두면 제자리", R.every((li) => !li.style.translate && !li.classList.contains("lift")) && MO.live.size === 0);
 MO.play("queue", () => MO.Q.start(d)); d.to = 4; d.y = 300; MO.play("queue", () => MO.Q.show(d)); MO.play("queue", () => { throw Error("끄는 중"); }); ok("끄는 중에 오류가 나도 줄이 안 남아 있음", R.every((li) => !li.style.translate && !li.classList.contains("lift")) && !MO.on("queue")); MO.settle();
+// 커버가 재생바로 갈 때: 거기 있던 작은 커버는 그대로 있다가 살짝 눌림. 목록의 줄로 갈 때와 도중에 그만둘 때도 남는 것 없음
+{ const bar = node("bar-cover"), at = {x: 5, y: 5, w: 160}, body = doc.body, flying = () => body.kids.filter((k) => k.classList.contains("flyx")).length, due = () => { for (const [i, t] of timers.entries()) if (t) { timers[i] = null; t[0](); } }; S.view = "find"; timers.length = 0;
+  MO.play("cover", () => MO.arrive({src: "a.jpg", from: at, round: true}, "find")); ok("날아가는 동안 작은 커버가 보임", flying() === 1 && bar.style.opacity !== 0 && !MO.bad.has("cover")); due(); const push = anims.at(-1); ok("닿으면 눌렸다 돌아옴", !flying() && push.node === bar && push.fr.scale.some((x) => parseFloat(x) < .96) && push.fr.scale.at(-1) === "1.0000 1.0000" && !bar.style.scale); run(); ok("끝나면 남는 것 없음", !MO.live.size);
+  MO.play("cover", () => MO.arrive({src: "a.jpg", from: at, round: true}, "find")); MO.flyOff(); const c = anims.length; due(); ok("도중에 다른 화면으로 가면 안 눌림", !flying() && anims.length === c); MO.settle(); }
 console.log(`움직임 시험 ${n}개 통과`);

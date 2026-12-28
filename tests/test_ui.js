@@ -10,7 +10,7 @@ function mk() {
 const document = {getElementById: (id) => els[id] ??= mk(), createElement: mk, createTextNode: (t) => t, addEventListener() {}, querySelectorAll: () => [], querySelector: () => mk(), body: mk(), documentElement: mk()};
 const ctx = {document, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
 vm.createContext(ctx);
-vm.runInContext(require("./page.js")("motion.js") + "\n" + require("./page.js")("app.js") + "\n" + require("./page.js")("video.js") + "\n;globalThis.T={S,UP_ROWS,askPresence,sayPresence,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,gateChange,glowPixels,nextUp,drawNext,lyricAt,songPos,renderMore,emojiCodes,expandEmojis,addEmoji,renderProgress,endSeek,updateLook,renderUpdate,queueParts,canShare,refreshShareState,COVERS,coverKey,coverAsk,wantCover,sendCovers,gotCovers,nowState,renderQueueNow,sizeText,closeTrays,sendRoom,pickSpeed,lockLook,graceText,upSnap,upHeight,splitShape,accentOn,accentVars,accentNow,overImage,coverTint,setTint,noTint,mix,lum,taste,renderSettings,applyLook,renderModes,fitLine,LOOK_VARS,LOOK_START,TASTE,DARK_CELLS,SILVER,lyricRoom,fitAuto,todayText,renderNavNotes,nextSpots,dropSpot,dropRow};", ctx);
+vm.runInContext(require("./page.js")("motion.js") + "\n" + require("./page.js")("app.js") + "\n" + require("./page.js")("video.js") + "\n;globalThis.T={S,lyLines,UP_ROWS,askPresence,sayPresence,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,gateChange,glowPixels,spreadGlow,nextUp,drawNext,lyricAt,songPos,renderMore,emojiCodes,expandEmojis,addEmoji,renderProgress,endSeek,updateLook,renderUpdate,queueParts,canShare,refreshShareState,COVERS,coverKey,coverAsk,wantCover,sendCovers,gotCovers,nowState,renderQueueNow,sizeText,closeTrays,sendRoom,pickSpeed,lockLook,graceText,upSnap,upHeight,splitShape,accentOn,accentVars,accentNow,overImage,coverTint,setTint,noTint,mix,lum,taste,renderSettings,applyLook,renderModes,fitLine,LOOK_VARS,LOOK_START,TASTE,DARK_CELLS,SILVER,lyricRoom,fitAuto,todayText,renderNavNotes,nextSpots,dropSpot,dropRow};", ctx);
 const {S, handle} = ctx.T, spin = () => els.cover.classList.contains("spin");
 const track = {id: "1", title: "곡", artist: "가수", duration_ms: 100000, badges: []};
 const live = {guild_id: "1", guild_name: "서버", phase: "live", played_ms: 5000, bitrate_k: 96};
@@ -61,7 +61,7 @@ assert(hueOf(T.coverTint(paint([200, 30, 30], [200, 30, 30], [30, 30, 200]))) ==
 assert(hueOf(T.coverTint(paint([220, 20, 40], [220, 40, 20]))) === "r", "0도를 사이에 둔 빨강");
 for (const c of hexes) { const t = T.coverTint(paint([1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)))); assert(T.lum(t) > 0.2 && T.lum(t) < 0.85, `차분한 밝기 ${c} ${t}`); }
 // ---- 커버 색 번짐도 글씨가 읽히는 밝기까지만
-const px = new Uint8ClampedArray(64 * 40 * 4).fill(255); T.glowPixels(px, 64, 40);
+const px = new Uint8ClampedArray(64 * 40 * 4).fill(255); T.glowPixels(px, 64, 40); S.glowPx = {data: px, width: 64, height: 40}; T.spreadGlow();
 for (let i = 0; i < px.length; i += 4) assert(px[i] <= 56, "번짐이 너무 밝음"); assert(px[3] < 60 && px[(18 * 64 + 27) * 4 + 3] > 200, "가운데가 진하고 구석은 옅음");
 // ---- 창 접기: 좁으면 오른쪽부터 저절로 접히고, 접어 둔 건 넓어도 그대로
 assert.deepStrictEqual({...T.panels(1200, true, true)}, {side: true, aside: true}); assert.deepStrictEqual({...T.panels(900, true, true)}, {side: true, aside: false});
@@ -113,6 +113,9 @@ handle({kind: "player", data: {playing: true, paused: false, position_ms: 1000, 
   for (const [W, H] of [[644, 544], [644, 480], [644, 390], [900, 650], [1200, 900]]) { m.clientWidth = W; m.clientHeight = H; const a = T.fitAuto(m, v, 5), gap = has("short") ? 12 : 22, room = a.inner - rest.offsetHeight - gap - 32 - gap;
     assert(Math.max(parseFloat(set["--rec"]), info.offsetHeight) <= room, `잘림 ${W}x${H}`); if (H > 800) assert(!has("low") && !has("short")); }
   assert(!has("low")); els.main = mainWas; els["view-now"] = viewWas; delete info.offsetHeight; info.offsetHeight = 0; delete ctx.getComputedStyle; }
+// ---- 가사 세 줄: 자리가 되면 세 줄, 레코드를 5분의 4쯤까지만 줄여서, 안 되면 한 줄. 낮지 않은 창은 늘 세 줄, 가사가 없으면 안 정함
+{ const m = mk(), one = () => m.classList.contains("ly1"), low = {low: true}, size = (three, single) => () => one() ? single : three; els.lyrics.hidden = false;
+  for (const [three, single, shape, want] of [[248, 248, low, false], [190, 242, low, false], [180, 242, low, true], [0, 90, low, true], [0, 0, low, true], [50, 250, {}, false], [250, 250, {low: true, tiny: true}, false]]) { T.lyLines(m, shape, size(three, single)); assert(one() === want, `가사 줄 ${three}/${single}`); } els.lyrics.hidden = true; T.lyLines(m, low, size(1, 250)); assert(!one()); }
 // ---- 배속 막대: 끄는 동안은 숫자만, 놓으면 마지막 값 한 번만. 끄는 중에 1초마다 오는 소식이 막대를 되돌리지 않음
 { const keep = [ctx.fetch, ctx.setTimeout, ctx.clearTimeout]; let sent = [], timers = new Map(), id = 0;
   ctx.fetch = async (u, o) => (sent.push([u, JSON.parse(o.body).args.v]), {json: async () => ({ok: true})}); ctx.setTimeout = (f, ms) => (timers.set(++id, [f, ms]), id); ctx.clearTimeout = (i) => timers.delete(i);
@@ -234,8 +237,8 @@ assert(!tip({why: "옮겨 주세요", mac: true}) && line() && !els["discord-sta
 { const fits = []; const p = {style: {setProperty: (k, v) => fits.push(v)}, clientWidth: 300, scrollWidth: 0}; S.ls = 1.45; for (const w of [200, 360, 900]) { p.scrollWidth = w; fits.length = 0; T.fitLine(p); assert(w <= 300 ? fits.join() === "1" : fits[1] >= 1 / 1.45 && fits[1] <= 300 / w + 1e-9 || fits[1] === 1 / 1.45, `가사 ${w}`); } S.ls = 1; }
 // ---- 재생바는 가운데 칸 밖에 하나만, 단추 순서는 섞기, 이전, 재생, 다음, 반복. 움직임 끄기와 네모 커버에서는 도는 것이 없음
 { const html = require("./page.js")("index.html"), css = fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.css"), "utf8"), bar = html.slice(html.indexOf('id="player"'), html.indexOf("<!-- 맨 아래 소식 줄"));
-  assert.deepStrictEqual([...bar.matchAll(/data-act="(\w+)"/g)].map((m) => m[1]), ["shuffle", "prev", "toggle", "next", "repeat", "mute", "outputs", "open_share", "more"]); for (const id of ["seek", "play-btn", "volume", "repeat-tag"]) assert(html.split(`id="${id}"`).length === 2 && bar.includes(`id="${id}"`), id); assert(html.indexOf('id="player"') > html.indexOf("</aside>"));
-  assert(/body\.locked \.player\{display:none\}/.test(css) && /data-motion=off\] :is\(\.disc,\.eq i\)\{animation:none!important\}/.test(css) && /data-shape=cover\]\) \.disc\{animation:none/.test(css));
+  assert.deepStrictEqual([...bar.matchAll(/data-act="(\w+)"/g)].map((m) => m[1]), ["fav", "shuffle", "prev", "toggle", "next", "repeat", "mute", "outputs", "open_share", "more"]); for (const id of ["seek", "play-btn", "volume", "repeat-tag"]) assert(html.split(`id="${id}"`).length === 2 && bar.includes(`id="${id}"`), id); assert(html.indexOf('id="player"') > html.indexOf("</aside>"));
+  assert(/body\.locked \.player\{display:none\}/.test(css) && /data-motion=off\] :is\(\.label,\.eq i\)\{animation:none!important\}/.test(css) && /data-shape=cover\]\) \.label\{animation:none/.test(css));
   for (const [k, vs] of Object.entries(T.TASTE)) assert.deepStrictEqual([...html.matchAll(new RegExp(`data-set="${k}" data-v="(\\w+)"`, "g"))].map((m) => m[1]).sort(), [...vs].sort(), k); }
 { // 왼쪽 메뉴: 막대는 소리가 날 때만, 작은 글은 있을 때만
   const kept = S.snap; S.snap = {...kept, queue: [track], index: 0, together: null}; handle({kind: "together", data: {}}); handle({kind: "player", data: {playing: true, paused: false, position_ms: 0}}); assert(els["nav-eq"].classList.contains("on") && !els["nav-eq"].hidden, "틀면 막대가 움직임");
@@ -282,7 +285,7 @@ console.log("화면 시험 통과");
 }
 console.log("대기열 순서 바꾸기 시험 통과");
 { // 커버 빛: 어떤 색 커버든 가장 흐린 글이 4.5 이상. 지금도 잘 읽히던 색(주황, 살구, 하늘, 흰색)은 그대로
-  const {glowPixels, contrast} = ctx.T, hex = (c) => "#" + c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join(""), glow = (c) => { const px = new Uint8ClampedArray(16 * 10 * 4); for (let i = 0; i < px.length; i += 4) px.set([...c, 255], i); glowPixels(px, 16, 10); return [...px.slice(280, 283)]; };
+  const {glowPixels,spreadGlow, contrast} = ctx.T, hex = (c) => "#" + c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join(""), glow = (c) => { const px = new Uint8ClampedArray(16 * 10 * 4); for (let i = 0; i < px.length; i += 4) px.set([...c, 255], i); glowPixels(px, 16, 10); return [...px.slice(280, 283)]; };
   for (let r = 0; r < 256; r += 51) for (let g = 0; g < 256; g += 51) for (let b = 0; b < 256; b += 51) assert(contrast("#a6a3b3", hex(glow([r, g, b]))) >= 4.5, [r, g, b]);
   for (const [c, want] of [[[255, 120, 0], "95,45,0"], [[230, 150, 120], "73,47,38"], [[90, 160, 220], "31,56,77"], [[255, 255, 255], "52,52,52"]]) assert(glow(c).join() === want, [c, glow(c)]);
 }

@@ -27,6 +27,7 @@ HOLD_MS = 10_000                # 겹치기 이만큼 전에 다음 곡을 미�
 LATE_MIN_MS = 1500              # 다음 곡이 늦게 열리면 남은 만큼만 겹침. 이만큼도 안 남았으면 겹치지 않음
 CUT_MS = 5000                   # 링크 곡이 끝까지 이만큼 넘게 남았는데 오류를 남기고 끝났으면 도중에 끊긴 것
 HOLD_MAX_S = 3.0                # 같이 듣기에서 시작 시각을 기다리는 시간
+GLIDE, QUICK = 1.5, 30.0       # 소리 크기 맞추기가 듣는 중에 바뀔 때 1초에 옮기는 크기(dB): 곡을 다 재서 알게 됐을 때는 표 안 나게, 켜고 끌 때는 곧바로
 MOVE_S = 1.5                    # 장치를 옮길 때 다른 곡이 스피커를 비켜 주기를 기다리는 시간
 
 
@@ -62,6 +63,7 @@ class Voice:
         self.realign = False                     # 다시 틀 때 when에 맞춰 기다리거나 넘김
         self.nudge = 0                           # 더 건너뛸(+), 늘일(-) 샘플. 한 번에 1%씩
         self.began = False                       # 소리가 나가기 시작함
+        self.db = 0.0                            # 소리 크기 맞추기: 이 곡 전체에 거는 크기(dB). 0이면 원음 그대로
 
     @property
     def pos_ms(self) -> int:
@@ -96,6 +98,15 @@ class Voice:
     def done(self) -> bool:
         return bool(self.fade_out) and self.frames >= self.out_from + self.fade_out
 
+    def even(self, n: int, aim: float, rate: float):
+        """이번 조각에 걸 맞춤 크기. 보통은 곡 내내 같은 수 하나이고, 바뀌는 동안에만 조각 안에서 이어지게 옮김(뚝 소리가 안 나게)."""
+        was, step = self.db, rate * n / self.rate
+        self.db = aim if abs(aim - was) <= step else was + (step if aim > was else -step)
+        if self.db == was:
+            return 10 ** (was / 20)
+        import numpy as np
+        return (10 ** (np.linspace(was, self.db, n + 1, dtype=np.float32)[1:] / 20))[:, None]
+
     def gain(self, n: int):
         """이번 조각의 크기. 겹치지 않을 때는 None(원음 그대로)."""
         if not self.fade_out and self.frames >= self.fade_in:
@@ -123,6 +134,8 @@ class LocalPlayer:
         self.volume = volume
         self.meter, self.loud, self._loud_at = False, None, 0.0      # 소리 크기를 셀지(core가 정함), 마지막 크기, 센 시각
         self.speed = 1.0
+        self.level: Callable[[Track], float] = lambda track: 0.0      # 소리 크기 맞추기: 이 곡에 걸 크기(dB). core가 정함(loudness.py)
+        self._quick = 0.0               # 켜거나 끈 뒤 이때까지는 빨리 옮김
         self.keep_pitch = True          # 배속에도 음정 그대로. 끄면 테이프처럼 같이 바뀜
         self.track: Optional[Track] = None
         self.playing = False
@@ -192,7 +205,7 @@ class LocalPlayer:
     def state(self) -> dict:
         return {"playing": self.playing and not self.paused, "paused": self.paused,
                 "position_ms": self.position_ms, "speed": self.speed, "keep_pitch": self.keep_pitch, "out_rate": self.out_rate, "volume": self.volume,
-                "null_output": self.null_output, "error": self.error, "fading": self._tail is not None}
+                "null_output": self.null_output, "error": self.error, "fading": self._tail is not None, "even_db": round(v.db, 1) if (v := self._voice) else 0.0}
 
     # ---- 조작
     def play(self, track: Track, start_ms: int = 0, paused: bool = False) -> None:
@@ -260,6 +273,10 @@ class LocalPlayer:
 
     def set_volume(self, v: float) -> None:
         self.volume = max(0.0, min(1.0, float(v)))
+
+    def level_changed(self) -> None:
+        """소리 크기 맞추기를 켜거나 끔: 듣는 곡도 바로(짧게 이어서) 바뀜."""
+        self._quick = time.monotonic() + 2.0
 
     def plan_fade(self, now: Track, nxt: Optional[Track], fade_ms: int = 0) -> None:
         """지금 곡(now)이 저절로 끝날 때 nxt와 fade_ms 동안 겹치게 해 둠. nxt가 없으면 그 계획을 없앰.
@@ -446,8 +463,8 @@ class LocalPlayer:
                     break
                 got_any = True
                 n = len(raw) // bytes_per_frame
-                if not v.stamp:
-                    v.mark = (time.monotonic(), v.frames)
+                if not v.stamp:                      # 소리가 막 나기 시작함(멈췄다 다시 나온 것도)
+                    v.mark, v.db = (time.monotonic(), v.frames), self.level(v.track)
                 if out is None:                      # 무음 출력: 재생 속도로 시간만 흐름
                     now = time.monotonic()           # 조금씩 늦게 깨어나도 밀리지 않게, 다음에 깰 시각을 이어서 셈
                     due = max(due or now, now - 1.0) + (v.shift(None, n)[1] if v.nudge else n) / v.rate
@@ -462,6 +479,9 @@ class LocalPlayer:
                         a = v.shift(a, n)[0]
                     if self.meter:
                         self._listen(a)
+                    aim = self.level(v.track)
+                    if aim or v.db:
+                        a = a * v.even(len(a), aim, QUICK if time.monotonic() < self._quick else GLIDE)
                     try:
                         out.write((a * (self.volume ** 2)).astype(np.float32))   # 귀에 자연스럽게 제곱 곡선
                     except Exception as e:

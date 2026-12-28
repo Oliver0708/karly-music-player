@@ -8,7 +8,7 @@
 # 물어보는 바깥 서비스
 
 - **LRCLIB** (https://lrclib.net): 가사. 곡 이름과 가수를 보냅니다. 끄면 묻지 않습니다.
-- **iTunes Search API** (https://performance-partners.apple.com/search-api): 들은 곡의 장르 이름. 곡 이름과 가수를 보냅니다. 같은 곡은 다시 묻지 않습니다. 그림이나 미리 듣기는 받지 않습니다.
+- **iTunes Search API** (https://performance-partners.apple.com/search-api): 들은 곡의 장르 이름과, 가사를 못 찾은 한국 노래의 영어 제목. 곡 이름과 가수를 보냅니다. 같은 곡의 장르는 다시 묻지 않습니다. 그림이나 미리 듣기는 받지 않습니다.
 - **SponsorBlock** (https://sponsor.ajay.app): 유튜브 영상의 광고 구간. 자료는 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)이고 Ajay Ramachandran과 여러 사람이 만들었습니다. 영상 번호 대신 해시 앞 4글자만 보냅니다. 끄면 묻지 않습니다.
 - **YouTube 플레이어** (https://www.youtube.com): 영상 같이 보기. 유튜브가 주는 플레이어를 그대로 띄우며, 처음에 유튜브의 약관과 개인정보 처리방침을 보여 주고 물어봅니다. 영상 보기를 열 때만 이어집니다.
 - **Apple Music 인기 목록** (https://rss.marketingtools.apple.com): 인기차트. 탭을 열 때 나라별 목록만 받고, 보내는 것은 없습니다.

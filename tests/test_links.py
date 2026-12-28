@@ -33,7 +33,7 @@ paths.data_dir().mkdir(parents=True, exist_ok=True); (paths.data_dir() / "recent
 # ---- 링크
 same = lambda u: net.link_in(u, party.SITES)
 check("곡 링크를 바른 모양으로", [same(u) for u in (Y, "HTTPS://WWW.YouTube.com./watch?v=aaaaaaaaaaa#t=3", "https://youtu.be/aaaaaaaaaaa?t=3", "https://m.soundcloud.com:443/a/b", "https://soundcloud.com")] == [Y, Y, "https://youtu.be/aaaaaaaaaaa?t=3", "https://m.soundcloud.com/a/b", "https://soundcloud.com"], same("https://soundcloud.com"))
-check("그 밖의 것은 빈 글", not any(same(u) for u in ("", None, 3, "http://youtu.be/a", "https://example.com/a", "https://youtube.com.example.com/a", "https://a@youtube.com/", "https://youtube.com:80/", "https://you tube.com/", "https://..youtube.com/")))
+check("그 밖의 것은 빈 글", not any(same(u) for u in ("https://youtu.be/a(b)", "https://youtu.be/a[b]", "https://youtu.be/" + "a" * 1000, "", None, 3, "http://youtu.be/a", "https://example.com/a", "https://youtube.com.example.com/a", "https://a@youtube.com/", "https://youtube.com:80/", "https://you tube.com/", "https://..youtube.com/")))
 asked.clear(); plan.update(webpage_url="https://music.example/song", url="https://music.example/a.mp3"); T = lambda u: media.Track("곡", kind="web", page_url=u)
 def opens(u):
     try: return media.refresh(T(u)).src
