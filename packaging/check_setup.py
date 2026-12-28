@@ -90,7 +90,13 @@ class Win:
         return [n for t, n, _ in self.all() if t == ControlType.Button]
 
     def see(self, words, seconds=30):
-        return bool(until(lambda: words in self.text(), seconds)) or print("  보이는 글:", self.text(), flush=True) or False
+        if words in (until(lambda: next((x for x in [self.text()] if words in x or "기록 복사" in self.buttons()), ""), seconds) or ""):
+            return True
+        print("  보이는 글:", self.text(), flush=True)
+        if "기록 복사" in self.buttons():                  # 설치 파일이 적어 둔 까닭
+            self.press("기록 복사"); time.sleep(1)
+            print(subprocess.run(["powershell", "-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw"], capture_output=True, timeout=60).stdout.decode("utf-8", "replace"), flush=True)
+        return False
 
     def press(self, name):
         b = until(lambda: next((e for t, n, e in self.all() if t == ControlType.Button and n == name and e.Current.IsEnabled), None), 15)

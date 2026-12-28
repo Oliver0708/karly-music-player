@@ -1,24 +1,20 @@
-name: av-try      # 윈도우의 백신이 작은 파일을 어떻게 보는지. 시험용
+name: av-try      # 옛 앱 위에 까는 것을 여러 번. 시험용
 on:
-  push: {branches: [small-setup], paths: [".github/workflows/av-try.yml", "packaging/check_defender.ps1"]}
+  push: {branches: [small-setup], paths: [".github/workflows/av-try.yml"]}
 permissions: {contents: read, actions: read}
 jobs:
-  live:
-    runs-on: windows-2022
+  again:
+    runs-on: windows-latest
     timeout-minutes: 15
+    strategy: {fail-fast: false, matrix: {n: [1, 2, 3, 4, 5, 6, 7, 8]}}
     env: {PYTHONUTF8: "1"}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13"}
       - uses: actions/download-artifact@v8
-        with: {name: dist, path: dist, run-id: 52242231593, github-token: "${{ github.token }}"}
+        with: {name: Karly-windows, path: a, run-id: 52240692566, github-token: "${{ github.token }}"}
       - shell: pwsh
         run: |
-          packaging/check_defender.ps1 -Live dist/Karly-Music-Player.exe dist/Karly-Music-Player-full.exe; if ($LASTEXITCODE) { exit 1 }
-          Set-Content -Path "dist\Karly-Music-Player.exe" -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
           python -m pip install -q pythonnet keyring
-          python packaging/check_small.py dist --shots shots fresh; $r = $LASTEXITCODE
-          "== what the antivirus caught"; Get-MpThreatDetection | Format-List ProcessName, Resources, ActionSuccess
-          Get-MpComputerStatus | Format-List RealTimeProtectionEnabled
-          exit $r
+          python packaging/check_setup.py a/Karly-Music-Player-full.exe old; exit $LASTEXITCODE
