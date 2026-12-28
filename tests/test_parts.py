@@ -88,13 +88,14 @@ class Web:
 
 async def whole():
     """가짜 GitHub에서: 바뀐 부분만, 끊기면 이어서, 안 되면 통째로."""
-    raw, table = Z.read_bytes(), Z.with_suffix(".json").read_bytes(); gh = {"table": table, "cut": 0, "range": True, "digest": None}; asked = []
+    raw, table = Z.read_bytes(), Z.with_suffix(".json").read_bytes(); gh = {"table": table, "cut": 0, "range": True, "digest": None, "empty": False}; asked = []
     async def api(r):
         a = lambda n, d, s=None: {"name": n, "state": "uploaded", "size": len(d), "digest": "sha256:" + (s or hashlib.sha256(d).hexdigest()), "browser_download_url": f"https://github.com/{REPO}/releases/download/v9.9.9/{n}"}      # noqa: E731
         return web.json_response({"tag_name": "v9.9.9", "html_url": "https://github.com/x", "assets": [a(ZIP, raw), *([a(ZIP[:-3] + "json", gh["table"], gh["digest"])] if gh["table"] else [])]})
     async def file(r):
         d = raw if r.match_info["n"] == ZIP else gh["table"]; h = r.headers.get("Range"); a, b = 0, len(d)
         if h and gh["range"]: a, b = (int(x) for x in h[6:].split("-")); b += 1
+        if h and gh["empty"]: asked.append((ZIP, 0)); s = web.StreamResponse(status=206, headers={"Content-Range": f"bytes {a}-{b - 1}/{len(d)}"}); s.enable_chunked_encoding(); await s.prepare(r); return s
         asked.append((r.match_info["n"], b - a)); s = web.StreamResponse(status=206 if h and gh["range"] else 200, headers={"Content-Length": str(b - a), **({"Content-Range": f"bytes {a}-{b - 1}/{len(d)}"} if h and gh["range"] else {})}); await s.prepare(r)
         if h and gh["cut"] and b - a > 2000: gh["cut"] -= 1; await s.write(d[a:a + 1000]); r.transport.close(); return s
         await s.write(d[a:b]); return s
@@ -114,6 +115,7 @@ async def whole():
     gh["cut"] = 2; n = await go(); check("끊겨도 받던 곳부터 이어 받음", made == [B] and gh["cut"] == 0 and n < len(raw) / 8, asked)
     for name, change in (("표가 없는 릴리스", {"table": None}), ("표의 sha256이 다름", {"digest": "0" * 64}), ("표가 깨짐", {"table": b"{}"}), ("한 부분만 주지 않는 곳", {"range": False}), ("표가 다른 파일을 말함", {"table": table.replace(T["files"][2][2].encode(), b"0" * 64)})):
         was = dict(gh); gh.update(change); await go(); check(f"{name}: 통째로 받음", made == [True], (made, asked)); gh.clear(); gh.update(was)
+    gh["empty"] = True; await asyncio.wait_for(go(), 20); check("맞다고 하면서 아무것도 안 주면 몇 번 해 보고 멈춤", made == [] and len(asked) <= 6, (made, len(asked))); gh["empty"] = False
     bad[0] = "새 앱이 안 켜짐"; await go(); check("만든 앱이 안 켜지면 통째로 받아서 다시 해 봄", made == [True]); bad[0] = None
     await run.cleanup()
 

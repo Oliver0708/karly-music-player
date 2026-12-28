@@ -229,6 +229,8 @@ async def fetch_spots(f: dict, spots: list, to: Path, percent: Callable[[int], N
                                     percent(shown := now)
                                 if slow():
                                     await asyncio.sleep(len(block) / SHARE_BPS)
+                        if n < size:                         # 덜 주고 끝냄: 끊긴 것과 같이 쉬었다가
+                            raise Net("새 버전 파일을 받지 못했어요. 조금 뒤에 다시 해 주세요.")
                     except (aiohttp.ClientError, asyncio.TimeoutError, Net):
                         tries += 1
                         if tries > len(PATCH_WAIT):
