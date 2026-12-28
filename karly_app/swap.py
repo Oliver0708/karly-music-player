@@ -551,6 +551,20 @@ def abandoned() -> None:
             pass
 
 
+def drop_got() -> bool:
+    """작은 설치 파일이 받다가 컴퓨터가 꺼져서 남은 것. 지금 받는 중이면 둠: 윈도우는 열린 파일이라 안 지워지고, Mac은 설치 파일이 걸어 둔 잠금으로 앎."""
+    spot = paths.cache_dir() / "setup"
+    if MAC:
+        import fcntl
+        for p in spot.glob("*.part"):
+            try:
+                with open(p, "rb") as f:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return False
+    return _drop(spot)
+
+
 def sweep_beside(seconds: float) -> bool:
     abandoned()
     mine = [p for p in leftovers() if p != home()]

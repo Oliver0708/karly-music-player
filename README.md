@@ -51,13 +51,13 @@ bash uninstall_dev.sh             # .venv와 앱이 남긴 것 지우기
 
 윈도우는 `install_dev.ps1`과 `uninstall_dev.ps1`입니다.
 
-## 설치 파일 (윈도우)
+## 설치 파일
 
 친구들은 `Karly-Music-Player.exe`(0.3MB쯤) 하나만 받습니다. 켜면 무엇이 깔리는지 보여 주고, 동의하면 이 저장소의 가장 새 릴리스에서 나머지(`….pack`)를 받아 sha256을 본 다음, 내 계정 폴더에 풀고 한 번 돌려 본 뒤 자리에 놓습니다. 끊기면 받던 곳부터 이어 받습니다. 동의하기 전에는 아무것도 쓰지 않고, 취소하면 받은 것까지 지웁니다. 관리자 권한은 필요 없고, WebView2가 없는 윈도우 10에서만 Microsoft에서 그것을 받습니다. 인터넷이 자꾸 끊기거나 작은 파일이 막히면 다 들어 있는 `Karly-Music-Player-full.exe`를 씁니다. 소스는 `packaging/setup/`이고, 윈도우에 들어 있는 .NET Framework로 묶습니다.
 
-릴리스에는 아홉 파일이 다 있어야 합니다(`packaging/release_files.txt`). `….json`은 부품표라서, 앱의 업데이트가 이것을 보고 `….zip`에서 바뀐 자리만 받습니다(`karly_app/parts.py`). 0.2.2까지의 앱은 `….zip`을 통째로 받습니다.
+릴리스에는 열두 파일이 다 있어야 합니다(`packaging/release_files.txt`). `….json`은 부품표라서, 앱의 업데이트가 이것을 보고 `….zip`에서 바뀐 자리만 받습니다(`karly_app/parts.py`). 0.2.2까지의 앱은 `….zip`을 통째로 받습니다.
 
-Mac은 앱을 처음 켤 때 같은 화면이 나옵니다(`agree.py`).
+Mac 친구들은 `Karly-Music-Player-mac.zip`(0.5MB쯤) 하나만 받습니다. 애플칩과 인텔이 같은 파일이고, 안의 설치 앱이 그 Mac에 맞는 것을 받아 같은 차례로 응용 프로그램 폴더에 놓습니다. 화면과 말은 윈도우와 같고, 소스는 `packaging/setup_mac/`(Swift, macOS에 들어 있는 것만 씀)입니다. 큰 zip을 받아 손으로 옮긴 사람에게는 앱을 처음 켤 때 같은 물음이 나옵니다(`agree.py`).
 
 ## 묶기
 

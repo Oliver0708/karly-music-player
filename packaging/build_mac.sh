@@ -28,9 +28,14 @@ fi
 cd "$HERE"
 export PYINSTALLER_CONFIG_DIR="$HERE/build/cache"      # 묶기 도구가 ~/Library에 캐시를 남기지 않게
 export PYTHONHASHSEED=1                                # 같은 소스면 같은 순서로 묶이게: 업데이트가 덜 받음
-"$HERE/.buildenv/bin/pyinstaller" --noconfirm --windowed --name "Karly Music Player" --icon "$HERE/icon.icns" \
-  --osx-bundle-identifier com.karly.player --distpath "$HERE/dist" --workpath "$HERE/build/pyi" --specpath "$HERE/build" \
+VERSION="$(sed -n 's/^APP_VERSION = "\(.*\)"$/\1/p' "$ROOT/karly_app/__init__.py")"
+"$HERE/.buildenv/bin/pyi-makespec" --windowed --name "Karly Music Player" --icon "$HERE/icon.icns" \
+  --osx-bundle-identifier com.karly.player --specpath "$HERE/build" \
   --paths "$ROOT" --collect-submodules yt_dlp "${ADD[@]}" "$HERE/launch.py"
+SPEC="$HERE/build/Karly Music Player.spec"
+sed -i '' "s/bundle_identifier='com.karly.player',/bundle_identifier='com.karly.player', version='$VERSION',/" "$SPEC"; grep -q "version='$VERSION'" "$SPEC"      # 작은 설치 파일이 깔린 버전을 알 수 있게
+"$HERE/.buildenv/bin/pyinstaller" --noconfirm --distpath "$HERE/dist" --workpath "$HERE/build/pyi" "$SPEC"
+[ "$(plutil -extract CFBundleShortVersionString raw "$HERE/dist/Karly Music Player.app/Contents/Info.plist")" = "$VERSION" ]
 "$HERE/.buildenv/bin/python" "$HERE/mac_name.py" "$HERE/dist/Karly Music Player.app"      # 독과 메뉴 막대에 보이는 이름
 OUT="Karly-Music-Player-mac-$(uname -m | sed 's/x86_64/intel/;s/arm64/apple/')"      # apple = M1 이후, intel = 그 전
 rm -rf "$HERE/dist/$OUT" "$HERE/dist/$OUT.zip"; mkdir "$HERE/dist/$OUT"
