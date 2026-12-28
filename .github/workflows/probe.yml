@@ -1,0 +1,37 @@
+name: probe
+on: {push: {branches: [small-real]}}
+permissions: {contents: read}
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - shell: bash
+        run: |
+          mkdir a; cd a; U=https://github.com/$GITHUB_REPOSITORY/releases/latest/download
+          for f in Karly-Music-Player.exe Karly-Music-Player-windows.json Karly-Music-Player-windows.pack; do curl -fsSL --retry 3 -O "$U/$f"; done; sha256sum *
+      - shell: pwsh
+        run: |
+          python -m pip install -q pythonnet keyring
+          powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }" | Out-Null
+          python packaging/check_real.py a 0.2.4; exit $LASTEXITCODE
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{os: macos-15-intel, art: intel}, {os: macos-15, art: apple}]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: |
+          mkdir a; cd a; U=https://github.com/$GITHUB_REPOSITORY/releases/latest/download
+          for f in Karly-Music-Player-mac.zip Karly-Music-Player-mac-${{ matrix.art }}.json Karly-Music-Player-mac-${{ matrix.art }}.pack; do curl -fsSL --retry 3 -O "$U/$f"; done; shasum -a 256 *; cd ..
+          python packaging/check_real.py a 0.2.4
