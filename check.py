@@ -194,11 +194,7 @@ class Check:
             def begin():
                 L = self.voice.Live(self.sd, self.pick["mic"], self.pick["out"], how, speaker=self.s["kind"] == "speaker")
                 self.tune(L)
-                try:
-                    return L.__enter__()
-                except Exception:
-                    L.close()
-                    raise
+                return L.__enter__()
             try:
                 self.live = self.hand.do(begin, 10)
                 if self.live is None:
@@ -312,7 +308,7 @@ def ask_period() -> list:
 
 
 # -------------------------------------------------------------------- 창
-def serve(check: Check, page: str):
+def serve(check: Check, page: str, robot: bool = False):
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -320,7 +316,7 @@ def serve(check: Check, page: str):
             b = body.encode()
             self.send_response(code)
             for k, v in (("Content-Type", kind + "; charset=utf-8"), ("Content-Length", str(len(b))), ("Cache-Control", "no-store"),
-                         ("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'")):
+                         ("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'" + (" 'unsafe-eval'" if robot else "") + "; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'")):
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(b)
@@ -363,7 +359,7 @@ def main() -> None:
         return
     auto = sys.argv[sys.argv.index("--auto") + 1] if "--auto" in sys.argv else ""
     check = Check()
-    srv, url = serve(check, (HERE / "page.html").read_text(encoding="utf-8"))
+    srv, url = serve(check, (HERE / "page.html").read_text(encoding="utf-8"), bool(auto))
     import webview
     tmp = tempfile.mkdtemp(prefix="karly-karaoke-")
     try:

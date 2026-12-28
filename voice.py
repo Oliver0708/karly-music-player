@@ -342,7 +342,7 @@ class Live:
         self.i = self.o = None
         try:
             self.i = self._open(sd.InputStream, mic, self.ri, a["max_input_channels"], (1, 2), hear, x, self.how)
-            self.o = self._open(sd.OutputStream, out, self.ro, b["max_output_channels"], (2, 1), say, x, self.how)
+            self.o = self._open(sd.OutputStream, out, self.ro, b["max_output_channels"], (2, 1), say, None if self.how.get("raw") else x, self.how)
         except Exception:
             self.close()
             raise
@@ -358,8 +358,12 @@ class Live:
         raise err or OSError("no channels")
 
     def __enter__(self):
-        self.i.start()
-        self.o.start()
+        try:
+            self.i.start()
+            self.o.start()
+        except Exception:
+            self.close()
+            raise
         return self
 
     def __exit__(self, *a):
