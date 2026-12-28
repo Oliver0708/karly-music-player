@@ -81,7 +81,7 @@
     </div>
   </nav>
 
-  <div class="main-wrap"><main class="main" id="main">
+  <div class="main-wrap" id="main-wrap"><button class="chat-open" id="chat-open" data-act="fold_aside" aria-label="채팅 열기" title="채팅과 듣는 사람" hidden><i class="co-n" id="chat-open-n" hidden></i><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="M14 6.6 8.6 12l5.4 5.4"/></g></svg></button><button class="slim-live" id="slim-live" data-act="slim_more" hidden><span class="dot live" id="sl-dot"></span><b id="sl-text"></b><span class="sl-who" id="sl-who"></span></button><main class="main" id="main">
     <!-- 잠금 화면: 칼리가 확인하기 전이거나 쓸 수 없는 사람. 그동안은 여기와 설정만 보임 -->
     <section class="view lock" id="view-lock">
       <div class="lock-box">
@@ -414,7 +414,7 @@
       <button class="rail-btn" data-rail="chat" aria-label="채팅" title="채팅"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="o"><path d="M6.4 4.8h11.2A2.6 2.6 0 0 1 20.2 7.4v6.2a2.6 2.6 0 0 1-2.6 2.6H11l-4.2 3.4c-.4.3-1 0-1-.5v-3a2.6 2.6 0 0 1-2-2.5V7.4a2.6 2.6 0 0 1 2.6-2.6z"/></g><g class="d"><path d="M8.2 10.5h7.6"/></g></svg><span class="rail-dot" id="rail-chat-dot" hidden></span></button>
       <button class="rail-btn" data-rail="people" aria-label="같이 듣는 사람" title="같이 듣는 사람"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="o"><circle cx="9" cy="8.4" r="3.4"/><path d="M3 19.2c.3-3.4 2.8-5.3 6-5.3s5.7 1.9 6 5.3z"/></g><g class="x"><path d="M15.6 5.4a3.3 3.3 0 0 1 0 6M17.9 14.4c1.8.8 2.9 2.4 3.2 4.8"/></g></svg><span class="rail-num" id="rail-people"></span></button>
     </div>
-    <div class="rooms-top" id="rooms-top" hidden><div class="room-bar" id="room-bar" role="group" aria-label="서버별 채팅. 왼쪽 오른쪽 화살표로 서버를 고르고, Shift와 같이 누르면 순서를 바꿔요"></div><button class="fold-btn" data-act="fold_aside" aria-label="오른쪽 창 접기" title="접기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="m10 6.6 5.4 5.4-5.4 5.4"/></g></svg></button></div>
+    <div class="rooms-top" id="rooms-top" hidden><div class="room-line1"><div class="room-bar" id="room-bar" data-nobar role="group" aria-label="서버별 채팅. 왼쪽 오른쪽 화살표로 서버를 고르고, Shift와 같이 누르면 순서를 바꿔요"></div><i class="room-out l" id="room-out-l" hidden></i><i class="room-out r" id="room-out-r" hidden></i></div><button class="fold-btn" data-act="fold_aside" aria-label="오른쪽 창 접기" title="접기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="m10 6.6 5.4 5.4-5.4 5.4"/></g></svg></button></div>
     <div class="now-ask" id="now-ask" role="region" aria-label="듣는 곡 보여 주기" hidden><b>지금 듣는 곡을 친구에게 보여 줄까요?</b><p>같은 서버 사람에게 제목과 가수만 보여요. 설정에서 언제든 바꿀 수 있어요.</p>
       <div class="row"><button class="btn small" data-act="now_yes">보여 주기</button><button class="btn ghost small" data-act="now_no">안 보여 주기</button></div></div>
     <div class="rooms" id="rooms" hidden></div>

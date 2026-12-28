@@ -35,6 +35,7 @@ LEAD_S = 0.8                    # 내 쪽이 준비된 뒤 이만큼 있다가 �
 AHEAD_MS = 2500                 # 소리는 이만큼 앞서 보냄
 JOIN_S = 1.0                    # 도중에 들어온 사람의 앱이 곡을 여는 데 걸릴 시간(더 걸리면 그만큼 건너뛰고 시작)
 NEXT_S = 2.5                    # 다음에 나올 곡이 이만큼 그대로면 상대에게 알림
+BLINK_S = 5.0                                                # 명단에서 사라졌다가 이 안에 돌아오면 나갔다고 안 함
 SMALL_MS, BIG_MS = 60, 700      # 이보다 어긋나면 조금씩 맞춤, 다시 맞춰 틂
 REOPEN_S = 45.0                 # 다시 연 곡이 이 안에 또 끊기면 그 곡은 그만둠
 CANT_OPEN = "이 곡은 내 앱에서 열 수 없어요. 다음 곡부터 다시 같이 들어요."
@@ -145,6 +146,8 @@ class Party:
         self.id = self.key = ""
         self.host: dict = {}
         self.members: list[dict] = []
+        self._inside: Optional[dict] = None                  # 지금 안에 있는 사람(user_id -> 이름). None: 다음에 오는 명단이 처음이라 아무 말도 안 함
+        self._leaving: dict[str, asyncio.TimerHandle] = {}   # 명단에서 막 사라진 사람. 금방 돌아오면 없던 일
         self.invites: dict[str, dict] = {}                   # 내가 받은 초대
         self.asks: dict[str, dict] = {}                      # 들어오고 싶다는 사람(user_id -> 얼굴). alone: 혼자 듣는 나와 같이 듣고 싶다는 사람
         self.asked: dict[str, str] = {}                      # 내가 넣어 둔 입장 요청(만든 사람 user_id -> 이름)
@@ -361,6 +364,7 @@ class Party:
         elif kind == "party":
             self.members, self.host = list(d.get("members") or []), d.get("host") or self.host
             self._spawn(self.core._cache_people(self.members + [self.host]))
+            self._came_went()
             if self.hosting:
                 self._mind_sound()
             self.changed()
@@ -388,6 +392,30 @@ class Party:
             elif kind == "party_next":
                 self._on_next(d.get("song") or {})
         return True
+
+    def _came_went(self) -> None:
+        """앞의 명단과 견주어 들어온 사람과 나간 사람을 채팅에 한 줄로. 끊긴 사람(away)은 칼리가 아직 기다리는 중이라 그대로 안에 있는 것."""
+        now = {str(m.get("user_id")): str(m.get("name") or "?") for m in self.members if m.get("state") != "invited" and str(m.get("user_id")) != str(self.core.me.get("user_id"))}
+        was, self._inside = self._inside, now
+        if was is None:
+            return self._forget_leaving()
+        for uid, name in now.items():
+            if uid in self._leaving:
+                self._leaving.pop(uid).cancel()
+            elif uid not in was:
+                self.core.rooms.line(f"{name}님이 들어왔어요")
+        for uid, name in was.items():
+            if uid not in now:
+                self._leaving[uid] = asyncio.get_running_loop().call_later(BLINK_S, self._left, uid, name)
+
+    def _left(self, uid: str, name: str) -> None:
+        if self._leaving.pop(uid, None) and self.role:
+            self.core.rooms.line(f"{name}님이 나갔어요")
+
+    def _forget_leaving(self) -> None:
+        for t in self._leaving.values():
+            t.cancel()
+        self._leaving.clear()
 
     def _asking(self, p: dict) -> None:
         self.asks[str(p.get("user_id"))] = p
@@ -456,6 +484,7 @@ class Party:
         self._reset_host()
         self.role, self.id, self.key, self.gen, self.note = "host", d["party_id"], d["key"], int(time.time()), ""
         self.host, self.core.player.hold = dict(self.core.me), True
+        self._inside = {}                                    # 막 만든 방이라 아직 아무도 없음
         self.core._plan_fade()                               # 겹치기는 쉬게
         self.core.video.begin_party()
         self._loop_task = self._spawn(self._host_loop())
@@ -510,7 +539,8 @@ class Party:
             self._reset_guest()
             self._spawn(self._go_home(own))
         self.id = self.key = self.note = ""
-        self.host, self.members = {}, []
+        self.host, self.members, self._inside = {}, [], None
+        self._forget_leaving()
         self.asks.clear()
         self.core.rooms.party_ended()
         if text:
@@ -620,6 +650,7 @@ class Party:
     def _back(self) -> None:
         """끊겼다가 만든 사람으로 돌아옴. 그 사이 바뀐 것이 있으면 다시 알림."""
         self.core.video.back()
+        self._inside = None
         if self._stale:
             self._voice = None
         self._sent = None
@@ -717,7 +748,7 @@ class Party:
 
     def _entered(self, d: dict) -> None:
         if self.guest and d.get("party_id") == self.id:       # 끊겼다가 돌아옴: 듣던 것은 그대로 두고 이어서 맞춤
-            self.key = d.get("key") or self.key
+            self.key, self._inside = d.get("key") or self.key, None
             self.changed()
             return
         host = str((d.get("host") or {}).get("user_id"))
@@ -743,7 +774,7 @@ class Party:
         self.out.set_volume(p.volume)
         self.out.level = p.level                              # 소리 크기 맞추기도 내 설정대로
         self.role, self.id, self.key, self.host, self.members, self.gen = "guest", d["party_id"], d.get("key") or "", d.get("host") or {}, [], 0
-        self.note = "만든 사람이 튼 것을 기다리는 중이에요."
+        self.note, self._inside = "만든 사람이 튼 것을 기다리는 중이에요.", None
         self._loop_task = self._spawn(self._guest_loop())
         core._player_changed()
         core.rooms.changed()

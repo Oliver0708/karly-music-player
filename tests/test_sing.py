@@ -86,7 +86,7 @@ async def flow():
     sing.find_version = version
     def ready(t): t.src, t.found_at, t.kind = wav[2], time.time(), "file"
     media.get_ready = ready
-    core = Core(asyncio.get_running_loop()); s, p = core.sing, core.player; core.settings.update({"lyrics": False, "presence": False, "related": False, "even": False, "fade_s": 0}); core.queue = list(T); core.index = 0
+    sing.Sing.blind = staticmethod(lambda: False); core = Core(asyncio.get_running_loop()); s, p = core.sing, core.player; core.settings.update({"lyrics": False, "presence": False, "related": False, "even": False, "fade_s": 0}); core.queue = list(T); core.index = 0
     core._tick = asyncio.create_task(core._ticker())
     async def until(f, t=6):
         e = time.monotonic() + t

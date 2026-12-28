@@ -70,8 +70,15 @@ async def main():
 
     broken.add(U[1]); p._warm.clear(); p.song = None; msg("party_song", gen=3, song=song(1, 30_000), start_ms=0, speed=1, skips=[]); msg("party_sync", gen=3, playing=True, t0=gate()); check("못 여는 곡", await until(lambda: p.wait == "cant") and p.note == party.CANT_OPEN, p.wait)
     broken.clear(); p.toggle(); p.toggle(); check("다시 누르면 한 번 더 엶", p.wait == "open", p.wait); check("이번에는 나옴", await until(lambda: not p.wait), p.wait)
+    # 누가 들어오고 나갔는지
+    party.BLINK_S = .3; M = lambda *r: msg("party", host={"user_id": "2", "name": "하늘", "state": "in"}, members=[{"user_id": u, "name": n, "state": st} for u, n, st in r]); lines = lambda: [m["text"] for m in core.rooms.data.get("party", {}).get("messages", ()) if m.get("line")]
+    me, ga, na = ("1", "나", "in"), ("3", "다온", "in"), ("4", "나래", "in"); core.me = {"user_id": "1", "name": "나"}; M(me, ga); check("처음 명단에는 아무 말도 없음", lines() == [], lines()); M(me, ga, na); check("새로 온 사람만 한 줄", lines() == ["나래님이 들어왔어요"], lines())
+    M(me, (*ga[:2], "away"), na); M(me, ga, na); M(me, na); await asyncio.sleep(.1); M(me, ga, na); await asyncio.sleep(.4); check("끊겼다 이어지거나 금방 돌아오면 아무 말도 없음", len(lines()) == 1, lines())
+    M(me, na); await asyncio.sleep(.4); check("나간 사람", lines()[1:] == ["다온님이 나갔어요"], lines()); msg("party_in", host={"user_id": "2", "name": "하늘"}); M(me, ga); check("내가 끊겼다 돌아온 뒤의 첫 명단에도 아무 말 없음", len(lines()) == 2, lines())
+    core.rooms.on = core.rooms.marks = True; sent.clear(); core.rooms.sync("party"); await asyncio.sleep(0); check("칼리에게는 그 줄을 안 물어봄", not [d for d in sent if d["type"] == "chat_sync"], sent); check("안 읽은 글이나 소리로 안 침", all("user_id" not in m and not m["mine"] for m in core.rooms.data["party"]["messages"]))
     p._finish("host_left"); check("끝나면 아무 말도 없음", p.wait == "" and p.public()["next"] is None and not core._player_state()["preparing"])
 
+    p.role, p.id, p._inside = "host", "P", {}; M((*ga[:2], "invited")); check("초대만 한 사람은 아직", lines() == [], lines()); M(ga); check("만든 사람에게도 들어온 것이 보임", lines() == ["다온님이 들어왔어요"], lines()); M(); p._finish("me"); await asyncio.sleep(.4); check("방이 끝나면 나갔다는 말도 없음", "party" not in core.rooms.data)
     # 만든 쪽
     party.NEXT_S = .3; T = [Track(title=f"곡{i}", kind="web", page_url=u, duration_ms=9000) for i, u in enumerate(U)]; mine = Track(title="비밀 녹음", src=wav[0], kind="file", duration_ms=9000); p.role, p.id = "host", "P"; p._voice = types.SimpleNamespace(track=T[0]); sent.clear(); out = lambda: [d["song"]["title"] for d in sent if d["type"] == "party_next"]
     for t in (T[1], T[2], T[1]): p.tell_next(t); await asyncio.sleep(.1); p.tell_next(t)

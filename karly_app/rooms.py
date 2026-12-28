@@ -37,6 +37,7 @@ class Rooms:
         self.on = False
         self.marks = False                                   # 칼리 쪽이 이모지, 답장, 지우기를 아는지
         self.muted_until: Optional[int] = None
+        self.lines = 0
         self.data: dict[str, dict] = {}                      # 서버 번호(또는 party) -> {messages, people, emojis}
 
     @staticmethod
@@ -93,7 +94,7 @@ class Rooms:
     def sync(self, *keys: str) -> None:
         """끊겼다 다시 붙었을 때: 그 사이 지워진 글과 바뀐 이모지를 물어봄."""
         for key in keys:
-            ids, where = [m["id"] for m in self.data.get(key, self._new())["messages"] if not m.get("deleted")], self._where(key)
+            ids, where = [m["id"] for m in self.data.get(key, self._new())["messages"] if not m.get("deleted") and not m.get("line")], self._where(key)
             if self.marks and ids and where:
                 asyncio.ensure_future(self.core.gate.send({"type": "chat_sync", "ids": ids, **where}))
 
@@ -155,6 +156,13 @@ class Rooms:
         else:
             return False
         return True
+
+    def line(self, text: str) -> None:
+        """같이 듣는 방에 넣는 작은 회색 한 줄(누가 들어왔는지). 이 앱에서만 보이고, 새 글로 세거나 소리를 내지 않음."""
+        self.lines += 1
+        m = {"id": f"line{self.lines}", "room": PARTY, "line": True, "text": text, "at": int(time.time()), "mine": False}
+        self.data.setdefault(PARTY, self._new())["messages"].append(m)
+        self.core.emit("room_msg", m)
 
     def _take(self, key: str, d: dict) -> None:
         core = self.core

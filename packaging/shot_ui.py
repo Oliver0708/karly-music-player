@@ -155,6 +155,9 @@ def go():
         core.loop.call_soon_threadsafe(core.settings.update, {"bg_mode": "default"}), core.loop.call_soon_threadsafe(lambda: core.emit("settings", core.public_settings()))
         js("document.querySelector('.nav-item[data-view=settings]').click();document.querySelector('[data-act=clear_cache]').scrollIntoView({block:'center'})")
         shot("6-settings")
+        js("document.querySelector('[data-act=set_home]')?.click()")
+        js("document.querySelector('.set-go[data-pane=sound]').click()")
+        shot("6-settings-sound")
         # 서버별 창, 공유 창, 고른 사람하고만 같이 듣기
         soon = lambda fn: core.loop.call_soon_threadsafe(fn, core)
         soon(fake_friends.servers)
@@ -206,6 +209,31 @@ def go():
         core.loop.call_soon_threadsafe(core.settings.update, {"bg_mode": "sky", "sky": "dawn"}), core.loop.call_soon_threadsafe(lambda: core.emit("settings", core.public_settings()))
         shot("17-sky")
         core.loop.call_soon_threadsafe(core.settings.update, {"bg_mode": "default"}), core.loop.call_soon_threadsafe(lambda: core.emit("settings", core.public_settings()))
+        # 노래방: 시작 화면은 이 컴퓨터의 진짜 장치 목록, 무대는 마이크를 안 열고 상태만 넣음
+        run(core.sing.open())
+        time.sleep(6)
+        print("값 노래방 장치", core.sing.mics, core.sing.outs, core.sing.err, flush=True)
+        shot("18-sing-start")
+
+        def stage():
+            t, g = core.current, core.sing
+            state = {**core.player.state(), "playing": True, "paused": False, "position_ms": 42000, "duration_ms": 200000}
+            g.out = type("Out", (), {"voice": None, "gen": 1, "speed": 1.0, "loud": 0, "meter": False, "error": "", "at_end": False, "playing": True, "paused": False, "position_ms": 42000, "track": t, "state": lambda s: state, "stop": lambda s: None, "quit": lambda s: None})()
+            g.phase, g.back, g.song = "on", t, t
+            core._lyric_track, core.lyrics = t, {"track_id": t.id, "state": "ok", "lines": [[41000, "창밖에 내리는 빗소리에"], [49000, "우리 아무 말도 하지 말고 걷자"]], "offset_ms": 0, "plain": [], "instrumental": False, "picked": False, "bent": False}
+            core.emit("snapshot", core.snapshot())
+        core.loop.call_soon_threadsafe(stage)
+        shot("18-sing-stage")
+        ask("노래방 글자 빛", beat)
+        js("document.querySelector('.kd .op').click()")
+        shot("18-sing-tune")
+
+        def off():
+            core.sing.out = None
+            core.sing._reset()
+            core.sing.phase = "off"
+            core.emit("snapshot", core.snapshot())
+        core.loop.call_soon_threadsafe(off)
         js("document.querySelector('.nav-item[data-view=pick]').click();document.querySelector('[data-pick=chart]')?.click()")
         time.sleep(5)
         shot("14-chart")

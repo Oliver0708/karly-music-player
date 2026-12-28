@@ -150,6 +150,11 @@ class Sing:
         v = (self.memo.get("ms") or {}).get(self._pair())
         return v if isinstance(v, (int, float)) else None
 
+    @staticmethod
+    def blind() -> bool:
+        """이 컴퓨터가 지금 어느 스피커로 소리를 내는지 알 수 없음."""
+        return speaker.system is None and sys.platform in ("win32", "darwin")
+
     def why_not(self) -> str:
         c = self.core
         if c.together:
@@ -158,7 +163,7 @@ class Sing:
             return "같이 듣는 동안에는 부를 수 없어요. 먼저 같이 듣기를 끝내 주세요."
         if c.video.on:
             return "영상을 보는 동안에는 부를 수 없어요. 먼저 음악으로 돌아가 주세요."
-        if speaker.system is None and sys.platform in ("win32", "darwin"):
+        if self.blind():
             return "소리 장치를 볼 수 없어요."
         return "" if c.current else "먼저 부를 곡을 골라 주세요."
 
