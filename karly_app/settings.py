@@ -37,12 +37,15 @@ DEFAULTS: dict[str, Any] = {
     "repeat": "off",           # 반복: off | all(대기열 전체) | one(한 곡)
     "shuffle": False,          # 섞어서 재생
     "fade_s": 5,               # 곡이 저절로 넘어갈 때 겹치는 초(0~15, 0이면 끔). 칼리 음악봇과 같은 값
+    "even": False,             # 소리 크기 맞추기: 내 PC에서 듣는 곡마다 다른 소리 크기를 비슷하게(loudness.py)
+    "learn": True,             # 들은 곡으로 취향 배우기(taste.py). 끄면 더 안 적고 연관 재생은 믹스 차례 그대로
     "related": False,          # 연관 재생: 대기열이 끝나 가면 비슷한 곡을 이어 붙임
     "lyrics": True,            # 가사 보이기(LRCLIB에 곡 이름과 가수를 물어봄)
     "skip_sponsors": False,    # 유튜브 영상의 광고, 음악 아닌 부분 건너뛰기(SponsorBlock). 원하는 사람만 켬
     "skips_chosen": True,      # 위 값이 0.1.8부터의 것인지. 0.1.7까지는 처음부터 켜져 있어서, 저장된 켜짐이 고른 것인지 알 수 없음
     "yt_route": "1",           # 유튜브에서 곡을 받는 길: 1 | 2 | 3 (media.ROUTES). 모르는 값은 1
     "keep_pitch": True,        # 배속에도 음정 그대로. 끄면 빠를수록 높아짐(테이프처럼)
+    "fav_full_told": False,    # 칼리의 즐겨찾기가 꽉 차서 이 PC에 담기 시작한다고 한 번 알렸는지
     "mp3": False,              # 지금 듣는 링크 곡을 MP3로 저장하는 버튼 보이기(mp3.py)
     "party_asks": True,        # 내가 같이 듣기를 열었을 때 같은 서버 사람에게 보이고 입장 요청을 받음
     "show_me": True,           # 같은 서버 사람의 '같이 듣기' 목록에 내가 보이고 초대를 받음
@@ -52,8 +55,10 @@ DEFAULTS: dict[str, Any] = {
     "reacts": True,            # 같이 볼 때 반응 보기(내 화면만)
     "device_name": "",
     # 화면
-    "bg_mode": "default",      # 배경: default | color | image
+    "bg_mode": "default",      # 배경: default | color | sky | image
     "bg_color": "",            # "#RRGGBB"
+    "sky": "",                 # 하늘 테마의 이름(ui/sky.js의 SKIES). 비우거나 모르는 이름이면 첫 하늘
+    "sky_clock": False,        # 하늘을 시간 따라 바꾸기
     "bg_image": "",            # 고른 배경 사진의 번호(사진은 설정 폴더의 background.jpg). 비우면 사진 없음
     "bg_shade": 0.7,           # 사진 위에 덮는 어둠(글씨가 읽히게 화면이 사진 밝기를 보고 정함)
     "bg_blur": True,           # 배경 사진 흐리게
@@ -61,7 +66,12 @@ DEFAULTS: dict[str, Any] = {
     "aside_open": True,        # 오른쪽 창(채팅, 같이 듣는 사람) 펼침
     "up_split": 0.0,           # 지금 듣는 곡에서 다음 곡 목록이 차지하는 높이(0~1). 0이면 창 크기에 맞춰 알아서
     "rooms_open": "",          # 오른쪽 창에서 펼쳐 둔 서버 번호들(쉼표로). 비우면 첫 서버, "-"면 모두 접음
+    "room_order": "",          # 오른쪽 창의 서버 아이콘을 끌어서 정한 차례(서버 번호를 쉼표로). 비우면 칼리가 알려 준 차례
     "ticker": True,            # 맨 아래 소식 줄
+    "menu": "",                # 왼쪽 메뉴의 순서: 이름을 쉼표로, 숨긴 것은 앞에 -. 비우면 처음 순서(core.py MENUS)
+    "tabs": "",                # 음악 고르기 탭의 순서. 쓰는 법은 menu와 같음
+    "parts_off": "",           # 끈 칸: next(재생 화면의 다음 곡), today(왼쪽의 오늘 들은 시간)
+    "chat_side": "right",      # 채팅과 사람 칸: right | left(왼쪽 메뉴 옆) | off(안 보이고 채팅 소리도 안 남)
     "chat_tip": True,          # 채팅 위의 안내 한 줄(저장되지 않는 채팅). x를 누르면 꺼짐
     "chat_sound": "mine",      # 채팅 알림 소리: off | mine(내 글에 단 답장, 고른 사람끼리의 채팅) | all (chime.py)
     "chat_sound_vol": 0.4,     # 그 소리의 크기. 음악과 따로
@@ -69,7 +79,10 @@ DEFAULTS: dict[str, Any] = {
     "accent": "",              # 포인트 색(버튼, 재생바): 비우면 처음의 보라 | "#RRGGBB" | cover(앨범커버의 색을 따라감)
     "now_shape": "record",     # 재생 화면 모양: record | square(네모 커버) | cover(커버만 크게)
     "motion": "normal",        # 움직임: off | normal | more
-    "motion_off": "",          # 끌 움직임의 이름들(쉼표로, 이름은 ui/motion.js의 NAMES). 화면에는 안 보임: 문제가 났을 때 하나만 꺼 보는 데 씀
+    "moods": True,             # 플레이리스트에 정해 둔 분위기를 쓰기(moods.py). 정한 것이 없으면 아무 일도 없음
+    "beside_w": 400,           # 디스코드 옆에 붙었을 때의 폭(beside.py). 붙은 채로 폭을 바꾸면 적힘
+    "fine": {},                # 세밀하게: 모서리, 줄 간격, 빛, 빠르기, 레코드와 막대처럼 처음 값과 다른 것만(core.py의 FINE)
+    "motion_off": "",          # 끌 움직임의 이름들(쉼표로, 이름은 ui/motion.js의 NAMES). 설정의 세밀하게에서 고름
     "title_size": "m",         # 재생 화면의 제목 글자: s | m | l | xl
     "lyric_size": "m",         # 가사 글자: s | m | l | xl
     "up_look": "cards",        # 재생 화면의 다음 곡: cards(두 줄 카드) | list(한 줄에 한 곡)
@@ -132,7 +145,7 @@ class Settings:
             elif want is float:
                 v = max(0.0, min(1.0, float(v)))
             elif want is int:
-                v = max(0, min(15, int(float(v))))
+                v = max(0, min(1000 if k == "beside_w" else 15, int(float(v))))
             elif want is dict:
                 v = dict(v) if isinstance(v, dict) else {}
             else:

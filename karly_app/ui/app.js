@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 async function call(method, args = {}) {
   const r = await fetch(`/api/${method}`, {method: "POST", headers: {"Content-Type": "application/json", "X-Karly-Key": KEY},
     body: JSON.stringify({args})});
-  try { return await r.json(); } catch { return {ok: false}; }
+  try { const got = await r.json(); if (got?.ok === false && got.message) { FAILED.add(got.message); if (FAILED.size > 40) FAILED.delete(FAILED.values().next().value); } return got; } catch { return {ok: false}; }
 }
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
@@ -43,9 +43,28 @@ function initial(name) { const s = splitDeco(name || "").filter((x) => !x[1]).ma
 const fmt = (ms) => { ms = Math.max(0, ms | 0); const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 function hue(str) { let h = 0; for (const c of String(str || "")) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
 function swatch(t) { const h = hue((t.title || "") + (t.artist || "")); return `linear-gradient(140deg,hsl(${h} 45% 40%),hsl(${(h + 40) % 360} 50% 10%))`; }
-function toast(text, label, fn) {      // label, fn: 되돌리기 같은 버튼. 누를 시간을 주려고 더 오래 떠 있음
-  if (!text) return; const t = el("div", {class: "toast", text}); if (label) t.append(el("button", {class: "toast-btn", text: label, onclick: () => { t.remove(); fn(); }}));
-  $("toasts").append(t); setTimeout(() => t.remove(), label ? 9000 : 4200);
+// ---- 아래에 뜨는 알림. 같은 종류(kind, 없으면 숫자만 다른 같은 글)는 하나를 같이 쓰고 글만 바뀜. 한꺼번에 셋까지, 넘치면 오래된 것부터 내려감.
+// 단추가 있거나 안 된 까닭을 말하는 것(firm)은 보통 알림에 안 밀림: 자리가 없으면 보통 알림이 기다렸다가 나옴
+const NOTES = new Map(), NOTE_WAIT = [], NOTE_MAX = 3, FAILED = new Set(), HEARD = {rows: new Map(), t: 0, at: 0};
+function toast(text, label, fn, kind, firm) {      // label, fn: 되돌리기 같은 버튼. 누를 시간을 주려고 더 오래 떠 있음
+  if (!text) return; const n = {key: kind || String(text).replace(/\d+/g, "#"), text, label, fn, firm: !!label || !!firm || FAILED.has(text) || /못했어요|못해요/.test(text)}, old = NOTES.get(n.key); hearNote(n.key, text);
+  if (old) return fillNote(Object.assign(old, n)); const w = NOTE_WAIT.findIndex((x) => x.key === n.key); if (w >= 0) { NOTE_WAIT[w] = n; return; }
+  if (NOTES.size >= NOTE_MAX) { const all = [...NOTES.values()], out = all.find((x) => !x.firm) || (n.firm ? all[0] : null); if (!out) { NOTE_WAIT.push(n); if (NOTE_WAIT.length > NOTE_MAX) NOTE_WAIT.shift(); return; } endNote(out, n); }
+  else showNote(n);
+}
+function fillNote(n) {
+  const t = n.node; if (t.textContent !== n.text + (n.label || "")) { t.textContent = n.text; if (n.label) t.append(el("button", {class: "toast-btn", text: n.label, onclick: () => { endNote(n); n.fn(); }})); }
+  clearTimeout(n.t); n.t = setTimeout(() => endNote(n), n.label ? 9000 : n.firm ? 6000 : 4200);
+}
+function showNote(n) { n.node = el("div", {class: "toast"}); fillNote(n); NOTES.set(n.key, n); const put = () => $("toasts").append(n.node); if (!MO.play("toast", () => MO.notes($("toasts"), put, n.node))) if (!n.node.isConnected) put(); }
+function endNote(n, next) {
+  if (NOTES.get(n.key) !== n) return; clearTimeout(n.t); NOTES.delete(n.key); if (!MO.play("toast", () => MO.notes($("toasts"), null, n.node))) n.node.remove();
+  next ||= NOTE_WAIT.shift(); if (next) showNote(next);
+}
+// 화면 읽는 프로그램에는 잠잠해진 뒤 마지막 글만(잇달아 눌러도 스무 번 읽지 않게). 계속 이어지면 2초마다
+function hearNote(key, text) {
+  HEARD.rows.delete(key); HEARD.rows.set(key, text); HEARD.at ||= Date.now(); clearTimeout(HEARD.t);
+  HEARD.t = setTimeout(() => { const all = [...HEARD.rows.values()].join(" "), box = $("said"); HEARD.rows.clear(); HEARD.at = 0; box.textContent = ""; setTimeout(() => { box.textContent = all; }, 60); }, Math.max(0, Math.min(600, HEARD.at + 2000 - Date.now())));
 }
 function imgSrc(name) { return name ? `/img/${encodeURIComponent(name)}?k=${encodeURIComponent(KEY)}` : null; }
 function avatar(p, cls = "av") {
@@ -63,7 +82,7 @@ function connect() {
 }
 function handle({kind, data}) {
   const s = S.snap;
-  if (kind === "snapshot") { S.snap = data; renderAll(); return; }
+  if (kind === "snapshot") { const first = !S.snap; S.snap = data; renderAll(); if (first) MO.opened(); return; }
   if (!s) return;
   switch (kind) {
     case "video": s.video = data; VD.at = Date.now(); markPos(); renderVideo(); renderNow(); renderMore(); renderParty(); break;
@@ -73,7 +92,7 @@ function handle({kind, data}) {
     case "queue": Object.assign(s, data); S.songMo = MO.before(cur()); renderQueue(); renderNow(); renderModes(); break;
     case "player": { const vol = s.player?.volume; s.player = data; if (vol !== data.volume) vdLine(); } markPos(); renderNow(); renderMore(); break;
     case "mp3": S.mp3 = data; renderMore(); break;
-    case "library": { const same = JSON.stringify(data) === JSON.stringify(s.library); s.library = data; if (!same) { renderPick(); renderFind(); } if (S.view === "mine") loadMine(); } renderMore(); if (!$("pl-modal").hidden) renderPlChoices(); break;
+    case "library": { const same = JSON.stringify(data) === JSON.stringify(s.library); s.library = data; if (!same) { renderPick(); renderFind(); } if (S.view === "mine") loadMine(); } renderMore(); paintHearts(); if (!$("pl-modal").hidden) renderPlChoices(); break;
     case "lyrics": s.lyrics = data; renderLyrics(); renderMore(); break;
     case "rooms": s.rooms = data; if (!data.on) S.roomAsked.clear(); renderRooms(); break;
     case "room": { const r = roomOf(data.id); if (r) { Object.assign(r, data); renderRooms(); } break; }
@@ -87,19 +106,23 @@ function handle({kind, data}) {
     case "access": s.access = data; renderLock(); renderConn(); break;
     case "me": Object.assign(s, data); renderConn(); renderGuilds(); renderSettings(); break;
     case "chat": s.chat = data; renderChat(); renderPeople(); break;
-    case "chat_msg": if (!asideVisible()) $("rail-chat-dot").hidden = false; s.chat.messages.push(data); if (s.chat.messages.length > 200) s.chat.messages.shift(); oldChat.came(data); renderChat(); break;
+    case "chat_msg": if (!asideVisible()) { $("rail-chat-dot").hidden = false; renderSlim(); } s.chat.messages.push(data); if (s.chat.messages.length > 200) s.chat.messages.shift(); oldChat.came(data); renderChat(); break;
     case "chat_preview": { const m = s.chat.messages.find((x) => x.id === data.id) || roomList().flatMap((r) => r.messages).find((x) => x.id === data.id); if (m) { m.preview = data.preview; renderChat(); renderRooms(); } break; }
     case "bulk": if (S.selBusy) { S.selBusy = `담는 중… ${data.done}/${data.total}`; paintSel(); } break;
     case "covers": gotCovers(data); break;
+    case "moods": s.moods = data; moodCheck(true); if (S.view === "pick") renderPick(); renderNow(); break;
+    case "themes": s.themes = data; drawThemes(); break;
+    case "taste": s.taste = data; renderLearn(); if (S.view === "pick" && S.pickTab === "today") renderPick(); break;
     case "covers_reset": COVERS.clear(); S.coverAsked.clear(); renderPick(); renderFind(); renderMine(); if (S.view === "library") renderLib(); break;
     case "images": S.imgGen = (S.imgGen || 0) + 1; renderChat(); renderPeople(); renderConn(); renderRooms(); renderInvites(); break;
     case "update": s.update = data; renderUpdate(); break;
     case "outputs": if (!$("out-panel").hidden) loadOut(); break;
+    case "beside": s.app.beside = data; renderBeside(); break;
     case "bar": s.app.bar = data.on; applyLook(); renderSettings(); break;
-    case "settings": { const was = s.settings?.recent_view; s.settings = data; if (was !== data.recent_view) renderPick(); } applyLook(); renderSettings(); renderMore(); renderConn(); renderUpdate(); if (s.video) { s.video.ok = !!data.video_ok; renderVideo(); } renderNow(); break;
+    case "settings": { const was = s.settings?.recent_view; s.settings = data; if (was !== data.recent_view) renderPick(); } applyLook(); if (S.view === "fine") FINER.draw(); renderSettings(); renderMore(); renderConn(); renderUpdate(); if (s.video) { s.video.ok = !!data.video_ok; renderVideo(); } S.upStay = true; try { renderNow(); } finally { S.upStay = false; } break;
     case "busy": s.busy = data.text; $("busy-line").textContent = data.text || ""; findNote(); renderNow(); break;
     case "unopened": songFailed(data); break;
-    case "toast": toast(data.text); break;
+    case "toast": toast(data.text, "", null, "", true); break;
     case "confirm_update": document.querySelector("#update-modal [data-act=update_go]").textContent = s.together ? "넘기고 바꾸기" : "끝내고 바꾸기"; $("update-text").textContent = !s.together && s.party?.role === "host" ? "지금 고른 사람들과 같이 듣는 중이에요. 바꾸려면 앱을 껐다 켜야 해서, 같이 듣기가 끝나요. 나중에 하려면 메뉴의 버튼을 다시 눌러요." : `지금 ${s.together?.guild_name || "통화방"}에 송출 중이에요. 바꾸려면 앱을 껐다 켜야 해서, 칼리가 ${carryText(s.together)} 나중에 하려면 메뉴의 버튼을 다시 눌러요.`; show("update-modal"); break;
     case "ask_close": askLeave(); break;
     case "confirm_close": $("close-text").textContent = `지금 ${s.together?.guild_name || "통화방"}에 송출 중이에요. 닫으면 칼리가 ${carryText(s.together)}`; $("close-this").hidden = !s.together?.carry?.songs; show("close-modal"); break;
@@ -113,10 +136,12 @@ const guest = () => S.snap?.party?.role === "guest";
 function cur() { const s = S.snap; if (s?.video?.on) return s.video.song; return guest() ? s.party.song : s && s.index >= 0 ? s.queue[s.index] : null; }
 
 function renderNow() {
+  if (moodHome() || S.moodKey && S.moodKey !== "null") moodCheck();
   const t = cur(), s = S.snap, mo = S.songMo || MO.before(t); S.songMo = null;                                 // 곡이 정말 바뀔 때만 있음(id로 봄: 거절된 곡을 다시 찾는 것은 아님)
-  $("np-title").textContent = t ? t.title : "곡을 골라 주세요";
+  const bare = !t && !s.queue?.length; $("cover").classList.toggle("idle", !t); $("np-start").hidden = !!t; $("up-next").classList.toggle("bare", bare);
+  $("np-title").textContent = t ? t.title : "무엇부터 들을까요?";
   $("np-artist").textContent = t ? [t.artist, t.album].filter(Boolean).join(" · ") || (t.kind === "web" ? "링크로 추가한 곡" : t.kind === "stream" ? "같이 듣는 사람의 PC에 있는 곡" : "내 PC 파일")
-                                 : "대기열이나 내 음악 폴더에서 곡을 추가하면 여기서 들을 수 있어요.";
+                                 : "곡을 고르면 레코드가 돌기 시작해요.";
   $("bar-title").textContent = t ? t.title : "곡을 골라 주세요"; $("bar-artist").textContent = t ? t.artist || "" : ""; $("pl-song-btn").setAttribute("aria-label", t ? `지금 듣는 곡 보기: ${t.title}` : "지금 듣는 곡 보기");
   $("cover-label").style.background = $("bar-cover").style.background = t ? swatch(t) : "";
   const ci = $("cover-img"), bi = $("bar-img"), csrc = t && imgSrc(t.cover);
@@ -134,13 +159,13 @@ function renderNow() {
     if (tg) b.append(el("span", {class: "badge", text: s.settings.hear_while_sharing ? "통화방과 내 PC에서 재생 중" : "통화방에서 재생 중"}));
     else if (s.player.playing && s.player.fading) b.append(el("span", {class: "badge", text: "앞 곡과 겹치는 중"}));
     else if (s.player.playing) b.append(el("span", {class: "badge", text: s.player.null_output ? "소리 장치가 없어 소리 없이 재생 중" :
-      (t.hires && s.player.out_rate && s.player.out_rate < (t.sample_rate || 0) ? `장치가 ${s.player.out_rate / 1000}kHz까지라 바꿔서 재생 중` : t.kind === "stream" ? "같이 듣는 사람이 보내 주는 소리" : (s.player.speed || 1) !== 1 ? "내 PC에서 재생 중" : "원음 그대로 재생 중")}));
-    else later((s.player.speed || 1) !== 1 ? "내 PC에서 재생 중" : "원음 그대로 재생 중");
+      (t.hires && s.player.out_rate && s.player.out_rate < (t.sample_rate || 0) ? `장치가 ${s.player.out_rate / 1000}kHz까지라 바꿔서 재생 중` : t.kind === "stream" ? "같이 듣는 사람이 보내 주는 소리" : (s.player.speed || 1) !== 1 ? "내 PC에서 재생 중" : s.player.even_db ? "소리 크기 맞춤" : "원음 그대로 재생 중")}));
+    else later((s.player.speed || 1) !== 1 ? "내 PC에서 재생 중" : s.player.even_db ? "소리 크기 맞춤" : "원음 그대로 재생 중");
   }
   if (t && (s.player.speed || 1) !== 1) b.append(el("span", {class: "badge fmt", text: `${s.player.speed}배속${s.player.keep_pitch === false ? " · 음정도 같이" : ""}`}));
   if (t && t.skips?.length && s.settings.skip_sponsors) b.append(el("span", {class: "badge extra", text: `광고 구간 ${t.skips.length}곳 건너뜀`}));
   else if (t && s.settings.skip_sponsors) later("광고 구간 1곳 건너뜀", " extra");
-  $("np-eyebrow").textContent = s.together ? "칼리로 다 같이 듣는 중" : s.party?.role ? "고른 사람과 같이 듣는 중" : "NOW PLAYING";
+  $("np-eyebrow").textContent = s.together ? "칼리로 다 같이 듣는 중" : s.party?.role ? "고른 사람과 같이 듣는 중" : t ? moodName() || "NOW PLAYING" : "준비됐어요";
   for (const a of ["prev", "next", "shuffle", "repeat"]) document.querySelector(`.controls [data-act=${a}]`).disabled = watching() ? a === "shuffle" || a === "repeat" || (a === "next" ? !s.video.items.some((i) => !i.bad) || !s.video.skip && s.video.in_ms === null : !s.video.can) : guest();   // 곡은 만든 사람만 바꿈
   const playing = s.together ? ["live", "starting", "queued"].includes(s.together.phase) : (s.player.playing && !s.player.paused);
   const sounding = !!(s.together ? s.together.phase === "live" : playing); $("cover").classList.toggle("spin", sounding); MO.deck({on: sounding, id: t?.id ?? null, speed: s.together ? 1 : s.player.speed || 1, paused: !!s.player.paused, wait: !!s.player.preparing, last: !nextUp(s).length && !s.together && !s.player.error && !guest()}); $("nav-eq").hidden = !t; $("nav-eq").classList.toggle("on", sounding || nowMark(s).state === "on");
@@ -166,7 +191,7 @@ function renderProgress() {
   countTo($("t-pos"), fmt(pos), S.overBar && !S.seeking); $("t-dur").textContent = fmt(dur);
   if (!S.seeking) $("seek").value = dur ? Math.min(1000, Math.round(pos / dur * 1000)) : 0;
   $("seek").disabled = !dur || (watching() ? !s.video.can : guest()); MO.line(dur ? pos / dur : 0, dur, s.player.loud);
-  renderLyrics();
+  renderLyrics(); if (S.view === "queue") drawLeft();
 }
 // ---- 가사: 앞, 지금, 다음 줄. 위치는 1초마다 오므로 그 사이는 흐른 시간으로 셈
 function markPos() { S.posAt = Date.now(); }
@@ -215,9 +240,9 @@ function bigLyrics() {
   $("ly-title").textContent = t ? t.title : ""; $("ly-artist").textContent = t?.artist || ""; $("ly-cover").style.background = t ? swatch(t) : "";
   const im = $("ly-img"), src = t && imgSrc(t.cover); if ((im.getAttribute("src") || "") !== (src || "")) { im.hidden = !src; if (src) { im.onerror = () => { im.hidden = true; }; im.onload = () => im.classList.toggle("bars", hasBars(t, im.naturalWidth, im.naturalHeight)); im.src = src; } else im.removeAttribute("src"); }
   const lines = state === "ok" ? ly.lines : [], plain = state === "none" ? ly.plain || [] : [], n = lines.length || plain.length;
-  $("ly-sync-btn").hidden = !lines.length; if (!lines.length) lySync(false); $("ly-sync-num").textContent = `싱크 ${secs(ly.offset_ms || 0)}`;
+  $("ly-find").hidden = !["ok", "none"].includes(state); $("ly-find").textContent = n ? "다른 가사 찾기" : "직접 찾기"; $("ly-sync-btn").hidden = !lines.length; if (!lines.length) lySync(false); $("ly-sync-num").textContent = `싱크 ${secs(ly.offset_ms || 0)}`;
   $("view-lyrics").classList.toggle("bare", !n);                                       // 가사가 없으면 커버를 크게
-  lySay({empty: "곡을 틀면 여기에 가사가 나와요", off: "가사 보기를 꺼 두었어요", loading: "가사를 찾는 중…", error: "지금은 가사 서비스에 닿지 않아요"}[state] || (lines.length ? "" : plain.length ? "이 곡은 시간이 없는 가사예요" : ly.instrumental ? "연주곡이에요" : "이 곡의 가사를 찾지 못했어요"),
+  lySay({empty: "곡을 틀면 여기에 가사가 나와요", off: "가사 보기를 꺼 두었어요", loading: "가사를 찾는 중…", error: "지금은 가사 서비스에 닿지 않아요"}[state] || (lines.length ? ly.bent && !ly.picked ? "뒤로 갈수록 시간이 어긋날 수 있는 가사예요" : "" : plain.length ? "이 곡은 시간이 없는 가사예요" : ly.instrumental ? "연주곡이에요" : "이 곡의 가사를 찾지 못했어요"),
     state === "off" ? "가사 보기 켜기" : state === "error" || state === "none" && !plain.length && !ly.instrumental ? "다시 찾기" : "");
   const key = n ? [t.id, n, lines[0], lines[n - 1], plain[0]].join("|") : "";
   if (LY.key !== key) { LY.key = key; LY.i = -2; lyFollow(true);
@@ -247,16 +272,41 @@ $("ly-lines").addEventListener("click", (e) => { const b = e.target.closest("but
 $("ly-here").addEventListener("click", () => { lyFollow(true); lyGo(); });
 $("ly-again").addEventListener("click", () => (S.snap.settings.lyrics ? call("find_lyrics_again") : call("save_settings", {changes: {lyrics: true}})));
 $("lyrics").addEventListener("keydown", (e) => { if (e.key === "Enter") ACTIONS.open_lyrics(); });
+// ---- 가사 직접 찾기: 처음에는 앱이 짐작한 이름으로 한 번 찾아 두고, 고쳐서 다시 찾음. 고르면 그 곡은 늘 그 가사
+const LF = {n: 0, of: null};
+async function lyricFind(title = "", artist = "") {
+  const n = ++LF.n; $("lf-go").disabled = true; $("lf-note").textContent = "찾는 중…"; $("lf-list").replaceChildren(); $("lf-auto").hidden = !S.snap.lyrics?.picked;
+  const r = await call("lyric_search", {title, artist}); if (n !== LF.n) return; $("lf-go").disabled = false; if (!title && r.title) { $("lf-title").value = r.title; $("lf-artist").value = r.artist || ""; }
+  if (!r.ok) { $("lf-note").textContent = r.message || "지금은 찾지 못했어요."; return; } LF.of = r.track_id;
+  $("lf-note").textContent = r.rows.length ? `이 곡은 ${fmt(r.ms)}이에요. 길이가 가까운 것이 맞을 때가 많아요.` : "찾은 가사가 없어요. 가수를 비우거나 이름을 짧게 해서 다시 찾아 보세요.";
+  $("lf-list").replaceChildren(...r.rows.map((x) => { const b = el("button", {type: "button", class: x.on ? "on" : "", "aria-pressed": String(x.on)}, el("span", {class: "lf-main"}, el("b", {text: x.title}), el("small", {text: [x.artist, x.album].filter(Boolean).join(" · ")}), el("small", {class: "lf-first", text: x.first})), el("span", {class: "lf-side"}, el("span", {class: r.ms && Math.abs(x.ms - r.ms) <= 3000 ? "near" : "", text: x.ms ? fmt(x.ms) : ""}), el("small", {text: !x.timed ? "글만" : x.bent ? "어긋날 수 있음" : "시간 있음"})));
+    b.addEventListener("click", async () => { const got = await call("lyric_pick", {track_id: LF.of, id: x.id}); if (!got.ok) { $("lf-note").textContent = got.message || "고르지 못했어요."; return; } $("lf-modal").hidden = true; toast(x.timed ? "이 곡은 이 가사로 보여 줄게요." : "시간이 없는 가사예요. 크게 보기에서 볼 수 있어요."); }); return el("li", {}, b); }));
+}
+$("lf-form").addEventListener("submit", (e) => { e.preventDefault(); const t = $("lf-title").value.trim(); if (!t) { $("lf-note").textContent = "곡 이름을 적어 주세요."; $("lf-title").focus(); return; } lyricFind(t, $("lf-artist").value.trim()); });
 // ---- 곡 메뉴
-const MORE_CHECKS = ["related", "lyrics", "skip_sponsors", "keep_pitch"];
+const MORE_CHECKS = ["related", "lyrics", "skip_sponsors", "even", "keep_pitch"];
 const LYRIC_NOTE = {ok: "앞, 지금, 다음 줄이 보여요", none: "이 곡은 시간이 맞는 가사를 찾지 못했어요", plain: "시간이 없는 가사만 있어요. 크게 보기에서 볼 수 있어요", loading: "가사를 찾는 중…", error: "지금은 가사 서비스에 닿지 않아요", off: "앞, 지금, 다음 줄이 보여요"};
 function secs(ms) { return `${ms > 0 ? "+" : ""}${Math.round(ms / 100) / 10}초`; }
 // 재생 화면의 하트. 누르면 곡 메뉴의 '즐겨찾기에 담기'와 같은 일을 함
 function drawHeart(t) {
-  const song = t && songOf(t), fav = !!song && favWhere(song).length > 0, h = $("np-heart"), was = h.getAttribute("aria-pressed") === "true", same = S.heartKey === coverKey(song || {}); S.heartKey = coverKey(song || {});
-  h.hidden = !t || t.kind === "stream"; h.setAttribute("aria-pressed", String(fav)); h.title = fav ? "즐겨찾기에서 빼기" : "즐겨찾기에 담기"; h.setAttribute("aria-label", h.title);
-  if (same && was !== fav && !h.hidden) MO.play("heart", () => MO.heart(h, fav));
+  const song = t && songOf(t), fav = !!song && favWhere(song).length > 0, same = S.heartKey === coverKey(song || {}), at = $(S.view === "now" ? "np-heart" : "bar-heart"); S.heartKey = coverKey(song || {});
+  for (const h of [$("np-heart"), $("bar-heart")]) { h.hidden = !t || t.kind === "stream"; const was = setHeart(h, fav); if (same && was !== fav && !h.hidden && h === at) MO.play("heart", () => MO.heart(h, fav)); }
 }
+// 하트 단추 하나를 맞추고, 그 전에 차 있었는지 돌려줌
+function setHeart(h, fav) { const was = h.getAttribute("aria-pressed") === "true"; h.setAttribute("aria-pressed", String(fav)); h.title = fav ? "즐겨찾기에서 빼기" : "즐겨찾기에 담기"; h.setAttribute("aria-label", h.title); return was; }
+const HEART = $("np-heart").innerHTML || "";
+// 목록의 곡 줄에 있는 하트. 빈 하트는 줄 위에 마우스가 있을 때만 보이고, 담은 곡의 하트는 늘 보임
+function rowHeart(song) {
+  const b = el("button", {class: "heart row-heart"}); b.innerHTML = HEART; b.song = song; setHeart(b, favWhere(song).length > 0);
+  b.addEventListener("click", async (e) => { e.stopPropagation(); if (song.chart && !song.url && !await chartFind(song, false)) return; toggleFav(song); }); return b;
+}
+// 목록이 새로 온 뒤: 줄의 하트를 맞추고, 방금 누른 것만 움직임. 줄이 새로 그려졌어도 누른 곡으로 찾음
+function paintHearts() {
+  const at = S.heartAt; let hit = false;
+  for (const b of document.querySelectorAll(".row-heart")) { const fav = favWhere(b.song).length > 0; setHeart(b, fav); if (at && !hit && at.was !== fav && coverKey(b.song) === at.key && b.offsetWidth) { hit = true; MO.play("heart", () => MO.heart(b, fav)); } }
+  if (hit) S.heartAt = null;
+}
+function heartText(fav, text) { const i = el("span", {class: "heart-i" + (fav ? " on" : ""), "aria-hidden": "true"}); i.innerHTML = HEART; return [i, el("span", {text})]; }
 // 음량 옆의 스피커: 크기에 따라 0(엑스), 1, 2. 누르면 소리를 끄고, 다시 누르면 끄기 전 크기로
 function drawVol() {
   const v = Number($("volume").value), l = v < 1 ? 0 : v < 50 ? 1 : 2, b = $("mute-btn"), was = b.dataset.l; if (v > 0) S.volBack = v; if (was === String(l)) return; b.dataset.l = l;
@@ -272,11 +322,11 @@ function playIcon(on) {
 function renderMore() {
   const s = S.snap; if (!s?.settings) return;
   const v = s.player.speed || 1, ly = s.lyrics || {state: "off"}, t = cur();
-  const song = t && songOf(t), fav = !!song && favWhere(song).length > 0; $("fav-btn").disabled = !t || t.kind === "stream"; $("fav-btn").textContent = fav ? "★ 즐겨찾기에 있어요" : "☆ 즐겨찾기에 담기"; $("fav-btn").classList.toggle("on", fav); $("fav-btn").setAttribute("aria-pressed", String(fav)); drawHeart(t);
+  const song = t && songOf(t), fav = !!song && favWhere(song).length > 0; $("fav-btn").disabled = !t || t.kind === "stream"; $("fav-btn").replaceChildren(...heartText(fav, fav ? "즐겨찾기에 있어요" : "즐겨찾기에 담기")); $("fav-btn").classList.toggle("on", fav); $("fav-btn").setAttribute("aria-pressed", String(fav)); $("stop-btn").hidden = !t?.auto || t.kind !== "web" || guest(); drawHeart(t);
   $("watch-btn").hidden = !!watching() || !ytId(t?.page_url); $("mp3-btn").hidden = watching() ? !S.mp3?.busy : !(s.app?.mp3 && s.settings.mp3 && t && t.kind === "web") && !S.mp3?.busy; $("mp3-btn").textContent = S.mp3?.busy ? `${S.mp3.text} 누르면 그만둬요` : "MP3로 저장"; $("mp3-row").hidden = !s.app?.mp3;
   $("more-btn").classList.toggle("on", v !== 1 || !!s.settings.related);
   for (const k of MORE_CHECKS) $(`m-${k}`).checked = !!s.settings[k];
-  $("more-lyrics").textContent = t && s.settings.lyrics ? LYRIC_NOTE[ly.state === "none" && ly.plain?.length ? "plain" : ly.state] || "" : LYRIC_NOTE.off;
+  $("more-lyrics").textContent = t && s.settings.lyrics ? LYRIC_NOTE[ly.state === "none" && ly.plain?.length ? "plain" : ly.state] || "" : LYRIC_NOTE.off; $("more-ly-find").hidden = !t || !s.settings.lyrics || !["ok", "none"].includes(ly.state); $("more-ly-own").textContent = ly.picked ? "직접 고른 가사예요" : "";
   $("more-sync").hidden = !(s.settings.lyrics && ly.state === "ok"); $("sync-num").textContent = `싱크 ${secs(ly.offset_ms || 0)}`;
   showSpeed(S.speedPick ?? v); $("m-keep_pitch").disabled = guest(); if (guest()) $("m-keep_pitch").checked = s.player.keep_pitch !== false;      // 같이 듣기의 빠르기와 음정은 만든 사람이 정함
 }
@@ -334,43 +384,57 @@ const ytId = (u) => (/(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|live\/
 function sameSong(a, b) { if (a.path || b.path) return a.path === b.path; const x = ytId(a.url), y = ytId(b.url); return x && y ? x === y : a.url === b.url; }
 function songOf(t) { const s = {title: t.title, artist: t.artist, duration_ms: t.duration_ms}; return t.kind === "web" ? {...s, url: t.page_url} : {...s, path: t.src}; }
 const lib = () => S.snap?.library || {state: "login", karly: {favorites: [], playlists: [], history: [], picks: {items: []}, genres: []}, pc: {favorites: [], playlists: []}, recent: [], mine: {top: [], genres: [], finding: 0}};
-function favWhere(song) { const l = lib(); return ["karly", "pc"].filter((w) => (l[w].favorites || []).some((x) => sameSong(x, song))); }
+const FAVS = new WeakMap(), favKeys = (list) => { let s = FAVS.get(list); if (!s) FAVS.set(list, s = new Set(list.map(coverKey))); return s; };      // 줄마다 묻는 것이라 한 번만 셈
+function favWhere(song) { const l = lib(), key = coverKey(song); return key ? ["karly", "pc"].filter((w) => l[w].favorites && favKeys(l[w].favorites).has(key)) : []; }
 function allLists() { const l = lib(); return [...(l.karly.playlists || []).map((p) => ({...p, where: "karly"})), ...l.pc.playlists.map((p) => ({...p, where: "pc"}))]; }
 const LIB_NOTE = {login: "로그인하면 디스코드에서 담아 둔 목록이 여기에도 보여요. 지금 담는 곡은 이 PC에만 남아요.", old: "칼리 쪽을 새로 넣으면 디스코드의 목록이 여기에도 보여요. 지금 담는 곡은 이 PC에만 남아요.",
   offline: "칼리에 연결되지 않아서 마지막으로 본 목록이에요. 틀 수는 있고, 고치는 건 연결된 뒤에 할 수 있어요.", loading: "칼리에게서 목록을 받는 중…", ok: ""};
 async function act(op, args, done) { if (/remove|del/.test(op)) MO.gone = Date.now(); const r = await call("lib_act", {op, ...args}); toast(r.ok ? done : r.message); return r; }
-async function playSongs(songs, mode) { const r = await call("lib_play", {songs, mode}); toast(r.ok ? (mode === "queue" ? `${r.added}곡을 대기열에 넣었어요.` : "") + (r.missing ? ` ${r.missing}곡은 파일이 없어졌어요.` : "") : r.message); }
+async function playSongs(songs, mode, home = "") { const r = await call("lib_play", {songs, mode, home}); toast(r.ok ? (mode === "queue" ? `${r.added}곡을 대기열에 넣었어요.` : "") + (r.missing ? ` ${r.missing}곡은 파일이 없어졌어요.` : "") : r.message); }
 // 곡을 누르면 바로 틀지 않고 그 줄 아래에 할 일을 펼침(한 번에 한 곡). S.openSong은 펼친 줄의 이름이라, 목록이 새로 와도 그대로 펼쳐짐
 function onEnter(node, label, fk, fn) {
   for (const [k, v] of Object.entries({role: "button", tabindex: "0", "aria-label": label})) node.setAttribute(k, v);
   node.dataset.fk = fk; node.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === node) { e.preventDefault(); fn(); } });      // 스페이스는 어디서나 재생과 멈춤
 }
+// 어디에 담을지는 앱이 정함(core.py _add_fav): 칼리에 자리가 있으면 칼리, 아니면 이 PC. 하트는 담긴 것을 보고 나서 참
+const HEARTS = new Set(), FAV_MAX = 20;
 async function toggleFav(song) {
-  const on = favWhere(song);
-  if (!on.length) { const r = await call("lib_act", {op: "fav_add", song}); return toast(r.ok ? (r.where === "pc" ? "이 PC의 즐겨찾기에 담았어요." : "즐겨찾기에 담았어요. 디스코드에서도 보여요.") : r.message); }
-  for (const where of on) { const r = await call("lib_act", {op: "fav_remove", where, song}); if (!r.ok) return toast(r.message); }
-  toast("즐겨찾기에서 뺐어요.");
+  const key = coverKey(song); if (HEARTS.has(key)) return; HEARTS.add(key);      // 대답이 오기 전에 또 누른 것
+  const on = favWhere(song), say = (text, label, fn) => toast(text, label, fn, "fav"), add = async (more) => { const r = await call("lib_act", {op: "fav_add", song, ...more}); if (r.busy) return; say(!r.ok ? r.message : r.full ? `칼리에는 ${FAV_MAX}곡까지라, 이제부터는 이 PC에 담아요.` : r.where === "karly" ? "즐겨찾기에 담았어요. 디스코드에서도 보여요." : "즐겨찾기에 담았어요."); };
+  S.heartAt = {key, was: on.length > 0};
+  try {
+    if (!on.length) return await add();
+    MO.gone = Date.now(); for (const where of on) { const r = await call("lib_act", {op: "fav_remove", where, song}); if (!r.ok) return say(r.message); }
+    say("즐겨찾기에서 뺐어요.", "되돌리기", () => add(on.includes("karly") ? {} : {where: "pc"}));
+  } finally { HEARTS.delete(key); }
 }
+async function moveFav(song, to) { MO.gone = Date.now(); const r = await call("lib_act", {op: "fav_move", where: to, song}); toast(!r.ok ? r.message : to === "karly" ? "이제 디스코드에서도 보여요." : "이 PC로 옮겼어요. 디스코드에서는 안 보여요.", "", null, "fav"); }
 async function undoRecent() { MO.gone = Date.now(); toast((await call("lib_undo")).message); }
 function openPlModal(song, many) { S.plSong = song; S.plMany = many?.length > 1 ? many : null; $("pl-new").value = ""; renderPlChoices(); show("pl-modal"); }
 // 들은 곡의 장르를 직접 옮기는 창. s: 장르 목록의 곡(own이면 이미 직접 옮긴 것), now: 지금 있는 목록
-async function moveGenre(s, to, back) {
-  const r = await call("lib_act", {op: "genre_move", song: {title: s.title, artist: s.artist, url: s.url}, genre: to}); if (!r.ok) return toast(r.message);
+async function moveGenre(s, to, back, all) {
+  const song = {title: s.title, artist: s.artist, url: s.url}, r = await call("lib_act", {op: "genre_move", song, genre: to, ...(all ? {all: true} : {})}); if (!r.ok) return toast(r.message || "옮기지 못했어요.");
+  if (all) return toast(to ? `${r.who} 노래 ${r.n}곡을 '${to}'로 옮겼어요. 앞으로 듣는 곡도 여기로 가요.` : `${r.who} 노래를 다시 알아서 나눠요.`, "되돌리기", async () => { const u = await call("lib_act", {op: "genre_move", song, genre: "", undo: true}); toast(u.ok ? "되돌렸어요." : "되돌리지 못했어요."); });
   toast(to ? `'${to}'로 옮겼어요.` : "알아서 나누기로 되돌렸어요.", back === undefined ? "" : "되돌리기", () => moveGenre(s, back));
 }
 function openGenreModal(s, now) {
   const has = lib().mine.genres.filter((g) => g.name), n = (name) => has.find((g) => g.name === name)?.count || 0, names = [...new Set([...has.map((g) => g.name), ...(lib().mine.names || [])])], was = s.own ? now : "";
-  $("genre-song").textContent = [s.title, s.artist].filter(Boolean).join(" · "); const go = (to) => { hide("genre-modal"); moveGenre(s, to, was); };
+  $("genre-song").textContent = [s.title, s.artist].filter(Boolean).join(" · "); const all = $("genre-who"), go = (to) => { hide("genre-modal"); moveGenre(s, to, was, !to && !s.own ? true : all.checked); };
+  all.checked = false; $("genre-who-row").hidden = !s.who; $("genre-who-text").textContent = `${s.who} 노래 모두 (${s.who_n}곡)`;
+  const say = () => { $("genre-note").textContent = all.checked ? "앞으로 듣는 이 가수의 노래도 고른 장르로 가요." : s.by_who ? `${s.who} 노래는 지금 모두 '${now}'로 가요. 이 곡만 따로 옮길 수도 있어요.` : "이 곡만 옮기고, 앱을 껐다 켜도 그대로예요."; for (const b of $("genre-choices").querySelectorAll("button")) b.disabled = b.classList.contains("on") && (!all.checked || !!s.by_who); }; all.onchange = say;
   $("genre-choices").replaceChildren(...names.map((name) => el("button", {class: "pl-choice" + (name === now ? " on" : ""), disabled: name === now ? "" : null, onclick: () => go(name)}, el("span", {text: name}), el("small", {text: name === now ? "지금" : n(name) ? `${n(name)}곡` : ""}))));
-  $("genre-back").hidden = !s.own; $("genre-back").onclick = () => go(""); show("genre-modal");
+  say(); $("genre-back").hidden = !s.own && !s.by_who; $("genre-back").textContent = s.own ? "알아서 나누기로 되돌리기" : `${s.who} 노래를 알아서 나누기로 되돌리기`; $("genre-back").onclick = () => go(""); show("genre-modal");
 }
+// 펼친 줄의 버튼: 한 줄로. 글이 있는 것은 앞의 둘뿐이고 나머지는 아이콘(이름은 마우스를 올리면 뜨고, 읽어 주는 기능에도 감). 좁으면 앞의 둘도 아이콘
+const ROW_ICON = {play: "m8 5 11 7-11 7z", queue: "M4 6h16M4 12h9M4 18h9M18 11v8M14 15h8", watch: "M3 5h18v12H3zM8 21h8M10.500 8.500l4 2.500-4 2.500z", pl: "M4 5h16v14H4zM12 9v6M9 12h6", move: "M4 4h7l9 9-7 7-9-9zM8.500 8.500v.01", stop: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M5.800 5.800l12.400 12.400", shift: "M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4", remove: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"};
+function lineIcon(d) { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); p.setAttribute("d", d); s.append(p); return s; }
 function songActs(row) {
-  const {song, key, opts} = row, fav = favWhere(song).length > 0, b = (id, text, cls, fn, more = {}) => el("button", {class: `btn small ${cls}`, text, "data-fk": `${key}|${id}`, onclick: song.chart && !song.url ? async () => { if (await chartFind(song, id === "play" || id === "queue")) fn(); } : fn, ...more});
-  return el("div", {class: "song-acts", role: "group", "aria-label": `${song.title}에 할 일`},
-    b("play", "지금 재생하기", "", () => { openSong(null); playSongs([song], "play"); }), b("queue", "대기열에 추가하기", "ghost", () => { openSong(null); playSongs([song], "queue"); }),
-    opts.fav === false ? null : b("fav", `${fav ? "★" : "☆"} 즐겨찾기`, "ghost", () => toggleFav(song), {"aria-pressed": String(fav), title: fav ? "누르면 즐겨찾기에서 빼요" : "누르면 즐겨찾기에 담아요"}),
-    ytId(song.url) ? b("watch", watching() ? "다음 영상에 넣기" : "영상으로 보기 (베타)", "ghost", () => { openSong(null); watchSong(song); }) : null,
-    b("pl", "플레이리스트에 추가하기", "ghost", () => openPlModal(song)), opts.move ? b("move", "장르 옮기기", "ghost", opts.move) : null, opts.remove ? b("remove", "제거", "danger-ghost", opts.remove) : null);
+  const {song, key, opts} = row, fav = favWhere(song).length > 0, b = (id, text, cls, fn, more = {}) => { const x = el("button", {class: `btn small ${cls} ${id === "play" || id === "queue" ? "worded" : "act-ic"}`, title: text, "aria-label": text, "data-fk": `${key}|${id}`, onclick: song.chart && !song.url ? async () => { if (await chartFind(song, id === "play" || id === "queue")) fn(); } : fn, ...more}); if (ROW_ICON[id]) x.append(lineIcon(ROW_ICON[id])); x.append(el("span", {text})); return x; };
+  const heart = opts.fav === false ? null : b("fav", fav ? "즐겨찾기에서 빼기" : "즐겨찾기에 담기", "ghost", () => toggleFav(song), {"aria-pressed": String(fav)}); if (heart) { heart.replaceChildren(...heartText(fav, "즐겨찾기")); }
+  return el("div", {class: `song-acts ${[opts.move, opts.stop, opts.shift, opts.remove].filter(Boolean).length > 1 ? "many" : ""}`, role: "group", "aria-label": `${song.title}에 할 일`},
+    b("play", "지금 재생", "", () => { openSong(null); playSongs([song], "play", opts.home); }), b("queue", "대기열에 추가", "ghost", () => { openSong(null); playSongs([song], "queue", opts.home); }), heart,
+    ytId(song.url) ? b("watch", watching() ? "다음 영상에 넣기" : "영상으로 보기", "ghost beta", () => { openSong(null); watchSong(song); }, {"aria-label": `${watching() ? "다음 영상에 넣기" : "영상으로 보기"} (베타)`, title: `${watching() ? "다음 영상에 넣기" : "영상으로 보기"} (베타)`}) : null,
+    b("pl", "플레이리스트에 추가", "ghost", () => openPlModal(song)), opts.move ? b("move", "장르 옮기기", "ghost", opts.move) : null, opts.stop && song.url ? b("stop", "이런 곡은 그만", "ghost", opts.stop) : null, opts.shift ? b("shift", opts.shift.text, "ghost", opts.shift.go) : null, opts.remove ? b("remove", "제거", "danger-ghost", opts.remove) : null);
 }
 function showActs(row, on) { row.li.classList.toggle("open", on); row.main.setAttribute("aria-expanded", String(on)); row.acts?.remove(); row.acts = on ? songActs(row) : null; if (on && row.opts.card) row.li.after(row.acts); else if (on) row.li.append(row.acts); }      // 커버로 볼 때는 그 줄 아래에 넓게
 function openSong(row) {
@@ -382,11 +446,12 @@ function songRow(s, key, opts) {
   const {title, artist = "", duration_ms = 0, url, path, thumb, chart} = s, song = chart ? s : {title, artist, duration_ms, ...(path ? {path} : {url})};
   const badges = [opts.plays && s.n ? el("span", {class: "plays", text: `${s.n}번`, title: `${s.n}번 들었어요`}) : null, opts.where === "pc" ? el("span", {class: "badge", text: "이 PC에서만"}) : null].filter(Boolean);
   const li = trackRow({...song, thumb, ...(chart ? {url: ""} : {})}, 0, false, () => {}, badges.length ? el("span", {class: "row-acts"}, ...badges) : null), row = {li, main: li.querySelector(".tl-main"), key, song, opts};
-  li.classList.add("song"); if (chart) { li.dataset.song = coverKey(song); li.prepend(el("span", {class: "rank", text: String(opts.rank)})); }
+  li.classList.add("song"); li.querySelector(".tl-main").after(rowHeart(song)); if (chart) { li.dataset.song = coverKey(song); li.prepend(el("span", {class: "rank", text: String(opts.rank)})); }
   const flip = () => { if (opts.sel && S.sel) return togglePick(li); openSong(S.openRow === row ? null : row); };
   if (opts.sel) { li.dataset.sel = coverKey(s); li.selSong = song; li.prepend(el("span", {class: "sel-tick", "aria-hidden": "true"})); }
   li.addEventListener("click", (e) => { if (opts.sel && !e.target.closest(".song-acts") && (S.sel || e.ctrlKey || e.metaKey || e.shiftKey)) return togglePick(li, e.shiftKey); if (e.detail < 2 && !e.target.closest(".song-acts")) flip(); });      // 두 번 눌러도 펼쳐진 채
   onEnter(row.main, [title, artist, opts.plays && s.n ? `${s.n}번 들음` : ""].filter(Boolean).join(", "), key, flip); row.main.setAttribute("aria-expanded", "false");
+  if (opts.why) li.querySelector(".tl-sub").textContent = [artist, opts.why].filter(Boolean).join(" · ");
   if (opts.at) { const sp = el("span", {class: "ago", title: new Date(opts.at).toLocaleString()}), say = () => { const t = agoText(opts.at, opts.card); if (sp.textContent !== t) sp.textContent = t; }; say(); sp.say = say; li.append(sp); }
   if (S.openSong === key) { S.openRow = row; showActs(row, true); }
   return li;
@@ -401,7 +466,7 @@ function groupRow(fk, title, sub, first, open, extra) {
   const li = trackRow({title, artist: sub, duration_ms: 0, url: first?.url, path: first?.path, thumb: first?.thumb}, 0, false, () => {}, extra); li.classList.add("song"); delete li.dataset.song;      // 첫 곡의 그림을 빌렸을 뿐 그 곡은 아님
   li.addEventListener("click", open); onEnter(li.querySelector(".tl-main"), `${title}, ${sub}`, fk, open); return li;
 }
-function playAll(songs) { return songs.length ? el("div", {class: "row pick-acts"}, el("button", {class: "btn small", text: "모두 재생", onclick: () => playSongs(songs, "play")}), el("button", {class: "btn ghost small", text: "모두 대기열에", onclick: () => playSongs(songs, "queue")})) : null; }
+function playAll(songs, home) { return songs.length ? el("div", {class: "row pick-acts"}, el("button", {class: "btn small", text: "모두 재생", onclick: () => playSongs(songs, "play", home)}), el("button", {class: "btn ghost small", text: "모두 대기열에", onclick: () => playSongs(songs, "queue", home)})) : null; }
 function backTo(clear, draw = renderPick) { return el("button", {class: "btn ghost small", text: "← 목록", "data-fk": "back", onclick: () => { clear(); draw(); $("main").scrollTop = 0; }}); }
 // 들은 때. 적혀 있지 않거나 앞날이면(PC 시계가 바뀐 것) 짐작하지 않고 0
 function heardAt(s) { const at = Number(s.at) || 0; return at > 0 && at * 1000 < Date.now() + 120000 ? at * 1000 : 0; }
@@ -415,27 +480,28 @@ function agoText(ms, card) {
   if (daysAgo(ms) === 0 || m < 60) return m < 1 ? "방금" : m < 60 ? `${m}분 전` : `${Math.floor(m / 60)}시간 전`;
   return card ? (daysAgo(ms) === 1 ? "어제" : dateText(ms)) : `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
-function recentLook(on) { const m = $("recent-menu"); if (on === !m.hidden) return; m.hidden = !on; $("recent-btn").setAttribute("aria-expanded", String(on)); if (on) m.querySelector(".on")?.focus(); }
-// ---- 최근에서 여러 곡 고르기: 선택 버튼, Ctrl+A(Mac은 Cmd+A), Ctrl나 Shift를 누른 채 누르기. S.sel은 고른 곡의 이름들, 고르는 중이 아니면 null
-S.sel = null; S.selAt = ""; S.selBusy = "";
-const selRows = () => [...$("pick-body").querySelectorAll("li.song")].filter((li) => li.dataset.sel), selOn = () => S.view === "pick" && S.pickTab === "recent" && !!S.snap && !locked();
+// ---- 최근과 대기열에서 여러 곡 고르기: 선택 버튼, Ctrl+A(Mac은 Cmd+A), Ctrl나 Shift를 누른 채 누르기. S.sel은 고른 곡의 이름들(대기열은 곡의 번호), 고르는 중이 아니면 null
+S.sel = null; S.selAt = ""; S.selBase = null; S.selBusy = "";      // selAt: Shift로 이을 첫 곡, selBase: 그 곡을 눌렀을 때까지 골라 둔 곡들
+const SEL_AT = {pick: ["pick-body", "sel-bar", "sel-btn", "sel-n"], queue: ["queue-list", "q-sel-bar", "q-sel-btn", "q-sel-n"]}, selAt = () => SEL_AT[S.view === "queue" ? "queue" : "pick"].map($);
+const selRows = () => [...selAt()[0].querySelectorAll("li")].filter((li) => li.dataset.sel), selOn = () => (S.view === "queue" && !guest() || S.view === "pick" && S.pickTab === "recent") && !!S.snap && !locked();
 const selSongs = () => selRows().filter((li) => S.sel?.has(li.dataset.sel)).map((li) => li.selSong);
 function selStart() { if (S.sel) return; if (S.openRow) openSong(null); S.sel = new Set(); S.selAt = ""; }
 function selEnd() { if (!S.sel) return; S.sel = null; S.selAt = ""; paintSel(); }
 function togglePick(li, range) {
   selStart(); const rows = selRows(), at = rows.findIndex((x) => x.dataset.sel === S.selAt), i = rows.indexOf(li), key = li.dataset.sel;
-  if (range && at >= 0) for (const x of rows.slice(Math.min(at, i), Math.max(at, i) + 1)) S.sel.add(x.dataset.sel); else { if (!S.sel.delete(key)) S.sel.add(key); S.selAt = key; }
+  if (range && at >= 0) S.sel = new Set([...S.selBase || [], ...rows.slice(Math.min(at, i), Math.max(at, i) + 1).map((x) => x.dataset.sel)]);      // 앞서 Shift로 이은 것은 버리고 첫 곡부터 다시. 하나씩 고른 곡은 그대로
+  else { if (!S.sel.delete(key)) S.sel.add(key); S.selAt = key; S.selBase = new Set(S.sel); }
   paintSel();
 }
-function selAll() { selStart(); const rows = selRows(), all = rows.every((x) => S.sel.has(x.dataset.sel)); S.sel = new Set(all && rows.length ? [] : rows.map((x) => x.dataset.sel)); paintSel(); }
+function selAll() { selStart(); const rows = selRows(), all = rows.every((x) => S.sel.has(x.dataset.sel)); S.sel = new Set(all && rows.length ? [] : rows.map((x) => x.dataset.sel)); S.selAt = ""; paintSel(); }
 function paintSel() {
-  const on = !!S.sel && selOn(), rows = on ? selRows() : [], bar = $("sel-bar"); $("pick-body").classList.toggle("selecting", on);
+  const on = !!S.sel && selOn(), rows = on ? selRows() : [], [box, bar, btn, say] = selAt(); box.classList.toggle("selecting", on);
   if (on) { const have = new Set(rows.map((x) => x.dataset.sel)); for (const k of [...S.sel]) if (!have.has(k)) S.sel.delete(k); }      // 목록에서 없어진 곡
-  for (const li of selRows()) { const mine = on && S.sel.has(li.dataset.sel), m = li.querySelector(".tl-main"); li.classList.toggle("sel", mine); if (on) m.setAttribute("aria-pressed", String(mine)); else m.removeAttribute("aria-pressed"); }
-  const n = on ? S.sel.size : 0; bar.hidden = !on; $("sel-btn").textContent = on ? "선택 끝내기" : "선택"; $("sel-btn").setAttribute("aria-pressed", String(on)); $("sel-btn").disabled = !on && !selRows().length;
+  for (const li of selRows()) { const mine = on && S.sel.has(li.dataset.sel), m = li.querySelector(".tl-main"); li.classList.toggle("sel", mine); if (on) m.setAttribute("aria-pressed", String(mine)); else m.removeAttribute("aria-pressed"); if (S.view === "queue") for (const [k, v] of [["role", "button"], ["tabindex", "0"]]) on ? m.setAttribute(k, v) : m.removeAttribute(k); }
+  const n = on ? S.sel.size : 0; bar.hidden = !on; btn.textContent = on ? "선택 끝내기" : "선택"; btn.setAttribute("aria-pressed", String(on)); btn.disabled = !on && !selRows().length; if (S.view === "queue") btn.hidden = btn.disabled;
   if (!on) return;
-  $("sel-n").textContent = S.selBusy || (n ? `${n}곡 골랐어요` : "곡을 눌러서 골라요");
-  for (const b of bar.querySelectorAll("[data-sel]")) { const k = b.dataset.sel; b.disabled = !!S.selBusy || (k === "all" ? !rows.length : !n); if (k === "all") b.textContent = n && n === rows.length ? "모두 풀기" : "모두 고르기"; if (k === "remove") b.hidden = S.recentFrom === "karly"; }
+  say.textContent = S.selBusy || (n ? `${n}곡 골랐어요` : "곡을 눌러서 골라요");
+  for (const b of bar.querySelectorAll("[data-sel]")) { const k = b.dataset.sel; b.disabled = k !== "end" && !!S.selBusy || (k === "end" ? false : k === "all" ? !rows.length : !n); if (k === "all") b.textContent = n && n === rows.length ? "모두 풀기" : "모두 고르기"; if (k === "remove") b.hidden = S.view === "pick" && S.recentFrom === "karly"; }
 }
 async function dropRecent(songs) {
   MO.gone = Date.now(); const r = await call("lib_bulk", {op: "recent_remove", songs}); if (!r.ok) return toast(r.message);
@@ -448,29 +514,65 @@ async function addMany(args, songs, name) {
   toast(r.added ? `${name}: ${r.message}` : r.message); if (r.ok) selEnd();
 }
 async function selAct(k) {
-  if (k === "all") return selAll(); const songs = selSongs(); if (!songs.length || S.selBusy) return;
+  if (k === "end") return selEnd(); if (k === "all") return selAll(); const songs = selSongs(); if (!songs.length || S.selBusy) return;
   if (k === "fav") return addMany({op: "fav_add"}, songs, "즐겨찾기"); if (k === "pl") return openPlModal(songs[0], songs);
+  if (S.view === "queue") return queueMany(k, selRows().filter((li) => S.sel.has(li.dataset.sel)).map((li) => li.dataset.sel));
   if (k === "remove" && await dropRecent(songs)) selEnd();
+}
+async function queueMany(op, ids) {                                                 // 대기열에서 고른 곡을 한 번에: 지금 곡 바로 다음에(보이는 차례대로), 빼기(되돌릴 수 있음)
+  selEnd(); if (op === "remove") MO.Q.mark("drop"); else MO.Q.mark(); const r = await call("queue_many", {op, ids}); if (!r.ok) return r.message && toast(r.message);
+  if (op === "next") return toast(`${r.n}곡을 지금 곡 다음으로 옮겼어요.`);
+  if (op === "remove") toast(`${r.n}곡을 대기열에서 뺐어요.`, "되돌리기", async () => { MO.Q.mark(); const u = await call("queue_many", {op: "undo", ids: []}); toast(u.ok ? "되돌렸어요." : "되돌리지 못했어요."); });
+}
+// 대기열을 플레이리스트로: 지금 곡과 앞으로 나올 곡을 보이는 차례대로. 이름은 날짜로 채워 두고 고치게
+function keepQueue() {
+  const s = S.snap, ids = [...new Set([...(s.index >= 0 ? [s.index] : []), ...queueParts(s).next])], songs = ids.map((i) => songOf(s.queue[i])); if (!songs.length) return toast("저장할 곡이 없어요.");
+  openPlModal(songs[0], songs); const d = new Date(), box = $("pl-new"); box.value = `${d.getMonth() + 1}월 ${d.getDate()}일 대기열`; box.focus(); box.select?.();
+}
+// ---- 오늘의 추천: 탭을 열 때 앱에 물어봄(앱이 하루에 한 번만 만듦). 다시 고르기는 1분에 한 번
+const TODAY = {day: "", songs: [], busy: false, message: "", empty: false};
+async function loadToday(again) {
+  if (TODAY.busy) return; TODAY.busy = true; TODAY.day = new Date().toDateString(); if (again) renderPick();
+  let r = {}; try { r = await call("today", again ? {again: true} : {}); } catch {}
+  Object.assign(TODAY, {busy: false, songs: r.songs || [], empty: !!r.empty, message: r.ok ? "" : r.message || "지금은 추천을 받지 못했어요."}); if (again && !r.ok) toast(TODAY.message); renderPick();
+}
+// 이런 곡은 그만: 곡 하나만인지, 그 가수의 곡 모두인지 고르게 함. 추천과 연관 재생에서만 빠지고, 내가 고르거나 내 목록에 있으면 그대로 나옴
+async function openStop(song, who) {
+  const s = {title: song.title, artist: song.artist || "", url: song.url, duration_ms: song.duration_ms || 0}; if (who === undefined) who = (await call("taste_act", {op: "who", song: s})).who;
+  const stop = async (op) => {
+    hide("stop-modal"); const row = op === "stop_song" ? {url: s.url, title: s.title, artist: s.artist} : {singer: who}, r = await call("taste_act", {op, song: s, name: who || ""}); if (!r.ok) return toast(r.message || "저장하지 못했어요.");
+    const t = cur(); if (t?.auto && (op === "stop_song" ? sameSong(songOf(t), s) : coverKey(songOf(t)) === coverKey(s))) call("next");
+    toast(op === "stop_song" ? "이 곡은 추천에서 안 나와요." : `${who}의 곡은 추천에서 안 나와요.`, "되돌리기", () => call("taste_act", {op: "unstop", song: row}));
+  };
+  $("stop-song").textContent = [s.title, who || s.artist].filter(Boolean).join(" · "); $("stop-one").onclick = () => stop("stop_song"); $("stop-all").hidden = !who; $("stop-all").textContent = `${who}의 곡 모두`; $("stop-all").onclick = () => stop("stop_singer"); show("stop-modal"); $("stop-one").focus();
+}
+// 설정의 '내 취향'
+function renderLearn() {
+  const s = S.snap, x = s?.taste; if (!x) return; const box = $("stops"); $("stops-row").hidden = !x.stops.length;
+  box.replaceChildren(...x.stops.map((r) => { const name = r.singer || [r.title, r.artist].filter(Boolean).join(" · "); return el("button", {class: "chip-btn stop-chip", "aria-label": `${name} 풀기`, title: "누르면 다시 나와요", onclick: () => call("taste_act", {op: "unstop", song: r})}, el("span", {text: name}), el("i", {text: "✕", "aria-hidden": "true"})); }));
 }
 const PICKS = {
   fav(box, l) {
-    const rows = [...(l.karly.favorites || []).map((s) => ({...s, where: "karly"})), ...l.pc.favorites.map((s) => ({...s, where: "pc"}))];
-    box.append(playAll(rows) || "", songList("fav", rows, "아직 없어요. 다른 목록에서 곡을 누르거나, 재생 화면의 점 세 개 버튼을 누르면 담을 수 있어요.",
-      (s) => ({where: s.where, fav: false, remove: () => act("fav_remove", {where: s.where, song: s}, "즐겨찾기에서 뺐어요.")})));
+    const up = l.karly.favorites || [], has = favKeys(up), mine = l.pc.favorites.filter((s) => !has.has(coverKey(s))), rows = [...up, ...mine], signed = !["login", "old"].includes(l.state);      // 같은 곡이 양쪽에 있으면 위쪽에 한 번만
+    if (!rows.length) return box.append(blank("heart", "좋아하는 곡을 모아 두세요", "듣는 곡이나 목록에 있는 곡의 하트를 누르면 여기에 담겨요.", lead("검색하기", {"data-view": "find"}), lead("최근에 들은 곡", {"data-pick": "recent"}, true)));
+    const list = (id, songs, to, text) => songList(id, songs, "", (s) => ({fav: false, shift: signed && l.state === "ok" && !(to === "karly" && !s.url) ? {text, go: () => moveFav(s, to)} : null, remove: () => toggleFav(s)}));
+    box.append(playAll(rows));
+    if (up.length) box.append(el("h3", {class: "pick-h", text: `디스코드에서도 보이는 곡 (${FAV_MAX}곡 중 ${up.length}곡)`}), list("fav", up, "pc", "이 PC로 옮기기"));
+    if (mine.length) box.append(signed ? el("h3", {class: "pick-h", text: "이 PC에만 있는 곡"}) : "", list("favpc", mine, "karly", "디스코드에서도 보기"));
   },
   pl(box, l) {
     const p = S.openPl && allLists().find((x) => x.where === S.openPl.where && x.id === S.openPl.id);
     if (!p) {
       S.openPl = null; const lists = allLists();
       box.append(newListForm(l), el("ol", {class: "track-list"}, ...(lists.length ? lists.map((x) => groupRow(`pl|${x.where}|${x.id}`, x.title, [`${x.songs.length}곡`, x.desc].filter(Boolean).join(" · "), x.songs[0],
-        () => { S.openPl = {where: x.where, id: x.id}; renderPick(); $("main").scrollTop = 0; }, x.where === "pc" ? el("span", {class: "row-acts"}, el("span", {class: "badge", text: "이 PC에서만"})) : null)) : [el("li", {class: "muted", text: "아직 없어요."})]))); return;
+        () => { S.openPl = {where: x.where, id: x.id}; S.moodSee = ""; renderPick(); $("main").scrollTop = 0; }, x.where === "pc" ? el("span", {class: "row-acts"}, el("span", {class: "badge", text: "이 PC에서만"})) : null)) : [el("li", {class: "muted", text: "아직 없어요."})]))); return;
     }
-    const ref = {where: p.where, pl: p.id}, name = el("input", {type: "text", value: p.title, maxlength: "100", "aria-label": "플레이리스트 이름", "data-fk": "pl-name"});
-    box.append(el("div", {class: "row pick-acts"}, backTo(() => { S.openPl = null; }), name,
+    const ref = {where: p.where, pl: p.id}, home = `${p.where}|${p.id}`, mood = typeof MOODS !== "undefined" ? MOODS : null, pic = mood?.cover(home), all = playAll(p.songs, home), name = el("input", {type: "text", value: p.title, maxlength: "100", "aria-label": "플레이리스트 이름", "data-fk": "pl-name"});
+    box.append(el("div", {class: "row pick-acts"}, backTo(() => { S.openPl = null; S.moodSee = ""; moodCheck(true); }), name,
       el("button", {class: "btn ghost small", text: "이름 저장", onclick: () => act("pl_edit", {...ref, title: name.value}, "이름을 바꿨어요.")}),
       el("button", {class: "btn danger-ghost small", text: "지우기", onclick: () => ask({title: `'${p.title}' 플레이리스트를 지울까요?`, text: `${p.where === "karly" ? "디스코드에서도 없어져요. " : ""}되돌릴 수 없어요.`, yes: "지우기",
         there: () => allLists().some((x) => x.where === p.where && x.id === p.id), back: () => $("pick-body").querySelector(".danger-ghost"), go: () => act("pl_delete", ref, "플레이리스트를 지웠어요.")})})),
-      p.desc ? el("p", {class: "muted small", text: p.desc}) : "", playAll(p.songs) || "", songList(`pl|${p.where}|${p.id}`, p.songs, "아직 곡이 없어요.", (s) => ({remove: () => act("pl_remove", {...ref, song: s}, "이 플레이리스트에서 뺐어요.")})));
+      p.desc ? el("p", {class: "muted small", text: p.desc}) : "", pic ? el("img", {class: "pl-cover", src: pic, alt: ""}) : "", (mood && (all || el("div", {class: "row pick-acts"}))?.append(mood.button(p)), all || ""), mood ? mood.card(p) : "", songList(`pl|${p.where}|${p.id}`, p.songs, "아직 곡이 없어요.", (s) => ({home, remove: () => act("pl_remove", {...ref, song: s}, "이 플레이리스트에서 뺐어요.")})));
   },
   recent(box, l) {
     const karly = S.recentFrom === "karly", card = S.snap.settings?.recent_view === "covers", g = (S.snap.guilds || []).find((x) => x.id === l.karly.history_guild), seen = new Set();
@@ -490,7 +592,13 @@ const PICKS = {
   },
   // 내가 많이 들은 곡
   today(box, l) {
-    const top = l.mine.top;
+    const top = l.mine.top, T = TODAY; if (S.snap?.settings?.learn !== false) {
+      if (T.day !== new Date().toDateString()) loadToday(); const songs = T.songs.filter((s) => !(S.snap.taste?.stops || []).some((x) => x.singer ? x.singer === s.who : sameSong(x, s)));
+      box.append(el("h3", {class: "pick-h", text: "오늘의 추천"}), el("p", {class: "muted small", text: T.empty ? "곡에 하트를 누르거나 몇 곡 들으면, 비슷한 곡을 골라서 여기에 보여요." : "하트를 누른 곡과 끝까지 들은 곡을 보고 골라요. 이 PC 안에서만 배워요."}));
+      if (songs.length) box.append(el("div", {class: "row pick-acts"}, el("button", {class: "btn small", text: "모두 재생", onclick: () => playSongs(songs, "play")}), el("button", {class: "btn ghost small", text: T.busy ? "고르는 중…" : "다시 고르기", disabled: T.busy ? "" : null, "data-fk": "today-again", onclick: () => loadToday(true)})), songList("daily", songs, "", (s) => ({why: s.why, stop: () => openStop(s, s.who)})));
+      else if (T.busy) box.append(ghostRows(5)); else if (T.message) box.append(el("div", {class: "row pick-acts"}, el("span", {class: "muted small", text: T.message}), el("button", {class: "btn ghost small", text: "다시 해 보기", "data-fk": "today-again", onclick: () => loadToday(true)})));
+      box.append(el("h3", {class: "pick-h", text: "많이 들은 곡"}));
+    }
     if (top.length) box.append(el("p", {class: "muted small", text: "많이 들은 곡부터 보여요. 30초 넘게 들으면 한 번으로 세요."}), playAll(top));
     box.append(songList("top", top, "아직 없어요. 유튜브 같은 링크 곡을 30초 넘게 들으면 한 번으로 세고, 많이 들은 곡부터 여기에 보여요.", (s) => ({plays: true, remove: () => act("top_remove", {song: s}, "추천곡에서 뺐어요. 또 들으면 1번부터 다시 세요.")})));
   },
@@ -525,7 +633,16 @@ async function loadChart(again) {
   c.busy = 0; if (S.pickTab === "chart") { renderPick(); if (first) MO.play("wait", () => MO.came($("pick-body"))); }
 }
 // 기다리는 동안 목록이 설 자리만 먼저. 반짝이거나 도는 것 없음
-function ghostRows(n) { return MO.has("wait") ? el("ol", {class: "track-list ghosts", "aria-hidden": "true"}, ...Array.from({length: n}, (_, i) => el("li", {}, el("span", {class: "sw"}), el("span", {class: "tl-main"}, el("i", {style: `width:${38 + i * 17 % 34}%`}), el("i", {style: `width:${18 + i * 11 % 17}%`}))))) : ""; }
+// 결과가 들어올 모양을 먼저 깔아 둠. 답이 0.4초 안에 오면 안 보임(css). 반짝이지 않음: 기다리는 내내 일을 시켜서
+function ghostRows(n) { return el("ol", {class: "track-list ghosts", "aria-hidden": "true"}, ...Array.from({length: n}, (_, i) => el("li", {style: `opacity:${(1 - i * .1).toFixed(2)}`}, el("span", {class: "sw"}), el("span", {class: "tl-main"}, el("i", {style: `width:${38 + i * 17 % 34}%`}), el("i", {style: `width:${18 + i * 11 % 17}%`})), el("i", {class: "tl-len"})))); }
+// 텅 비었거나 안 될 때: 작은 그림, 한마디, 바로 누를 버튼. 버튼은 있는 화면으로 가기만 함
+const ART = {
+  queue: '<svg viewBox="0 0 132 84"><g class="far"><rect x="14" y="60" width="104" height="18" rx="6"/><rect x="14" y="34" width="104" height="18" rx="6"/></g><g class="near"><rect x="6" y="6" width="120" height="22" rx="7"/><circle cx="19" cy="17" r="5"/><path d="M32 14h38M32 20h22"/></g></svg>',
+  heart: '<svg viewBox="0 0 132 84"><g class="far"><rect x="16" y="16" width="52" height="52" rx="8" transform="rotate(-9 42 42)"/><rect x="64" y="16" width="52" height="52" rx="8" transform="rotate(9 90 42)"/></g><g class="near"><rect x="38" y="12" width="56" height="56" rx="9"/><path d="M66 53s-14-8.4-16.6-16.6C47.6 30 51.7 26 56.4 26c3.7 0 7.5 2.2 9.6 5.6C68.1 28.2 71.9 26 75.6 26c4.7 0 8.8 4 7 10.4C80 44.6 66 53 66 53z"/></g></svg>',
+  cable: '<svg viewBox="0 0 132 84"><g class="far"><path d="M4 58c18 0 18-26 36-26M128 26c-18 0-18 26-36 26"/></g><g class="near"><rect x="36" y="22" width="20" height="20" rx="6"/><path d="M56 27h6M56 37h6"/><rect x="76" y="42" width="20" height="20" rx="6"/></g><g class="hot"><path d="M66 22l3-8M74 27l8-5M57 57l-7 5"/></g></svg>',
+  look: '<svg viewBox="0 0 132 84"><g class="far"><rect x="10" y="14" width="78" height="14" rx="5"/><rect x="10" y="35" width="60" height="14" rx="5"/><rect x="10" y="56" width="70" height="14" rx="5"/></g><g class="near"><circle cx="84" cy="40" r="20"/><path d="M98.5 54.5l15 15M78 40h12"/></g></svg>'};
+const lead = (text, to, ghost) => el("button", {type: "button", class: ghost ? "btn ghost" : "btn", text, ...to});
+function blank(art, title, text, ...buttons) { const b = el("div", {class: "blank"}); b.innerHTML = ART[art]; b.append(el("b", {text: title}), el("p", {text}), ...(buttons.length ? [el("div", {class: "row"}, ...buttons)] : [])); return b; }
 // 차트의 곡은 고른 다음에야 유튜브에서 찾음. 찾는 동안 그 줄에 '여는 중' 표시
 async function chartFind(song, wait) {
   const id = song.chart, rows = () => [...$("pick-body").querySelectorAll("li.song")].filter((li) => li.dataset.song === `c:${id}`); if (CHART.finding) return false;
@@ -542,11 +659,11 @@ function newListForm(l) {
 }
 function renderPick() {
   if (S.view !== "pick" || !S.snap) return;
-  const l = lib(), tab = S.pickTab ||= "fav";
+  const l = lib(), tab = S.pickTab ||= firstTab();
   for (const b of document.querySelectorAll("[data-pick]")) b.classList.toggle("on", b.dataset.pick === tab);
   if (S.pickSeen !== tab) { S.pickSeen = tab; const bar = $("pick-tabs"), on = bar.querySelector(".on"); if (on && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = on.offsetLeft - bar.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2; }      // 좁은 창에서도 고른 탭이 보이게
-  const look = S.snap.settings?.recent_view === "covers" ? "covers" : "list"; $("recent-look").hidden = tab !== "recent"; if (tab !== "recent") recentLook(false);
-  for (const b of $("recent-menu").querySelectorAll("[data-look]")) { b.classList.toggle("on", b.dataset.look === look); b.setAttribute("aria-checked", String(b.dataset.look === look)); }
+  const look = S.snap.settings?.recent_view === "covers" ? "covers" : "list"; $("recent-look").hidden = tab !== "recent";
+  for (const b of $("recent-look").querySelectorAll("[data-look]")) { b.classList.toggle("on", b.dataset.look === look); b.setAttribute("aria-pressed", String(b.dataset.look === look)); }
   S.pickDay = dayStart(Date.now()); $("pick-note").textContent = tab === "chart" ? "" : LIB_NOTE[l.state] || ""; if (tab !== "recent") S.sel = null; redraw($("pick-body"), (box) => PICKS[tab](box, l)); paintSel();
 }
 // 목록을 다시 그려도 펼친 곡, 보던 자리, 쓰던 글과 키보드 자리는 그대로
@@ -567,13 +684,15 @@ const FIND = S.find = {q: "", state: "", songs: [], message: "", n: 0, wait: 0};
 const findText = () => $("find-input").value.trim().replace(/\s+/g, " ");
 function findNote() {
   const f = FIND, q = f.q.length > 60 ? `${f.q.slice(0, 60)}…` : f.q;
-  $("find-note").textContent = isLinks(findText()) ? S.snap?.busy || "링크예요. Enter나 찾기를 누르면 대기열에 넣어요." : f.state === "busy" ? `'${q}' 찾는 중…` : f.state === "error" ? f.message
-    : f.state !== "ok" ? "유튜브와 유튜브 뮤직에서 찾아요. 링크를 붙여넣으면 대기열에 넣을 수 있어요." : f.songs.length ? `'${q}' 검색 결과예요. 곡을 누르면 무엇을 할지 골라요.` : `'${q}'에 맞는 곡이 없어요. 다른 말로 찾아 보세요.`;
+  $("find-note").textContent = isLinks(findText()) ? S.snap?.busy || "링크예요. Enter나 찾기를 누르면 대기열에 넣어요." : f.state === "busy" ? `'${q}' 찾는 중…` : f.state === "error" ? ""
+    : f.state !== "ok" ? "유튜브와 유튜브 뮤직에서 찾아요. 링크를 붙여넣으면 대기열에 넣을 수 있어요." : f.songs.length ? `'${q}' 검색 결과예요. 곡을 누르면 무엇을 할지 골라요.` : "";
 }
 function renderFind() {
   if (S.view !== "find" || !S.snap) return;
   findNote(); $("find-body").setAttribute("aria-busy", String(FIND.state === "busy"));
-  redraw($("find-body"), (box) => { if (FIND.songs.length) box.append(songList("find", FIND.songs, "")); else if (FIND.state === "busy") box.append(ghostRows(6)); });
+  redraw($("find-body"), (box) => { if (FIND.songs.length) box.append(songList("find", FIND.songs, "")); else if (FIND.state === "busy") box.append(ghostRows(8)); else if (FIND.state) {
+    const no = FIND.state === "error", quiet = no && /대답하지 않/.test(FIND.message), b = no ? blank("cable", quiet ? "유튜브가 대답하지 않아요" : "지금은 찾지 못했어요", quiet ? "인터넷이 되는지 보고 다시 눌러 주세요. 듣던 노래는 그대로 나와요." : FIND.message, lead("다시 찾기", {"data-fk": "again", onclick: () => goFind(FIND.q)}))
+      : blank("look", "맞는 곡을 못 찾았어요", "가수 이름만 적거나 띄어쓰기를 바꿔 보세요. 링크를 붙여넣어도 돼요."); b.setAttribute("role", "status"); box.append(b); } });
 }
 function typedFind() {
   const f = FIND, q = findText(); clearTimeout(f.wait);
@@ -585,7 +704,7 @@ async function goFind(q) {
   const n = ++f.n; Object.assign(f, {q, state: "busy"}); S.openSong = S.openRow = null; renderFind();
   let r = {}; try { r = await call("find_songs", {q}); } catch {}
   if (n !== f.n) return;                                                             // 그 사이 다른 말로 찾았거나 지움: 늦게 온 답은 버림
-  Object.assign(f, r.ok ? {state: "ok", songs: r.songs || []} : {state: "error", songs: [], message: r.message || "지금은 찾지 못했어요. 다시 찾기를 눌러 주세요."});
+  Object.assign(f, r.ok ? {state: "ok", songs: r.songs || []} : {state: "error", songs: [], message: r.message || "잠시 뒤에 다시 눌러 주세요."});
   renderFind(); if (r.ok) { $("main").scrollTop = 0; MO.play("wait", () => MO.came($("find-body"))); }
 }
 // 링크나 검색어 하나를 바로 대기열에(대기열의 칸과 검색 칸의 링크)
@@ -597,29 +716,71 @@ async function addWeb(input) {
 // ---- 내 기록. 이 PC에만 있고 어디에도 안 보냄(days.py)
 const DAY = (iso) => { const [y, m, d] = iso.split("-").map(Number); return {m, d, name: "일월화수목금토"[new Date(y, m - 1, d).getDay()]}; };
 function listenedText(ms) { const m = Math.floor(ms / 60000), h = Math.floor(m / 60); return !ms ? "0분" : !m ? "1분 안 됨" : h ? `${h}시간${m % 60 ? ` ${m % 60}분` : ""}` : `${m}분`; }
+const MINE = {full: "", seen: "", since: 0, at: -1};                                          // full: 모두 보기(songs | singers), seen: 마지막에 그린 기간(움직임은 기간이 바뀔 때 한 번만), at: 가리키는 막대
+const mineSpan = () => (S.mineSpan ||= "7") === "year" && S.mineYear ? String(S.mineYear) : S.mineSpan, num = (n) => n.toLocaleString("ko-KR");
 async function loadMine() {
-  const span = S.mineSpan ||= "week", n = S.mineN = (S.mineN || 0) + 1; let r = {}; try { r = await call("listened", {span}); } catch {}
-  if (n === S.mineN && r.ok) { S.mine = r; renderMine(); seeAgain("mine"); }
+  const ask = mineSpan(), n = S.mineN = (S.mineN || 0) + 1; let r = {}; try { r = await call("listened", {span: ask}); } catch {}
+  if (n === S.mineN && r.ok) { S.mine = {...r, ask}; renderMine(); seeAgain("mine"); }
 }
 function renderMine() {
   if (S.view !== "mine" || !S.snap) return;
-  const span = S.mineSpan ||= "week", r = S.mine?.span === span ? S.mine : null;
-  for (const b of document.querySelectorAll("[data-span]")) { b.classList.toggle("on", b.dataset.span === span); b.setAttribute("aria-pressed", String(b.dataset.span === span)); }
-  const from = r && DAY(r.from), since = r?.since && DAY(r.since);
-  $("mine-note").textContent = !r ? "" : since ? `${since.m}월 ${since.d}일부터 세기 시작했어요. 그 전에 들은 것은 날짜가 없어서 여기에 없어요.` : `${from.m}월 ${from.d}일 ${from.name}요일부터 오늘까지예요.`;
+  const span = mineSpan(), r = S.mine?.ask === span ? S.mine : null;
+  for (const b of document.querySelectorAll("[data-span]")) { const on = b.dataset.span === S.mineSpan; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+  const side = $("mine-side"), held = side.contains(document.activeElement) ? document.activeElement.dataset.fk : ""; side.replaceChildren(...(r ? mineSide(r) : []));
+  if (held) { const all = [...side.querySelectorAll("button")].filter((b) => !b.disabled); (all.find((b) => b.dataset.fk === held) || all[0])?.focus(); }      // 끝 해라 꺼졌으면 반대쪽 버튼으로
+  if (r && MINE.seen !== span) { MINE.seen = span; MINE.since = Date.now(); }
   redraw($("mine-body"), (box) => { if (r) drawMine(box, r); });
 }
+const mineFresh = () => Date.now() - MINE.since < 150 ? " fresh" : "";                 // 저장해 둔 것을 보이자마자 새 답이 와도 움직임이 끊기지 않게
+// 탭 오른쪽: 올해면 지난 해로 넘기기(기록이 있는 해만), 30일이면 이번 달 카드
+function mineSide(r) {
+  if (r.bars.length !== 12) return r.card ? [el("button", {class: "btn ghost small", text: "이번 달 카드 만들기", "data-fk": "card", onclick: openCard})] : [];
+  const i = r.years.indexOf(+r.span), go = (d, text, name) => el("button", {class: "chip-btn", text, "aria-label": name, "data-fk": `year${d}`, disabled: r.years[i + d] ? null : "", onclick: () => { S.mineYear = r.years[i + d]; S.openSinger = S.openSong = null; MINE.full = ""; loadMine(); }});
+  return r.years.length > 1 ? [go(-1, "‹", "지난 해"), el("b", {text: `${r.span}년`}), go(1, "›", "다음 해")] : [];
+}
+function sinceText(r) {
+  const d = DAY(r.since || r.from); if (r.since) return `${d.m}월 ${d.d}일부터 세기 시작했어요`;
+  return r.bars.length !== 12 ? `${d.m}월 ${d.d}일 ${d.name}요일부터 오늘까지` : r.span === r.today.slice(0, 4) ? "1월 1일부터 오늘까지" : "한 해 동안";
+}
+// 날마다(올해는 달마다) 들은 시간. 올리거나 화살표로 옮기면 say(그 막대), 벗어나면 say(null)
+function mineBars(r, say) {
+  const n = r.bars.length, top = Math.max(1, ...r.bars.map((b) => b.ms)), now = r.bars.findIndex((b) => b.at.slice(0, n === 12 ? 7 : 10) === r.today.slice(0, n === 12 ? 7 : 10));
+  const short = (b, i) => { const d = DAY(b.at); return n === 12 ? `${d.m}월` : i === now ? "오늘" : n === 7 ? d.name : (n - 1 - i) % 7 ? "" : `${d.m}.${d.d}`; };
+  const long = (b, i) => { const d = DAY(b.at); return n === 12 ? `${d.m}월` : i === now ? "오늘" : `${d.m}월 ${d.d}일 ${d.name}요일`; };
+  const cols = r.bars.map((b, i) => el("span", {class: "mb" + (b.off ? " off" : b.ms ? "" : " none") + (i === now ? " now" : ""), style: `--h:${b.ms ? Math.max(.035, b.ms / top) : 0};--i:${i}`, onpointerenter: () => { if (!b.off) pick(i); }}, el("i"), el("small", {text: short(b, i)})));
+  const pick = (i) => { MINE.at = i; cols.forEach((c, j) => c.classList.toggle("at", j === i)); box.classList.toggle("picking", i >= 0); say(i < 0 ? null : r.bars[i], i < 0 ? "" : long(r.bars[i], i)); };
+  const box = el("div", {class: "mbars" + (n === 30 ? " many" : "") + mineFresh(), role: "img", tabindex: "0", "data-fk": "bars", "aria-label": r.bars.map((b, i) => b.ms ? `${long(b, i)} ${listenedText(b.ms)}` : "").filter(Boolean).join(", ") || "아직 들은 시간이 없어요",
+    onpointerleave: () => pick(-1), onblur: () => pick(-1), onkeydown: (e) => {
+      const d = {ArrowLeft: -1, ArrowRight: 1}[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); let i = MINE.at >= 0 ? MINE.at : d > 0 ? -1 : now < 0 ? n : now + 1;      // 처음 왼쪽을 누르면 오늘부터
+      do i += d; while (r.bars[i]?.off); if (r.bars[i]) pick(i);
+    }}, ...cols);
+  MINE.at = -1; return box;
+}
+const mineDrop = (s) => ({plays: s.n > 1, remove: () => act("days_remove", {song: s}, "내 기록에서 뺐어요. 들은 시간은 그대로예요.")});
+function singerRow(x) { const li = groupRow(`singer|${x.name}`, x.name, `${num(x.n)}번 · ${num(x.count)}곡`, x.songs[0], () => { S.openSinger = x.name; renderMine(); $("main").scrollTop = 0; }); li.classList.add("singer"); return li; }
+function ranked(ol, on) { if (on) ol.querySelectorAll("li").forEach((li, i) => li.prepend(el("span", {class: "rank", text: String(i + 1)}))); return ol; }
+function bigArt(s, cls) { const sw = el("span", {class: `sw ${cls}`.trim(), style: `background:${swatch(s)}`}); if (s.cover) putCover(sw, {...s, kind: "web", page_url: s.url}, s.cover); else wantCover(sw, {...s, kind: "web", page_url: s.url}); return sw; }
 function drawMine(box, r) {
-  const drop = (s) => ({plays: true, remove: () => act("days_remove", {song: s}, "내 기록에서 뺐어요. 들은 시간은 그대로예요.")}), one = S.openSinger && r.singers.find((x) => x.name === S.openSinger);
-  if (one) {
-    box.append(el("div", {class: "row pick-acts"}, backTo(() => { S.openSinger = null; }, renderMine), el("h3", {class: "pick-h grow", text: one.name})), playAll(one.songs), songList(`mine|${r.span}|${one.name}`, one.songs, "", drop)); return;
-  }
-  S.openSinger = null; const stat = (v, name) => el("div", {class: "stat"}, el("b", {text: v}), el("span", {text: name}));
-  box.append(el("div", {class: "stats"}, stat(listenedText(r.ms), "들은 시간"), stat(`${r.plays}번`, "들은 횟수"), stat(`${r.count}곡`, "들은 곡")));
-  if (r.span === "month") box.append(el("div", {class: "row pick-acts card-row"}, r.card ? el("button", {class: "btn small", text: "카드 만들기", "data-fk": "card", onclick: openCard}) : null, el("span", {class: "muted small", text: r.card ? "이번 달에 들은 음악을 그림 한 장으로 만들어요." : "조금 더 들으면 이번 달 내 음악 카드를 만들 수 있어요."})));
-  if (r.singers.length) box.append(el("h3", {class: "pick-h", text: "많이 들은 가수"}), el("ol", {class: "track-list singers"}, ...r.singers.map((x) => groupRow(`singer|${x.name}`, x.name, `${x.n}번 · ${x.count}곡`, x.songs[0], () => { S.openSinger = x.name; renderMine(); $("main").scrollTop = 0; }))));
-  box.append(el("h3", {class: "pick-h", text: "많이 들은 곡"}), playAll(r.songs) || "", songList(`mine|${r.span}`, r.songs, "아직 없어요. 링크 곡을 30초 넘게 들으면 여기에 모여요.", drop),
-    el("p", {class: "muted small", text: "30초 넘게 들으면 한 번으로 세요. 내 PC 파일은 시간만 더하고 이름은 안 적어요. 이 기록은 이 PC에만 있고 아무에게도 안 보여요."}));
+  const tied = !r.songs.length || r.songs[0].n < 2, one = S.openSinger && r.singers.find((x) => x.name === S.openSinger), full = MINE.full;      // tied: 모두 한 번씩이라 순위가 아님
+  const page = (name, clear, ...rest) => box.append(el("div", {class: "row pick-acts"}, backTo(clear, renderMine), el("h3", {class: "pick-h grow", text: name})), ...rest.filter(Boolean));
+  const open = (what, text) => el("button", {class: "btn ghost small", text, "data-fk": `full|${what}`, onclick: () => { MINE.full = what; renderMine(); $("main").scrollTop = 0; }});
+  if (one) return page(one.name, () => { S.openSinger = null; }, playAll(one.songs), songList(`mine|${r.ask}|${one.name}`, one.songs, "", mineDrop));
+  S.openSinger = null; MINE.full = full === "songs" && r.songs.length || full === "singers" && r.singers.length ? full : "";
+  if (MINE.full === "songs") return page(tied ? "들은 곡" : "많이 들은 곡", () => { MINE.full = ""; }, playAll(r.songs), ranked(songList(`mine|${r.ask}|all`, r.songs, "", mineDrop), !tied));
+  if (MINE.full === "singers") return page(tied ? "들은 가수" : "많이 들은 가수", () => { MINE.full = ""; }, ranked(el("ol", {class: "track-list"}, ...r.singers.map(singerRow)), !tied));
+  if (!r.ms && !r.songs.length) return box.append(el("div", {class: "m-none"}, el("span", {class: "m-disc"}), el("b", {text: "아직 들은 것이 없어요"}), el("p", {class: "muted", text: "음악을 틀면 들은 시간과 곡이 여기에 모여요."})));
+  const year = r.bars.length === 12 ? r.span === r.today.slice(0, 4) ? "올해" : `${r.span}년` : "", top = r.songs[0], star = year && r.singers[0], rest = r.songs.slice(tied ? 0 : 1, 6);
+  if (!tied) box.append(el("div", {class: "m-hero" + mineFresh() + (star ? " two" : ""), "data-top": coverKey(top)}, el("span", {class: "m-sleeve", "aria-hidden": "true"}, el("span", {class: "m-disc"}, bigArt(top, "")), bigArt(top, "m-cover")),
+    el("div", {class: "m-first"}, el("small", {class: "m-tag", text: year ? `${year}의 곡` : "가장 많이 들은 곡"}), el("b", {class: "m-title", text: top.title, title: top.title}), el("span", {class: "m-sub", text: [top.artist, `${num(top.n)}번`].filter(Boolean).join(" · ")}),
+      el("div", {class: "row m-acts"}, el("button", {class: "btn small", text: "재생", "aria-label": `${top.title} 재생`, "data-fk": "top|play", onclick: () => playSongs([top], "play")}), el("button", {class: "btn ghost small", text: "대기열에", "aria-label": `${top.title} 대기열에 넣기`, "data-fk": "top|queue", onclick: () => playSongs([top], "queue")})),
+      star ? el("button", {class: "m-star", "data-fk": "top|singer", onclick: () => { S.openSinger = star.name; renderMine(); $("main").scrollTop = 0; }}, bigArt(star.songs[0], ""), el("span", {}, el("small", {class: "m-tag", text: `${year}의 가수`}), el("b", {text: star.name}), el("small", {class: "muted", text: `${num(star.n)}번 · ${num(star.count)}곡`}))) : null)));
+  const time = el("b", {class: "m-time"}), sub = el("span", {class: "m-sub"}), say = (b, name) => { time.textContent = listenedText(b ? b.ms : r.ms); sub.textContent = b ? `${name} · ${num(b.n)}번` : `${num(r.plays)}번 · ${num(r.count)}곡`; }; say(null);
+  box.append(el("div", {class: "m-line"}, el("div", {class: "m-say"}, time, sub, el("small", {class: "muted", text: sinceText(r)})), mineBars(r, say)));
+  if (!top) box.append(el("p", {class: "muted", text: "링크 곡을 30초 넘게 들으면 많이 들은 곡도 여기에 모여요."}));
+  if (rest.length) { const ol = songList(`mine|${r.ask}`, rest, "", (s) => ({...mineDrop(s), card: true})); ol.classList.add("covers", "m-covers"); box.append(el("h3", {class: "pick-h", text: tied ? "들은 곡" : "그다음으로 많이 들은 곡"}), ol); }
+  if (!tied || r.songs.length > 6) box.append(open("songs", r.songs.length > 6 ? `곡 ${r.songs.length}개 모두 보기` : "목록으로 보기"));
+  if (r.singers.length) box.append(el("h3", {class: "pick-h", text: tied ? "들은 가수" : "많이 들은 가수"}), el("ol", {class: "track-list m-singers"}, ...r.singers.slice(0, 5).map(singerRow)), r.singers.length > 5 ? open("singers", "가수 더 보기") : "");
+  box.append(el("p", {class: "muted small m-foot", text: "30초 넘게 들으면 한 번으로 세요. 내 PC 파일은 시간만 더하고 이름은 안 적어요. 이 기록은 이 PC에만 있고 아무에게도 안 보여요."}));
 }
 // ---- 이번 달 내 음악 카드. 고를 때마다 새로 그리고, 저장은 자리를 골라서. 뺀 곡은 카드에서만 빠지고 기록은 그대로
 const CARD = {months: [], at: 0, out: new Set(), n: 0, canvas: null};
@@ -662,7 +823,7 @@ setInterval(() => {      // 보고 있는 동안 '10분 전'이 따라가게. �
 setInterval(() => { if (S.view === "mine" && !document.hidden && S.snap && !locked()) loadMine(); }, 60000);      // 보고 있는 동안 들은 시간과 날짜가 따라가게
 // 지금 듣는 곡을 플레이리스트에 담는 창
 function renderPlChoices() {
-  const song = S.plSong; if (!song) return; const l = lib(), file = !!song.path;
+  const song = S.plSong; if (!song) return; const l = lib(), file = S.plMany ? S.plMany.every((x) => x.path) : !!song.path;
   const many = S.plMany; $("pl-song").textContent = many ? `${song.title} 외 ${many.length - 1}곡` : [song.title, song.artist].filter(Boolean).join(" · ");
   const rows = allLists().filter((p) => !file || p.where === "pc"), put = (op, args, name) => act(op, {...args, song}, `${name}에 담았어요.`).then((r) => { if (r.ok) hide("pl-modal"); });
   $("pl-choices").replaceChildren(...rows.map((p) => el("button", {class: "pl-choice", onclick: () => { if (!many) return put("pl_add", {where: p.where, pl: p.id}, `'${p.title}'`); hide("pl-modal"); addMany({op: "pl_add", where: p.where, pl: p.id}, many, `'${p.title}'`); }}, el("span", {text: p.title}), el("small", {text: `${p.songs.length}곡${p.where === "pc" ? " · 이 PC에서만" : ""}`}))),
@@ -710,7 +871,7 @@ function trackRow(t, i, active, onPlay, extra) {
   const sw = el("span", {class: "sw"}); sw.style.background = swatch(t);
   if (t.cover) putCover(sw, t, t.cover, () => wantCover(sw, t)); else wantCover(sw, t);
   li.append(sw, el("div", {class: "tl-main", onclick: onPlay}, el("span", {class: "tl-title", text: t.title || t.name}),
-    el("span", {class: "tl-sub", text: [t.artist, t.fmt || t.folder].filter(Boolean).join(" · ")})),
+    el("span", {class: "tl-sub", text: [t.artist, t.kind === "web" ? "" : t.fmt || t.folder].filter(Boolean).join(" · ")})),
     el("span", {class: "tl-dur", text: t.duration_ms ? fmt(t.duration_ms) : ""}));
   if (extra) li.append(extra);
   return li;
@@ -727,13 +888,14 @@ function nowMark(s) {
 function markRow(li, state) {
   if ((li.dataset.mark || "") === state) return; const main = li.querySelector(".tl-main"); let eq = li.querySelector(".nav-bars"), no = li.querySelector(".tl-fail");
   if (state) li.dataset.mark = state; else delete li.dataset.mark;
-  if (state && state !== "fail") { if (!eq) { eq = el("span", {class: "nav-bars", "aria-hidden": "true"}, el("b"), el("b"), el("b")); li.querySelector(".sw").append(eq); } eq.classList.toggle("on", state === "on"); main.setAttribute("aria-current", "true"); }
+  if (state && state !== "fail") { if (!eq) { eq = el("span", {class: "nav-bars", "aria-hidden": "true"}, el("b"), el("b"), el("b"), el("b"), el("b")); li.querySelector(".sw").append(eq); } eq.classList.toggle("on", state === "on"); main.setAttribute("aria-current", "true"); }
   else { eq?.remove(); main.removeAttribute("aria-current"); }
   if (state === "fail" && !no) main.append(el("span", {class: "tl-fail", text: "못 열었어요"})); else if (state !== "fail") no?.remove();
 }
 function markPlaying() {                                                          // 부르는 곳: renderNow의 끝, 목록을 새로 그린 바로 뒤. 1초마다 오는 재생 자리에는 안 부름
   if (!S.snap) return; const {key, state} = nowMark(S.snap), fail = S.failed;
   for (const id of MARKED) for (const li of $(id).querySelectorAll("li[data-song]")) { const k = li.dataset.song; markRow(li, k === key ? state : k === CHART.wait ? "wait" : k === fail ? "fail" : ""); }
+  const hero = $("mine-body").querySelector(".m-hero"); hero?.classList.toggle("spin", state === "on" && hero.dataset.top === key);      // 내 기록의 1위 곡이 나오는 동안 레코드가 돎
 }
 function songFailed(song) { S.failed = coverKey(song); clearTimeout(S.failT); S.failT = setTimeout(() => { S.failed = ""; markPlaying(); }, FAIL_MS); markPlaying(); }      // 못 열어서 저절로 다음 곡으로 넘어간 곡
 // 대기열 화면: 지금 나오는 곡은 맨 위에 따로. 앞으로 나올 곡은 정말 나올 순서대로, 이미 지나간 곡은 아래에 따로
@@ -741,6 +903,13 @@ function queueParts(s) {
   const next = nextUp(s).filter((i) => i !== s.index), left = new Set(next);
   return {next, past: s.queue.map((_, i) => i).filter((i) => i !== s.index && !left.has(i))};
 }
+// 다 듣는 데 남은 시간: 지금 곡의 남은 부분과 다음 곡들. 배속이면 그만큼 짧음. 길이를 모르는 곡이 있으면 '넘게'
+function leftText(s) {
+  if (guest() || s.repeat === "one") return ""; const next = [...new Set(queueParts(s).next)].map((i) => s.queue[i]), t = s.index >= 0 ? s.queue[s.index] : null; if (!next.length) return "";
+  const all = s.repeat === "all", ms = next.reduce((n, x) => n + (x.duration_ms || 0), 0) + (t ? Math.max(0, (t.duration_ms || 0) - (all ? 0 : songPos())) : 0);
+  return ms ? `${all ? "한 바퀴" : "남은 시간"} ${listenedText(ms / (s.player.speed || 1))}${next.some((x) => !x.duration_ms) ? " 넘게" : ""}` : "";
+}
+function drawLeft() { const n = $("queue-list").querySelector(".q-left"), text = n && leftText(S.snap); if (n && n.textContent !== text) n.textContent = text; }
 function upCount(s) { return new Set(queueParts(s).next).size; }                 // 앞으로 나올 곡 수. 섞어서 되풀이하면 다음 바퀴의 같은 곡이 목록에 또 있음
 // 대기열 맨 위 칸. 1초마다 불리므로 바뀐 것이 있을 때만 다시 그림
 function nowState(s) {
@@ -755,7 +924,7 @@ function renderQueueNow() {
   const box = $("queue-now"), st = nowState(s), t = cur(); box.hidden = !st; if (!st) { S.queueNowKey = ""; return; }
   const key = [t.id, t.title, t.artist, t.duration_ms, t.cover, t.fmt, COVERS.get(coverKey(t)), st.text].join("|"); if (S.queueNowKey === key) return; S.queueNowKey = key;
   box.classList.toggle("on", st.on);
-  box.replaceChildren(el("div", {class: "qn-head"}, el("span", {class: "eq", "aria-hidden": "true"}, el("i"), el("i"), el("i")), el("b", {text: st.text})),
+  box.replaceChildren(el("div", {class: "qn-head"}, el("span", {class: "eq", "aria-hidden": "true"}, el("i"), el("i"), el("i"), el("i"), el("i")), el("b", {text: st.text})),
     el("ol", {class: "track-list"}, trackRow(t, s.index, true, () => setView("now"))));
 }
 // 왼쪽 메뉴 오른쪽 끝의 작은 글: 앞으로 나올 곡 몇 곡(지금 곡과 지나간 곡은 안 셈), 오늘 들은 시간. 없으면 안 보임
@@ -770,13 +939,13 @@ function renderQueue() {
   if (S.qd?.on) { if (S.qd.order === s.order) { S.qd.late = true; renderQueueNow(); renderNext(); return; } dragEnd(false); toast("그사이 대기열이 바뀌어서 끌던 곡은 그대로 뒀어요."); }      // 끄는 동안에는 줄을 새로 안 만듦. 차례가 바뀌었으면 그만둠
   const f = document.activeElement, held = f && f.classList?.contains("q-grip") && list.contains(f) ? {id: f.dataset.id, n: S.qRow ?? [...list.querySelectorAll(".q-grip")].indexOf(f)} : null; S.qRow = null; const onPast = !!f?.classList?.contains("past-btn") && list.contains(f);
   const mo = MO.Q.shot(list); list.replaceChildren(); renderQueueNow();
-  if (s.index >= 0 && next.length) list.append(el("li", {class: "list-head muted small", text: "다음 곡"}));
-  if (!next.length) list.append(el("li", {class: "muted", text: s.index >= 0 ? "다음에 나올 곡이 없어요." : "대기열이 비어 있어요."}));
+  if (s.index >= 0 && next.length) list.append(el("li", {class: "list-head muted small"}, el("span", {text: "다음 곡"}), el("span", {class: "q-left", title: "지금 곡의 남은 부분까지 더한 시간이에요"})));
+  if (!next.length) list.append(s.index >= 0 || s.queue.length ? el("li", {class: "muted", text: s.index >= 0 ? "다음에 나올 곡이 없어요." : "대기열이 비어 있어요."}) : el("li", {class: "blank-li"}, blank("queue", "아직 고른 곡이 없어요", "여기에 넣은 차례대로 이어서 나와요. 링크는 여러 개를 한 번에 붙여넣어도 돼요.", lead("음악 고르기", {"data-view": "pick"}))));
   const add = (i, first, at) => { const t = s.queue[i], li = trackRow(t, i, false, () => call("play_index", {i}),
     el("span", {class: "row-acts"}, t.auto && i > s.index ? el("span", {class: "badge", text: "연관"}) : null,
-      first ? null : el("button", {class: "btn ghost small", text: "다음에", title: "지금 곡 바로 다음에 재생", onclick: () => call("play_next", {i}).then(() => toast("다음 곡으로 옮겼어요."))}),
+      first ? el("span", {class: "btn ghost small unseen", "aria-hidden": "true", text: "다음에"}) : el("button", {class: "btn ghost small", text: "다음에", title: "지금 곡 바로 다음에 재생", onclick: () => call("play_next", {i}).then(() => toast("다음 곡으로 옮겼어요."))}),
       el("button", {class: "icon-btn small", "aria-label": "빼기", title: "빼기", text: "✕", onclick: () => { MO.Q.mark("drop"); call("remove", {i}); }})));
-    if (at >= 0) { li.dataset.at = at; li.prepend(gripOf(t, at, spots)); } list.append(li); };
+    if (at >= 0) { li.dataset.at = at; li.prepend(gripOf(t, at, spots)); } if (!guest()) { li.dataset.sel = t.id; li.selSong = songOf(t); li.prepend(el("span", {class: "sel-tick", "aria-hidden": "true"})); } list.append(li); };
   const spots = nextSpots(s), at = spots.length > 1; next.forEach((i, n) => add(i, n === 0, at ? spots[n] : -1));
   if (held) { const g = [...list.querySelectorAll(".q-grip")], own = g.map((b, n) => [b, Math.abs(n - held.n)]).filter(([b]) => b.dataset.id === held.id).sort((x, y) => x[1] - y[1])[0]; (own?.[0] || g[Math.min(held.n, g.length - 1)])?.focus({preventScroll: true}); }      // 그 곡의 손잡이를 따라감(두 번 나오면 가까운 쪽)
   if (past.length) {                                                              // 지나간 곡은 한 줄로 접어 둠. 펼친 것은 앱을 켠 동안만 기억
@@ -784,7 +953,7 @@ function renderQueue() {
     list.append(el("li", {class: "list-head past-head"}, b)); if (open) past.forEach((i) => add(i, false, -1)); if (onPast) b.focus({preventScroll: true});
   } else S.pastOpen = false;
   if (mo) MO.play(mo.why, () => MO.Q.land(list, mo));
-  $("queue-clear").hidden = s.queue.length < (s.index >= 0 ? 2 : 1);
+  $("queue-clear").hidden = s.queue.length < (s.index >= 0 ? 2 : 1); $("queue-keep").hidden = guest() || !s.queue.length; if (S.view === "queue") paintSel(); drawLeft();
   renderNext();
 }
 // ---- 대기열 순서 바꾸기: 곡을 끌어서 놓거나, 왼쪽 손잡이에서 위아래 화살표. 자리는 '다음에 나올 순서'(s.next)의 몇 번째인지로 말함: 섞는 중에도 보이는 자리에 그대로 놓이게.
@@ -828,8 +997,11 @@ function dragEnd(drop) {
   if (d.late && !go) renderQueue();
 }
 { const list = $("queue-list"); let busy = "";
+  const pickable = (e) => { const li = e.target.closest("li[data-sel]"); return li && selOn() && (S.sel || (e.ctrlKey || e.metaKey || e.shiftKey) && !e.target.closest("button")) ? li : null; };
+  list.addEventListener("click", (e) => { const li = pickable(e); if (!li || S.qClick && performance.now() - S.qClick < 80) return; e.preventDefault(); e.stopPropagation(); togglePick(li, e.shiftKey); }, true);      // 고르는 동안은 누르면 틀지 않고 고름
+  list.addEventListener("keydown", (e) => { if (e.key !== "Enter" || !S.sel || !e.target.classList.contains("tl-main")) return; e.preventDefault(); togglePick(e.target.closest("li")); });
   list.addEventListener("pointerdown", (e) => {
-    const li = e.target.closest("li[data-at]"), grip = e.target.closest(".q-grip"); if (e.button || !li || S.qd || (!grip && (e.pointerType !== "mouse" || e.target.closest("button")))) return;      // 손가락은 손잡이로만: 나머지는 화면을 굴리는 데 씀
+    const li = e.target.closest("li[data-at]"), grip = e.target.closest(".q-grip"); if (e.button || !li || S.qd || S.sel || (!grip && (e.pointerType !== "mouse" || e.target.closest("button")))) return;      // 손가락은 손잡이로만: 나머지는 화면을 굴리는 데 씀
     S.qd = {li, id: e.pointerId, x: e.clientX, y0: e.clientY, y: e.clientY, on: false};
   });
   window.addEventListener("pointermove", (e) => {
@@ -884,7 +1056,7 @@ function renderModes() {
 // 다음에 정말 나올 순서(대기열 번호). 전체 반복이면 한 바퀴 돌아 처음 곡부터 이어짐
 function nextUp(s) { return Array.isArray(s.next) ? s.next.filter((i) => s.queue[i]) : s.queue.map((_, i) => i).slice(s.index + 1); }
 // 다음 곡: 플레이어 아래. 몇 곡을 어떤 모양으로 보일지는 fitNow가 남는 자리를 보고 정함
-function renderNext() { S.upKey = null; fitNow(); }
+function renderNext() { if (!S.upStay) S.upKey = null; fitNow(); }      // upStay: 설정만 바뀐 것이라 곡은 그대로. 다시 만들면 움직이던 줄이 끊김
 function drawNext(line, count, cols) {
   const s = S.snap; if (!s) return;
   S.drawn = [line, cols]; const rest = nextUp(s), total = upCount(s), tight = $("main").classList.contains("split") && $("up-next").clientHeight < upCards() + UP_FOOT, key = `${line}|${count}|${cols}|${tight}`; if (S.upKey === key) return; S.upKey = key;
@@ -909,7 +1081,8 @@ const PHASE = {starting: "송출 준비 중", queued: "칼리 대기열에서 �
   karly: "칼리가 직접 재생 중", finished: "곡이 끝났어요", denied: "칼리가 받지 않았어요", error: "연결이 끊겼어요"};
 function renderTogether() {
   const tg = S.snap.together, on = !!tg && Object.keys(tg).length > 0, box = $("share-box"), put = (id, x) => { if ($(id).textContent !== x) $(id).textContent = x; };
-  box.hidden = !on; if (!on) { $("tb-more").open = false; return showLive("together", null); }
+  const was = S.tgWas, now = S.tgWas = on ? tg.phase || "error" : "", told = () => { if (was !== undefined) MO.share(was, now); };
+  box.hidden = !on; if (!on) { $("tb-more").open = false; showLive("together", null); return told(); }
   const title = PHASE[tg.phase] || "다 같이 듣기", dot = "dot " + ({live: "live", paused: "warn", queued: "warn", starting: "warn", karly: "warn"}[tg.phase] || "bad"), say = tg.reason || tg.message || "";
   const live = ["live", "paused"].includes(tg.phase), c = tg.carry?.songs || 0;
   put("tb-title", title); $("tb-dot").className = dot;
@@ -919,7 +1092,7 @@ function renderTogether() {
   put("tb-handoff", c ? `칼리에게 ${c + 1}곡 넘기기` : "칼리에게 넘기기"); $("tb-this").hidden = !live || !c; $("tb-handoff").title = c && tg.carry.skips ? `칼리가 열 수 없는 ${tg.carry.skips}곡은 건너뛰어요` : "";
   put("tb-stop", tg.phase === "queued" && S.snap.features?.includes("take_back") ? "내 차례 빼기" : "서버 재생 끝내기");     // 기다리는 중에는 나오던 음악을 멈추지 않음
   $("tb-resend").hidden = !tg.can_resend; $("tb-handoff").hidden = !live;
-  showLive("together", {text: title, full: `${tg.guild_name || "서버"} · ${title}`, dot, bad: say && (tg.can_resend || ["error", "denied"].includes(tg.phase)) ? say : ""});
+  showLive("together", {text: title, full: `${tg.guild_name || "서버"} · ${title}`, dot, bad: say && (tg.can_resend || ["error", "denied"].includes(tg.phase)) ? say : ""}); told();
 }
 // 같이 듣는 두 가지(together: 서버로 송출, party: 고른 사람)가 한 단추와 한 자리를 씀. x가 없으면 그쪽은 끝난 것. bad: 알아야 할 까닭. 칸이 접혀 안 보이면 알림으로 한 번
 S.live = {}; S.liveSaid = {};
@@ -946,6 +1119,7 @@ function openShareBox(on) {
   st.left = `${rail ? r.right + 10 : r.left}px`; st.bottom = `${Math.max(low, $("player").offsetHeight + 8)}px`; st.maxHeight = `${window.innerHeight - Math.max(low, $("player").offsetHeight + 8) - 8}px`;
 }
 function renderConn() {
+  renderSlim();
   const s = S.snap; if (!s) return;
   const st = s.conn.state, me = s.me || {};
   const titles = {online: "칼리에 연결됨", connecting: "칼리에 연결하는 중", offline: "칼리에 연결할 수 없어요", login: "로그인이 필요해요", denied: "쓸 수 없는 계정이에요",
@@ -989,6 +1163,7 @@ function lockLook(a) {
     out: st === "denied"};
 }
 function renderLock() {
+  renderSlim(); renderBeside();
   const on = locked(), a = S.snap?.access, was = S.locked;                       // was: 처음에는 없음
   document.body.classList.toggle("locked", S.locked = on);
   if (!on) { if (was !== false) { $("login-err").textContent = ""; if (was === undefined || S.view === "lock") setView(S.view === "lock" ? "now" : S.view); } return; }
@@ -1224,7 +1399,17 @@ function msgNode(m, report, r) {
 }
 
 // ---------------- 서버별 채팅방(오른쪽 창)과 고른 사람하고만 같이 듣기
-const roomList = () => S.snap?.rooms?.rooms || [];
+const roomList = () => roomSort(S.snap?.rooms?.rooms || [], S.snap?.settings?.room_order);
+// 끌어서 정한 차례(설정 room_order, 서버 번호를 쉼표로). 거기 없는 서버(새로 허가된 서버)는 맨 뒤, 고른 사람끼리의 방은 늘 맨 앞
+function roomSort(rooms, saved) {
+  if (!saved) return rooms; const at = new Map(saved.split(",").map((id, n) => [id, n])), rank = (r) => r.id === "party" ? -1 : at.get(r.id) ?? 1e9;
+  return [...rooms].sort((a, b) => rank(a) - rank(b));
+}
+// 보이는 서버를 ids 차례로 적음. 지금 안 보이는 서버는 적힌 자리에 그대로 둬서, 돌아오면 있던 자리로
+function roomKeep(ids, saved) {
+  const was = [...new Set((saved || "").split(",").filter(Boolean))], here = new Set(ids); let n = 0;
+  return [...was, ...ids.filter((id) => !was.includes(id))].map((id) => here.has(id) ? ids[n++] : id).slice(0, 200).join(",");
+}
 const roomOf = (id) => roomList().find((r) => r.id === id);
 S.unread = {}; S.picks = new Set(); S.pickNames = new Map(); S.roomEls = new Map(); S.roomAsked = new Set();
 // 보고 있는 서버 하나. 고른 적이 없거나 없어진 서버면 첫 서버. 같이 듣기를 시작하면 그 방이 먼저 보이고, 다른 서버를 누르면 그쪽
@@ -1243,7 +1428,7 @@ function takeRoomMsg(m) {
   r.messages.push(m); if (r.messages.length > 200) r.messages.shift();
   S.roomEls.get(m.room)?.at.came(m);
   if (!m.mine && !(asideVisible() && roomNow() === m.room)) S.unread[m.room] = (S.unread[m.room] || 0) + 1;
-  if (!asideVisible() && !m.mine) $("rail-chat-dot").hidden = false;
+  if (!asideVisible() && !m.mine) { $("rail-chat-dot").hidden = false; renderSlim(); }
   renderRooms();
 }
 // 같이 듣기를 연 사람: 고르는 대신 입장을 요청함. 내가 이미 듣는 중이면 표시만
@@ -1329,11 +1514,11 @@ function renderRooms() {
     const inHere = sel.filter((u) => (r.people || []).some((p) => p.user_id === u)).length; c.go.hidden = party || !inHere; c.go.textContent = callLabel(sel);
     chatLine(c.note, muted ? `채팅이 ${new Date(s.rooms.muted_until * 1000).toLocaleString()}까지 막혀 있어요. 듣기는 그대로 돼요.` : party || !S.peopleUp || (r.people || []).length ? "" : "이 서버에는 지금 {앱}를 켠 사람이 없어요.", party ? "같이 듣는 사람끼리만 보이는 채팅이에요" : "");
     c.at.draw(r.messages, (m) => [S.imgGen || 0, !!s.rooms?.marks, muted, S.pop?.id === m.id].join(), (m) => msgNode(m, () => call("report", {msg_id: m.id, room: r.id}), r), party || s.settings?.chat_tip === false ? "아직 나눈 말이 없어요." : CHAT_TIP); c.answer();
-    c.input.disabled = muted; c.input.placeholder = party ? "같이 듣는 사람에게 (글과 링크만)" : `${r.name}에 (글과 링크만)`; c.face.hidden = !(r.emojis || []).length;
+    c.input.disabled = muted; c.input.placeholder = party ? "메시지 보내기" : `${r.name}에 보내기`; c.face.hidden = !(r.emojis || []).length;
     const ek = (r.emojis || []).map((e) => e.id).join() + (S.imgGen || 0);
     if (c.ek !== ek) { c.ek = ek; c.tray.replaceChildren(...[...emojiCodes(r.emojis)].filter(([, e]) => imgSrc(e.img)).map(([code, e]) => el("button", {type: "button", title: `:${code}:`, onclick: () => addEmoji(code, c.input, c.draw)}, el("img", {src: imgSrc(e.img), alt: `:${code}:`})))); }
   }
-  const order = list.map((r) => r.id).join(); if (changed || S.roomOrder !== order) { S.roomOrder = order; const at = document.activeElement, keep = [...S.roomEls.values()].find((c) => c.input === at); for (const r of list) box.append(S.roomEls.get(r.id).root); if (keep) keep.input.focus(); }
+  const order = (s.rooms?.rooms || []).map((r) => r.id).join(); if (changed || S.roomOrder !== order) { S.roomOrder = order; const at = document.activeElement, keep = [...S.roomEls.values()].find((c) => c.input === at); for (const r of list) box.append(S.roomEls.get(r.id).root); if (keep) keep.input.focus(); }      // 하나만 보이므로 아이콘의 차례는 안 따라감(옮기면 읽던 자리가 사라짐)
   if (!$("share-modal").hidden) { renderPartyPick(); renderHear(); }
   if (S.bell && (now !== S.bell || !roomOf(S.bell))) openBell(null);
   checkPop(); tellLooking();
@@ -1370,14 +1555,49 @@ $("s-chat_sound_vol").addEventListener("change", async (e) => { await call("save
 // 맨 위의 서버 아이콘 줄. 고른 서버에는 테두리, 새 글이 있으면 숫자
 function drawRoomBar(list, now) {
   const bar = $("room-bar"), key = JSON.stringify([now, S.imgGen, list.map((r) => [r.id, r.name, r.img, S.unread[r.id] || 0])]); if (S.barKey === key) return;
+  if (S.rd?.on) { if (S.rd.order === list.map((r) => r.id).join()) { S.rd.late = true; return; } S.rd.late = false; tabEnd(false); if (list.length) toast("그사이 서버가 바뀌어서 끌던 아이콘은 그대로 뒀어요."); }      // 끄는 동안의 새 글 숫자와 그림은 놓은 뒤에
   const was = S.barKey && JSON.parse(S.barKey)[0]; S.barKey = key;
   const held = bar.contains(document.activeElement) ? document.activeElement.dataset.room : null;
   bar.replaceChildren(...list.map((r) => { const n = S.unread[r.id] || 0, name = r.id === "party" ? "같이 듣는 사람" : r.name;
-    return el("button", {type: "button", class: "room-tab" + (r.id === now ? " on" : ""), "data-room": r.id, "aria-pressed": String(r.id === now), title: name, "aria-label": `${name}${n ? `, 새 메시지 ${n}개` : ""}`, onclick: () => setRoom(r.id)},
+    return el("button", {type: "button", class: "room-tab" + (r.id === now ? " on" : ""), "data-room": r.id, "data-id": r.id, "aria-pressed": String(r.id === now), title: name, "aria-label": `${name}${n ? `, 새 메시지 ${n}개` : ""}`, onclick: () => setRoom(r.id)},
       el("span", {class: "room-icon"}, avatar({img: r.img, name: r.id === "party" ? "♪" : r.name})), n ? el("span", {class: "room-new", text: n > 99 ? "99+" : String(n)}) : null); }));
   const had = new Map(S.barKey0 || []); S.barKey0 = list.map((r) => [r.id, S.unread[r.id] || 0]); for (const b of bar.children) { const n = S.unread[b.dataset.room] || 0, was = had.get(b.dataset.room); if (n && was !== undefined && n > was) MO.play("badge", () => MO.pop(b.querySelector(".room-new"), !was)); }
   const at = (id) => [...bar.children].find((b) => b.dataset.room === id); if (held) at(held)?.focus({preventScroll: true});
   if (was !== now) at(now)?.scrollIntoView?.({block: "nearest", inline: "nearest"});
+}
+// ---- 서버 아이콘을 끌어서 순서를 바꿈. 하는 일은 다음 곡 카드와 같고(upCell, MO.G), 차례는 이 컴퓨터의 설정에만. 고른 사람끼리의 방은 안 움직임. 손가락은 줄을 굴려야 해서 마우스만
+const tabsOf = () => [...$("room-bar").children].filter((b) => b.dataset.room && b.dataset.room !== "party");
+function moveTab(from, to) {
+  const ids = tabsOf().map((b) => b.dataset.room), bar = $("room-bar"), k = MO.G.shot(bar, "queue"); ids.splice(to, 0, ...ids.splice(from, 1));
+  S.openNow = roomPick(S.openNow ?? S.snap.settings.rooms_open, roomList(), true);      // 고른 적이 없어 첫 서버를 보고 있었어도, 옮긴 뒤에 다른 서버로 안 바뀌게
+  look({room_order: roomKeep(ids, S.snap.settings.room_order), rooms_open: S.openNow}); renderRooms(); if (k) MO.play("queue", () => MO.G.land(bar, k));
+}
+function tabStart(d) {
+  const bar = d.box = $("room-bar"); d.on = true; d.order = roomList().map((r) => r.id).join(); d.li2 = tabsOf(); for (const b of d.li2) { MO.still(b); b.classList.remove("lift"); } d.from = d.to = d.li2.indexOf(d.li); d.cells = d.li2.map((b) => [b.offsetLeft, b.offsetTop, b.offsetWidth, b.offsetHeight]);
+  const c = d.cells[d.from], far = (i, f) => f(...d.cells.map((x) => x[i])) - c[i]; d.lim = [[far(0, Math.min), far(0, Math.max)], [far(1, Math.min), far(1, Math.max)]]; d.left0 = bar.scrollLeft; d.top0 = bar.scrollTop;
+  d.li.classList.add("drag"); document.documentElement.classList.add("dragging-row"); try { bar.setPointerCapture(d.id); } catch {} MO.play("queue", () => MO.G.start(d));
+}
+function tabShow(d) {                                                            // 넘쳐서 굴러가는 줄이면 끝에 가까울 때 굴림
+  d.frame = 0; if (S.rd !== d || !d.on) return; const bar = d.box, r = bar.getBoundingClientRect(), was = bar.scrollLeft + bar.scrollTop, push = (v, a, b) => Math.max(-8, Math.min(8, (v < a + 16 ? v - a - 16 : v > b - 16 ? v - b + 16 : 0) / 3));
+  if (bar.scrollWidth > bar.clientWidth + 6) bar.scrollLeft += push(d.x, r.left, r.right); if (bar.scrollHeight > bar.clientHeight + 6) bar.scrollTop += push(d.y, r.top, r.bottom);
+  d.to = upCell(d.cells, d.x - r.left + bar.scrollLeft, d.y - r.top + bar.scrollTop); if (!d.mo || !MO.play("queue", () => MO.G.show(d))) d.li2.forEach((b, n) => { b.classList.toggle("aim", n === d.to && n !== d.from); b.classList.toggle("after", d.to > d.from); });
+  if (bar.scrollLeft + bar.scrollTop !== was) d.frame = requestAnimationFrame(() => tabShow(d));
+}
+function tabEnd(drop) {
+  const d = S.rd; if (!d) return; S.rd = null; if (d.frame) cancelAnimationFrame(d.frame); if (!d.on) return; document.documentElement.classList.remove("dragging-row"); for (const b of d.li2) b.classList.remove("aim", "after"); S.qClick = performance.now();
+  const go = drop && d.to !== d.from; if (d.mo && !MO.play("queue", () => MO.G.end(d, go))) MO.G.put(d); if (go) moveTab(d.from, d.to); else { d.li.classList.remove("drag"); if (d.late) renderRooms(); }
+}
+{ const bar = $("room-bar");
+  bar.addEventListener("pointerdown", (e) => { const li = e.target.closest(".room-tab"); if (!li || li.dataset.room === "party" || e.button || e.pointerType !== "mouse" || S.rd || tabsOf().length < 2) return; S.rd = {li, room: li.dataset.room, id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false}; });
+  window.addEventListener("pointermove", (e) => { const d = S.rd; if (!d || e.pointerId !== d.id) return; if (!e.buttons) return tabEnd(false); d.x = e.clientX; d.y = e.clientY; if (!d.on) { if (Math.hypot(d.x - d.x0, d.y - d.y0) < 6) return; d.li = tabsOf().find((b) => b.dataset.room === d.room); if (!d.li) { S.rd = null; return; } tabStart(d); } if (!d.frame) d.frame = requestAnimationFrame(() => tabShow(d)); });      // 누르고 있는 사이 새 글이 와서 줄을 다시 그렸으면 같은 서버의 새 아이콘으로
+  window.addEventListener("pointerup", (e) => { const d = S.rd; if (!d || e.pointerId !== d.id) return; if (d.on) { if (d.frame) cancelAnimationFrame(d.frame); d.x = e.clientX; d.y = e.clientY; tabShow(d); } tabEnd(true); });
+  for (const ev of ["pointercancel", "blur"]) window.addEventListener(ev, () => tabEnd(false));
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.rd?.on) { e.preventDefault(); e.stopPropagation(); tabEnd(false); } }, true);
+  bar.addEventListener("click", (e) => { if (S.qClick && performance.now() - S.qClick < 80) { e.preventDefault(); e.stopPropagation(); } S.qClick = 0; }, true); bar.addEventListener("dragstart", (e) => e.preventDefault());      // 끌고 놓은 것은 누른 것이 아님
+  bar.addEventListener("keydown", (e) => {                                      // 화살표는 고르기(아래쪽의 room-bar), Shift와 같이면 순서 바꾸기
+    const step = {ArrowLeft: -1, ArrowRight: 1}[e.key], all = tabsOf(), from = all.indexOf(document.activeElement), to = from + step; if (!e.shiftKey || !step || from < 0 || S.rd?.on) return; e.preventDefault(); if (to < 0 || to >= all.length) return;
+    moveTab(from, to); document.activeElement?.scrollIntoView?.({block: "nearest", inline: "nearest"});
+  });
 }
 // 아이콘 줄 아래의 한 줄: 서버 이름, 얼굴 셋, 몇 명. 누르면 사람들이 펼쳐짐. 접혀 있어도 같이 듣는 중이거나 입장을 요청한 사람은 먼저, 색으로 보임
 function drawRoomLine(c, r, s, party) {
@@ -1450,8 +1670,8 @@ function renderPeople() {
 }
 const FIELD_KEYS = ["device_name", "share_link_template"];                       // 칸마다 저장 버튼
 const ADV_KEYS = ["discord_client_id", "update_url", "download_url"];             // 고급 설정: '고치기'를 눌러야 바뀜
-const CHECK_KEYS = ["video_ok", "show_me", "now_shown", "party_asks", "resume_after_share", "upload_local", "fallback_search", "hear_while_sharing", "presence", "link_previews", "mp3", "discord_start", "auto_update"];   // 누르면 바로 저장
-const LOOK_CHECKS = ["bg_blur", "ticker", "chat_tip", "own_bar"];
+const CHECK_KEYS = ["even", "learn", "video_ok", "show_me", "now_shown", "party_asks", "resume_after_share", "upload_local", "fallback_search", "hear_while_sharing", "presence", "link_previews", "mp3", "discord_start", "auto_update"];   // 누르면 바로 저장
+const LOOK_CHECKS = ["bg_blur", "sky_clock", "ticker", "chat_tip", "own_bar", "moods"];
 const DIRTY = new Set();                                                          // 쓰는 중인 칸은 새 값으로 덮지 않음
 function renderDiscordStart() {             // 디스코드와 함께 열리기: 못 쓰는 앱이면 안 보임. 알림은 답할 때까지 켤 때마다 보임
   const s = S.snap.settings, a = S.snap.app?.autostart;
@@ -1460,8 +1680,9 @@ function renderDiscordStart() {             // 디스코드와 함께 열리기:
   $("discord-tip-text").textContent = a?.mac ? "창은 최소화한 채로, 하던 일을 가리지 않게 열려요. 독의 {앱}를 누르면 창이 나와요. 이 기능을 넣을 때 Mac이 '백그라운드 항목'을 추가했다고 알릴 수 있어요. 설정에서 언제든 꺼요."
     : "창은 띄우지 않고, 작업표시줄 오른쪽의 작은 아이콘으로 열려요. 안 보이면 ^ 안에 있고, 누르면 창이 나와요. 설정에서 언제든 꺼요.";
 }
+const drawThemes = () => { if (typeof THEMES !== "undefined") THEMES.draw(); };
 function renderSettings() {
-  const s = S.snap.settings; if (!s) return;
+  const s = S.snap.settings; if (!s) return; drawThemes();
   renderDiscordStart(); $("presence-row").hidden = !s.discord_client_id;      // 앱 ID가 없으면 켤 수 없는 것이라 안 보임
   for (const k of FIELD_KEYS) if (!DIRTY.has(k)) $(`s-${k}`).value = s[k] || "";
   for (const k of [...CHECK_KEYS, ...LOOK_CHECKS]) $(`s-${k}`).checked = !!s[k];
@@ -1474,9 +1695,9 @@ function renderSettings() {
   showFade();
   $("again-row").hidden = !s.logged_in; $("adv-undo").hidden = !s.gate_before?.url; if (locked()) renderLock();
   for (const b of document.querySelectorAll(".seg button[data-mode]")) b.classList.toggle("on", b.dataset.mode === (s.bg_mode || "default"));
-  $("bg-color-row").hidden = s.bg_mode !== "color"; $("bg-image-row").hidden = s.bg_mode !== "image";
+  renderSkies(s); $("bg-color-row").hidden = s.bg_mode !== "color"; $("bg-image-row").hidden = s.bg_mode !== "image";
   if (s.bg_mode === "color") renderSwatches("bg-color-row", COLORS, s.bg_color, "배경 색", (c) => ({bg_mode: "color", bg_color: c}));
-  renderTaste(s); const bar = S.snap.app?.bar ?? null; $("own-bar-row").hidden = bar === null; $("own-bar-why").hidden = !(bar === false && s.own_bar);
+  renderTaste(s); renderLearn(); const bar = S.snap.app?.bar ?? null; $("own-bar-row").hidden = bar === null; $("own-bar-why").hidden = !(bar === false && s.own_bar);
   const pressed = (row, now) => { for (const b of document.querySelectorAll(`${row} button`)) { const on = b.dataset.to === now; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } };
   renderBell(); if (!DIRTY.has("chat_sound_vol")) { const v = Math.round((s.chat_sound_vol ?? .4) * 100); $("s-chat_sound_vol").value = v; $("chime-num").textContent = `${v}%`; } $("chime-old").hidden = !(S.snap.conn?.state === "online" && !S.snap.rooms?.marks);
   $("mini-row").hidden = !S.snap.app?.mini; pressed("#mini-row", s.mini_size || "small"); pressed("#close-row", s.close_to || ""); pressed("#route-row", ["2", "3"].includes(s.yt_route) ? s.yt_route : "1");
@@ -1552,7 +1773,7 @@ const isColor = (c) => /^#[0-9a-f]{6}$/i.test(c || "");
 // 지금 쓸 포인트 색. 빈 값이면 처음의 보라
 function accentNow(s) { return s.accent === "cover" ? S.tint || "" : isColor(s.accent) ? s.accent.toLowerCase() : ""; }
 // 곡이 바뀌어도 새 커버가 다 읽힐 때까지는 앞 색 그대로(곡이 겹치는 동안 깜빡이지 않게). 커버가 끝내 없으면 처음의 색으로
-function setTint(c) { clearTimeout(S.tintT); S.tintT = 0; if (S.tint === c) return; S.tint = c; if (S.snap?.settings?.accent === "cover") applyLook(); }
+function setTint(c) { clearTimeout(S.tintT); S.tintT = 0; if (S.tint === c) return; S.tint = c; const st = document.documentElement.style; c ? st.setProperty("--tint", c) : st.removeProperty("--tint"); if ((S.look || S.snap?.settings)?.accent === "cover") applyLook(); else applyFine(); }
 function noTint() { if (!S.tintT) S.tintT = setTimeout(() => setTint(""), 2500); }
 
 // 사진 위: 어두운 막을 덮고 글씨를 밝게. 막의 세기는 사진 밝기(0~255)로 정함
@@ -1562,33 +1783,125 @@ const OVER_IMAGE = {"--side": "rgba(10,10,13,.62)", "--aside": "rgba(10,10,13,.5
 // 사진 위에서 가장 밝은 자리(#c4c1d0 글씨가 겨우 4.5인 밝기)를 바탕으로 봄
 function overImage(pt) { if (!pt) return OVER_IMAGE; const a = accentOn(pt, ["#515158"]); return {...OVER_IMAGE, "--accent": a.fill, "--accent-ink": a.ink, "--accent-text": a.text, "--tag": mix(pt, "#16161c", 0.74), "--tag-ink": "#ffffff"}; }
 const shadeFor = (bright) => Math.max(0.35, Math.min(0.8, (bright - 72) / Math.max(1, bright - 16)));
-const LOOK_VARS = [...new Set([...Object.keys(palette("#000000")), ...Object.keys(overImage("#000000")), ...Object.keys(accentVars("#000000")), "--shade", "--bg-img"])];
+const LOOK_VARS = [...new Set([...Object.keys(palette("#000000")), ...Object.keys(overImage("#000000")), ...Object.keys(accentVars("#000000")), "--shade", "--bg-img", "--ly", "--bad-text"])];
+// ---- 플레이리스트의 분위기: 그 목록에서 튼 곡이 나오는 동안 내 설정 위에 덮어 보임(설정은 안 고침). 화면을 고르는 곳에서는 내 화면 그대로
+function moodHome() {
+  const s = S.snap; if (!s?.settings) return ""; if (S.moodSee && S.view === "pick" && S.pickTab === "pl") return S.moodSee; if (s.settings.moods === false || ["settings", "fine", "arrange", "lock"].includes(S.view)) return "";
+  const t = cur(), m = t?.home && !t.auto && !guest() && s.moods?.[t.home]; return m && (m.bg || m.accent) ? t.home : "";
+}
+function moodName() { const h = moodHome(); return h && h === cur()?.home ? allLists().find((p) => `${p.where}|${p.id}` === h)?.title || "" : ""; }
+function moodLook() {
+  const h = moodHome(), m = h && S.snap.moods?.[h]; if (!m) return null;
+  return {...(m.bg === "cover" ? {bg_mode: "image", bg_image: m.pic, bg_shade: m.shade, bg_blur: true, bg_url: `/mood?home=${encodeURIComponent(h)}&k=${encodeURIComponent(KEY)}&v=${encodeURIComponent(m.pic)}`} : m.bg ? {bg_mode: "color", bg_color: m.bg} : {}), ...(m.accent ? {accent: m.accent} : {})};
+}
+// 달라졌을 때만 다시 칠함. 곡을 빠르게 넘기면 마지막 곡의 것만. 색은 0.6초에 바뀜(움직임을 끄면 바로)
+function moodCheck(now) {
+  clearTimeout(S.moodT); const go = () => { const key = JSON.stringify(moodLook()); if ((S.moodKey ?? "null") === key || !S.snap?.settings) return; const c = document.documentElement.classList; if (MO.level()) { c.add("mooding"); clearTimeout(S.moodEnd); S.moodEnd = setTimeout(() => c.remove("mooding"), 700); } applyLook(); };
+  if (now) go(); else S.moodT = setTimeout(go, 300);
+}
 function applyLook(preview) {                                                         // preview: 색 창에서 고르는 동안 저장하지 않고 보여 줄 값
-  if (!S.snap?.settings) return;
-  const s = {...S.snap.settings, ...preview}, color = s.bg_color, mode = s.bg_mode, pt = accentNow(s), st = document.documentElement.style;
-  const img = mode === "image" && s.bg_image, vars = img ? {...overImage(pt), "--shade": String(s.bg_shade ?? 0.7), "--bg-img": `url("/background?k=${encodeURIComponent(KEY)}&v=${encodeURIComponent(s.bg_image)}")`}
-    : mode === "color" && isColor(color) ? palette(color, pt) : {};
+  if (!S.snap?.settings || MO.wash.now) return; applyMenu();                                      // 바뀌기 전 화면을 찍는 짧은 동안: 찍고 나서 부름
+  const mood = moodLook(); S.moodKey = JSON.stringify(mood); const s = S.look = Object.assign(Object.create(S.snap.settings), mood, preview), color = s.bg_color, mode = s.bg_mode, pt = accentNow(s), st = document.documentElement.style;
+  const sky = mode === "sky" ? SKY.now(s) : null, img = mode === "image" && s.bg_image, vars = img ? {...overImage(pt), "--shade": String(s.bg_shade ?? 0.7), "--bg-img": `url("${s.bg_url || `/background?k=${encodeURIComponent(KEY)}&v=${encodeURIComponent(s.bg_image)}`}")`}
+    : sky ? SKY.vars(sky, pt) : mode === "color" && isColor(color) ? palette(color, pt) : {};
   Object.assign(vars, accentVars(pt));
   for (const k of LOOK_VARS) if (k in vars) st.setProperty(k, vars[k]); else st.removeProperty(k);
   st.colorScheme = !img && vars["--text"] && lum(vars["--text"]) < 0.2 ? "light" : "dark";      // 스크롤 막대의 색
-  showGlow(); $("bg").hidden = !img; $("bg").classList.toggle("blur", !!s.bg_blur); applyTaste();
-  applyPanels(); if (!preview) applyBar(vars, img);
+  document.documentElement.classList.toggle("light", st.colorScheme === "light");
+  showGlow(); $("bg").hidden = !img; $("bg").classList.toggle("blur", !!s.bg_blur); if (sky || S.sky) { S.sky = !!sky; document.documentElement.classList.toggle("over-sky", !!sky); SKY.show(sky, sky && s.sky_clock); } applyTaste(); applyFine(s);
+  applyPanels(); if (!preview) applyBar(vars, img, sky && SKY.bar(sky));
 }
 // 줄을 끄고 있어도 색은 알려 줌: 작업표시줄의 작은 플레이어와 메뉴가 씀
 // 맨 위 줄: 창에 직접 그려서(frame.py) 이 화면에는 없음. 여기서는 색만 알려 주고, 그 줄에 이름이 있으니 왼쪽 위의 이름을 뺌
-function applyBar(vars, img) {
-  const bar = S.snap.app?.bar, on = bar === true, tells = typeof bar === "boolean", c = document.documentElement.classList; c.toggle("own-bar", on); c.toggle("over-image", !!img);
-  const look = `${img ? "#121217" : vars["--side"] || "#0a0a0d"} ${vars["--text"] && !img ? vars["--text"] : "#eceaf2"}`;
+function applyBar(vars, img, sky) {
+  const bar = S.snap.app?.bar, on = bar === true, tells = typeof bar === "boolean", c = document.documentElement.classList; c.toggle("own-bar", on); c.toggle("over-image", !!img || !!sky);
+  let look = `${img ? "#121217" : sky || vars["--side"] || "#0a0a0d"} ${vars["--text"] && !img ? vars["--text"] : "#eceaf2"}`;
+  if (sky && S.bar && near6(S.bar, look)) look = S.bar;      // 시간 따라 조금씩 바뀌는 동안 1분마다 창에 알리고 저장하지 않게, 눈에 보일 만큼 달라졌을 때만
   if (tells && S.bar !== look && /^#[0-9a-f]{6} #[0-9a-f]{6}$/i.test(look)) { const [bg, fg] = look.split(" "); call("window_bar", {bg, fg}); }
   S.bar = tells ? look : "";
 }
-function look(changes) { Object.assign(S.snap.settings, changes); applyLook(); renderSettings(); renderUpdate(); if ("chat_tip" in changes) { renderChat(); renderRooms(); } return call("set_look", {changes}); }
+function near6(a, b) { const [x, y] = [a, b].map((v) => v.split(" ").flatMap(rgb)); return x.every((v, i) => Math.abs(v - y[i]) < 4); }
+function look(changes) { Object.assign(S.snap.settings, changes); const put = () => { applyLook(); renderSettings(); renderUpdate(); if (S.view === "fine") FINER.values(); }; if (!MO.theme(changes, put)) put(); if ("chat_tip" in changes) { renderChat(); renderRooms(); } return call("set_look", {changes}); }
+
+// ---- 메뉴와 칸 옮기기. 순서는 이름의 목록으로만 적음(메뉴의 생김새가 바뀌어도 같은 순서를 씀)
+const MENUS = {menu: ["now", "find", "pick", "queue", "mine", "library"], tabs: ["fav", "pl", "recent", "today", "genre", "chart"]};
+const NAMED = {now: "지금 듣는 곡", find: "검색", pick: "음악 고르기", queue: "대기열", mine: "내 기록", library: "내 음악 폴더", fav: "즐겨찾기", pl: "플레이리스트", recent: "최근", today: "추천곡", genre: "장르", chart: "인기차트"};
+// 적힌 순서 → [{name, off}]. 모르는 이름은 버리고, 적히지 않은 이름(새 버전에서 생긴 메뉴)은 처음 순서에서 바로 앞에 있던 것 뒤에 보이게
+function ordered(kind, text = S.snap?.settings?.[kind] || "") {
+  const all = MENUS[kind], out = []; for (const x of String(text).split(",")) { const name = x.replace(/^-/, ""); if (all.includes(name) && !out.some((o) => o.name === name)) out.push({name, off: x[0] === "-"}); }
+  all.forEach((name, i) => { if (out.some((o) => o.name === name)) return; const at = all.slice(0, i).reverse().map((p) => out.findIndex((o) => o.name === p)).find((k) => k >= 0); out.splice(at === undefined ? 0 : at + 1, 0, {name, off: false}); });
+  if (kind === "tabs" && out.every((o) => o.off)) out[0].off = false; return out;
+}
+const orderText = (rows, kind) => { const t = rows.map((r) => (r.off ? "-" : "") + r.name).join(); return t === MENUS[kind].join() ? "" : t; }, partOff = (name) => String(S.snap?.settings?.parts_off || "").split(",").includes(name);
+function applyMenu() {
+  const s = S.snap?.settings; if (!s) return; const key = [s.menu, s.tabs, s.parts_off].join("|"); if ((S.menuKey ??= "||") !== key) {
+    S.menuKey = key; const menu = ordered("menu"), node = (n) => document.querySelector(`.nav-item[data-view="${n}"]`), end = node("settings"), head = document.querySelector("#side-list .nav-head"), own = menu.some((r, i) => r.name !== MENUS.menu[i]);
+    if (end && head) { for (const r of menu) { const b = node(r.name); if (r.name === "mine" && !own) end.before(head); end.before(b); b.hidden = r.off; } head.hidden = own || menu.slice(4).every((r) => r.off); }
+    for (const r of ordered("tabs")) { const b = document.querySelector(`#pick-tabs [data-pick="${r.name}"]`); if (b) { b.parentNode.append(b); b.hidden = r.off; } }
+    $("nav-mine").classList.toggle("off", partOff("today")); const open = ordered("tabs").filter((r) => !r.off); if (S.pickTab && !open.some((r) => r.name === S.pickTab)) { S.pickTab = open[0].name; renderPick(); } S.fitKey = "";
+  }
+  const side = ["left", "off"].includes(s.chat_side) ? s.chat_side : "right", sh = $("shell"); sh.classList.toggle("chat-left", side === "left"); sh.classList.toggle("chat-off", side === "off");
+}
+const firstTab = () => ordered("tabs").find((r) => !r.off).name;
+const EYE = ['<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16M10 5.3A9.6 9.6 0 0 1 12 5c5.5 0 9 7 9 7a16 16 0 0 1-2.9 3.7M6.6 7.4A16 16 0 0 0 3 12s3.500 7 9 7a9 9 0 0 0 4-.9M9.900 9.900a3 3 0 0 0 4.200 4.200"/></svg>', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.500-7 9-7 9 7 9 7-3.500 7-9 7-9-7-9-7z"/><circle cx="12" cy="12" r="3"/></svg>'];
+function renderArrange() {
+  if (S.view !== "arrange" || !S.snap || S.arr) return; const s = S.snap.settings;
+  for (const kind of ["menu", "tabs"]) {
+    const rows = ordered(kind), box = $(`arr-${kind}`), save = (r) => { look({[kind]: orderText(r, kind)}); renderArrange(); };
+    redraw(box, (b) => b.append(...rows.map((r, i) => {
+      const grip = el("button", {class: "q-grip", type: "button", "data-fk": `g|${r.name}`, title: "끌어서 순서 바꾸기 (위아래 화살표로도 돼요)", "aria-label": `${NAMED[r.name]}, ${rows.length}개 중 ${i + 1}번째. 위아래 화살표로 순서 바꾸기`}), eye = el("button", {class: "icon-btn eye", type: "button", "data-fk": `e|${r.name}`, "aria-pressed": String(!r.off), "aria-label": `${NAMED[r.name]} 보이기`, title: r.off ? "누르면 보여요" : "누르면 숨겨요"}); grip.innerHTML = GRIP; eye.innerHTML = EYE[r.off ? 0 : 1];
+      eye.addEventListener("click", () => { if (kind === "tabs" && !r.off && rows.filter((x) => !x.off).length < 2) return toast("탭은 하나는 보여야 해요."); save(rows.map((x) => x === r ? {...x, off: !x.off} : x)); });
+      grip.addEventListener("keydown", (e) => { const d = {ArrowUp: -1, ArrowDown: 1}[e.key]; if (!d || !rows[i + d]) return; e.preventDefault(); const n = [...rows]; n.splice(i, 1); n.splice(i + d, 0, r); save(n); });
+      const li = el("li", {class: r.off ? "off" : "", "data-name": r.name}, grip, el("span", {class: "arr-name", text: NAMED[r.name]}), eye); grip.addEventListener("pointerdown", (e) => dragArrange(e, li, (names) => save(names.map((n) => rows.find((x) => x.name === n))))); return li;
+    })));
+  }
+  for (const b of document.querySelectorAll("[data-side]")) { const on = b.dataset.side === (s.chat_side || "right"); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } $("side-note").hidden = s.chat_side !== "off";
+  for (const c of document.querySelectorAll("[data-part]")) c.checked = c.dataset.part === "ticker" ? s.ticker !== false : !partOff(c.dataset.part);
+}
+// 잡은 줄은 손을 따라오고, 옆 줄의 가운데를 넘으면 자리를 바꿈(옆 줄을 옮김: 잡은 줄을 뺐다 넣으면 마우스를 놓침). 놓을 때 한 번만 저장. Esc나 끊김이면 처음 자리로
+function dragArrange(e, li, done) {
+  if (e.button || S.arr) return; e.preventDefault(); const box = li.parentNode, was = [...box.children], grip = e.currentTarget, a = S.arr = {y: e.clientY}; li.classList.add("lift"); grip.setPointerCapture?.(e.pointerId); grip.focus();
+  const put = (y) => { li.style.translate = `0 ${y}px`; }, top = () => li.offsetTop;
+  const move = (ev) => {
+    let d = ev.clientY - a.y; for (;;) { const up = li.previousElementSibling, down = li.nextElementSibling, h = li.offsetHeight, n = d < 0 && up && -d > (top() - up.offsetTop) / 2 ? up : d > 0 && down && d > (down.offsetTop - top()) / 2 ? down : null; if (!n) break; const t0 = top(), n0 = n.offsetTop; if (n === up) li.after(up); else li.before(down); a.y += top() - t0; d = ev.clientY - a.y; const by = n0 - n.offsetTop; MO.play("drop", () => MO.nudge(n, by)); if (!h) break; }
+    const lim = box.getBoundingClientRect(), hi = -top() - 8, lo = box.offsetHeight - top() - li.offsetHeight + 8; put(Math.max(hi, Math.min(lo, d))); if (!lim.height) put(0);
+  };
+  const end = (ev) => {
+    for (const [k, f] of [["pointermove", move], ["pointerup", end], ["pointercancel", end], ["lostpointercapture", end]]) grip.removeEventListener(k, f); document.removeEventListener("keydown", esc, true); if (!S.arr) return; S.arr = null;
+    li.classList.remove("lift"); const y = parseFloat(li.style.translate.split(" ")[1]) || 0; li.style.translate = ""; if (ev.type !== "pointerup") { box.replaceChildren(...was); return renderArrange(); }
+    MO.play("drop", () => MO.nudge(li, y)); const now = [...box.children]; if (now.some((x, i) => x !== was[i])) { const names = now.map((x) => x.dataset.name); setTimeout(() => done(names), MO.on("drop") ? 220 : 0); }
+  };
+  const esc = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); end(ev); } };
+  for (const [k, f] of [["pointermove", move], ["pointerup", end], ["pointercancel", end], ["lostpointercapture", end]]) grip.addEventListener(k, f); document.addEventListener("keydown", esc, true);
+}
+document.addEventListener("click", (e) => { const b = e.target.closest?.("[data-side]"); if (b) { look({chat_side: b.dataset.side}); renderArrange(); } });
+document.addEventListener("change", (e) => {
+  const k = e.target.dataset?.part; if (!k) return; if (k === "ticker") look({ticker: e.target.checked}); else { const off = String(S.snap.settings.parts_off || "").split(",").filter((x) => x && x !== k); if (!e.target.checked) off.push(k); look({parts_off: off.join()}); } renderArrange();
+});
+$("side-list").addEventListener("contextmenu", (e) => { if (!e.target.closest(".nav-item") || locked()) return; e.preventDefault(); setView("arrange"); });
+const ARRANGE_START = {menu: "", tabs: "", parts_off: "", chat_side: "right"};
 
 // ---- 취향: 포인트 색, 재생 화면 모양, 움직임, 글자 크기. 값이 이상하면 처음 모양으로
 const TASTE = {now_shape: ["record", "square", "cover"], motion: ["normal", "off", "more"], title_size: ["m", "s", "l", "xl"], lyric_size: ["m", "s", "l", "xl"], app_icon: ["violet", "pink", "bright"]};      // 맨 앞이 처음 값
 const SIZES = {s: 0.85, m: 1, l: 1.2, xl: 1.45};
-const LOOK_START = {bg_mode: "default", accent: "", now_shape: "record", motion: "normal", title_size: "m", lyric_size: "m", app_icon: "violet", up_split: 0, up_look: "cards", chat_tip: true, own_bar: true};
+const LOOK_START = {bg_mode: "default", sky_clock: false, accent: "", now_shape: "record", motion: "normal", title_size: "m", lyric_size: "m", app_icon: "violet", up_split: 0, up_look: "cards", chat_tip: true, own_bar: true, fine: {}, motion_off: "", ...ARRANGE_START};
 function taste(key, s = S.snap?.settings || {}) { return TASTE[key].includes(s[key]) ? s[key] : TASTE[key][0]; }
+// ---- 세밀하게: 모서리, 줄 간격, 테두리, 빛, 움직임의 빠르기와 튕김, 레코드와 막대. 처음 값과 다른 것만 fine에 적힘. [가장 작은, 가장 큰, 한 칸, 처음]. 범위는 core.py의 FINE과 같음
+const FINE = {r: [0, 200, 10, 100], row: [40, 64, 2, 48], bw: [0, 2.5, .5, 1], glow: [0, 150, 10, 100], speed: [.5, 2, .1, 1], spring: [0, 150, 10, 100], turn: [4, 30, 1, 9]};
+const FINE_PICK = {vinyl: ["", "accent", "cover"], groove: ["heard", "fine", "wide", "smooth"], bars: ["square", "round", "dots"], nb: ["3", "4", "5"]};      // 맨 앞이 처음. 판 색(vinyl)은 #색도 됨
+const fineStart = (k, s = S.snap?.settings || {}) => k === "spring" && taste("motion", s) === "more" ? 150 : FINE[k] ? FINE[k][3] : FINE_PICK[k][0];
+function fineOf(s = S.snap?.settings || {}) {
+  const f = s.fine && typeof s.fine === "object" ? s.fine : {}, out = {}; for (const [k, [lo, hi]] of Object.entries(FINE)) out[k] = typeof f[k] === "number" && f[k] >= lo && f[k] <= hi ? f[k] : fineStart(k, s);
+  for (const [k, all] of Object.entries(FINE_PICK)) out[k] = all.includes(f[k]) || k === "vinyl" && isColor(f[k]) ? f[k] : all[0]; return out;
+}
+const without = (...ks) => Object.fromEntries(Object.entries(S.snap?.settings?.fine || {}).filter(([k]) => !ks.includes(k)));
+const vinylOf = (f, s) => f.vinyl === "accent" ? accentNow(s) || "#a78bfa" : f.vinyl === "cover" ? S.tint || "" : f.vinyl;      // 앨범 색은 커버가 없으면 검정
+function applyFine(s = S.look || S.snap?.settings) {
+  if (!s) return; const f = fineOf(s), disc = vinylOf(f, s), key = JSON.stringify([f, disc]); if (S.fineKey === key || S.fineKey === undefined && key === JSON.stringify([fineOf({}), ""])) return; S.fineKey = key;
+  const root = document.documentElement, st = root.style, put = (k, v, d) => v === d ? st.removeProperty(k) : st.setProperty(k, v);
+  put("--r", f.r / 100, 1); put("--bw", `${f.bw}px`, "1px"); put("--row", `${f.row}px`, "48px"); put("--sp", f.speed, 1); put("--turn", `${f.turn}s`, "9s"); put("--disc", disc, ""); put("--disc-ink", disc && lum(disc) > .35 ? "#17171d" : "#ffffff", "#ffffff"); root.dataset.bars = f.bars; root.dataset.nb = f.nb;
+  $("cover").classList.toggle("dyed", !!disc); press(f.groove, !!disc); MO.tune({sp: f.speed, z: f.spring, r: f.r / 100, heard: f.groove === "heard", deg: 360 / f.turn}); if (S.glowK !== f.glow) { S.glowK = f.glow; spreadGlow(); } S.fitKey = S.autoKey = ""; fitNow();
+}
 function applyTaste() {
   document.documentElement.dataset.motion = taste("motion"); $("main").dataset.shape = taste("now_shape"); MO.look();
   const v = $("view-now").style, ls = SIZES[taste("lyric_size")]; v.setProperty("--ls", ls); $("view-lyrics").style.setProperty("--ls", ls); if (S.ls !== ls) { S.ls = ls; S.autoKey = ""; fitLyrics(); }
@@ -1615,6 +1928,13 @@ function renderSwatches(id, colors, now, name, changes) {                       
   for (const b of box.querySelectorAll("button")) b.classList.toggle("on", b.dataset.color === now);
   if (now && document.activeElement !== PICKED[id]) PICKED[id].value = now;
 }
+// 하늘 고르기: 작은 그림은 처음 펼칠 때 한 번만 그림. 시간 따라 바뀌는 동안에는 고른 표시가 없고, 하나를 고르면 거기서 멈춤
+function renderSkies(s) {
+  const on = s.bg_mode === "sky", box = $("skies"); $("sky-row").hidden = !on; if (!on) return;
+  if (!S.skies) { S.skies = SKY.SKIES.map((k) => { const cv = el("canvas", {"aria-hidden": "true"}), b = el("button", {onclick: () => look({bg_mode: "sky", sky: k.id, sky_clock: false})}, cv, k.name); SKY.paint(cv, k, 208, 128, 2, 112); b.dataset.sky = k.id; box.append(b); return b; }); }
+  for (const b of S.skies) { const me = !s.sky_clock && b.dataset.sky === SKY.get(s.sky).id; b.classList.toggle("on", me); b.setAttribute("aria-pressed", String(me)); }
+  $("sky-note").hidden = !s.sky_clock;
+}
 async function useImage(file) {
   if (!file) return;
   try {
@@ -1635,12 +1955,12 @@ async function useImage(file) {
 }
 
 // 창 접기: 고른 대로 두되, 가운데 칸이 너무 좁아지면 저절로 접음(고른 값은 그대로 기억)
-const SIDE_W = 224, SIDE_RAIL = 56, ASIDE_W = 300, ASIDE_RAIL = 44, MAIN_MIN = 440;
+const SLIM = 480, SIDE_W = 224, SIDE_RAIL = 56, ASIDE_W = 300, ASIDE_RAIL = 44, MAIN_MIN = 440;
 function panels(w, wantSide, wantAside) {
   const side = wantSide && w - SIDE_W - ASIDE_RAIL >= MAIN_MIN;
   return {side, aside: wantAside && w - (side ? SIDE_W : SIDE_RAIL) - ASIDE_W >= MAIN_MIN};
 }
-function wants() { const s = S.snap?.settings || {}; return [s.side_open !== false, s.aside_open !== false]; }
+function wants() { const s = S.snap?.settings || {}; return [s.side_open !== false, s.aside_open !== false && s.chat_side !== "off"]; }
 function asideVisible() { return !!S.panels?.aside || S.peek === "aside"; }
 function applyPanels() {
   const w = window.innerWidth, sh = $("shell"), [ws, wa] = wants(), p = S.panels = panels(w, ws, wa);
@@ -1649,9 +1969,25 @@ function applyPanels() {
   sh.classList.toggle("aside-rail", !p.aside && S.peek !== "aside"); sh.classList.toggle("aside-peek", S.peek === "aside");
   const t = p.side || S.peek === "side" ? "메뉴 접기" : "메뉴 펼치기"; $("side-fold").title = t; $("side-fold").setAttribute("aria-label", t);
   if (asideVisible()) { $("rail-chat-dot").hidden = true; const up = [roomNow()].filter((i) => S.unread[i]); if (up.length) { for (const i of up) delete S.unread[i]; renderRooms(); } }
-  if (S.boxOpen) openShareBox(false); if (S.bell && !asideVisible()) openBell(null); tellLooking(); fitSide(); fitNow();
+  renderSlim(); if (S.boxOpen) openShareBox(false); if (S.bell && !asideVisible()) openBell(null); tellLooking(); fitSide(); fitNow();
 }
-function togglePanel(name) {
+// 디스코드 옆 좁은 창(너비 480 밑): 메뉴는 재생바 위에 앞의 네 개와 '더 보기'. 나머지와 연결 칸, 채팅은 더 보기 안에
+const NAV_SHORT = {now: "듣는 곡", pick: "고르기", mine: "기록", library: "폴더", lock: "로그인"};
+function renderSlim() {
+  const box = $("slim-nav"), on = window.innerWidth < SLIM; box.hidden = !on; if (!on) return;
+  const names = locked() ? ["lock", "settings"] : ordered("menu").filter((r) => !r.off).slice(0, 4).map((r) => r.name), at = S.view === "lyrics" ? "now" : S.view, live = !locked() && (S.snap?.together || S.snap?.party?.role), dot = live ? "live" : !locked() && !$("rail-chat-dot").hidden ? "news" : "";
+  const key = [names, at, S.peek === "side", dot].join("|"); if (S.slimKey === key) return; S.slimKey = key;
+  const tab = (name, label, svg, more) => { const b = el("button", {type: "button", class: `slim-tab ${more.on ? "on" : ""}`, "data-fk": `slim|${name}`, ...more.attrs}); b.append(svg, el("span", {text: label})); return b; };
+  redraw(box, (x) => { for (const n of names) { const from = document.querySelector(`.nav-item[data-view="${n}"]`); x.append(tab(n, NAV_SHORT[n] || NAMED[n] || "설정", from.querySelector("svg").cloneNode(true), {on: at === n, attrs: {"data-view": n, title: NAMED[n] || from.title, "aria-current": at === n ? "page" : undefined}})); }
+    const m = lineIcon("M5 7h14M5 12h14M5 17h14"), b = tab("more", "더 보기", m, {on: !names.includes(at) || S.peek === "side", attrs: {"data-act": "slim_more", "aria-expanded": String(S.peek === "side"), title: live ? "더 보기. 송출하거나 같이 듣는 중" : "더 보기"}}); if (dot) b.append(el("i", {class: `slim-dot ${dot}`, "aria-hidden": "true"})); x.append(b); });
+}
+// 디스코드 옆에 붙이기: 되는 컴퓨터에서만 보임
+function renderBeside() {
+  const b = S.snap?.app?.beside, small = !!b?.small; $("more-beside").hidden = !b; $("more-beside-t").textContent = small ? "원래 크기로" : "디스코드 옆에 붙이기"; $("more-beside-s").textContent = b?.on ? "디스코드를 따라다니는 중" : small ? "" : "좁은 창으로 따라다녀요";
+  $("slim-beside").hidden = !small; $("slim-again").hidden = !small || b.on; $("beside-row").hidden = !b; $("beside-btn").textContent = small ? "원래 크기로" : "디스코드 옆에 붙이기";
+}
+function togglePanel(name) { const was = MO.folding(); turnPanel(name); MO.folded(was); }
+function turnPanel(name) {
   const [ws, wa] = wants(), key = `${name}_open`;
   if (S.peek === name) S.peek = null;
   else if (S.panels[name]) { look({[key]: false}); return; }
@@ -1684,12 +2020,20 @@ const coverOnly = () => taste("now_shape") === "cover";
 // 제목 크기: 고른 크기가 자리에 안 들어가면 들어갈 때까지만 줄임
 function fitTitle(v, room) { let t = SIZES[taste("title_size")]; for (;;) { v.style.setProperty("--ts", t); if (t <= 1 || $("np-info").offsetHeight <= room) return; t = Math.max(1, Math.round((t - 0.1) * 100) / 100); } }
 function restOf(v, gap) { let used = 0; for (const c of v.children) if (c.id !== "now-top" && c.id !== "up-next" && c.offsetHeight) used += c.offsetHeight + gap; return used; }      // 가사가 쓰는 높이
+// 가사는 자리가 되면 세 줄. 낮은 창에서 레코드가 자리를 다 쓰면 레코드를 5분의 4쯤까지 줄여서 세 줄을 보이고, 그래도 안 되는 아주 작은 창만 한 줄(ly1). size(): 지금 모습의 레코드 크기, 자리가 모자라면 0
+function lyLines(m, shape, size) {
+  m.classList.remove("ly1"); if (!shape.low || shape.tiny || $("lyrics").hidden) return;
+  const three = size(); m.classList.add("ly1"); if (three && three >= size() * 0.76) m.classList.remove("ly1");
+}
 function fitAuto(m, v, n, low = Infinity) {
+  $("up-next").hidden = partOff("next"); const keep = partOff("next") ? 0 : UP_LINE + ((parseFloat(getComputedStyle(v).rowGap) || 0));
   const root = v.style, W = m.clientWidth, H = m.clientHeight + $("player").offsetHeight, shape = nowShape(W, Math.min(H, low)), wide = grow(W, H), k = Math.min(wide, grow(W, Math.min(H, low))), nowW = wide > 1 ? Math.round(900 * wide) : 0;
   m.classList.remove("roomy", "split"); setShape(m, shape, k); root.setProperty("--now-w", nowW ? `${nowW}px` : "none");
-  const gap = parseFloat(getComputedStyle(v).rowGap) || 0, used = restOf(v, gap) + UP_LINE + gap;                 // 다음 곡 한 줄 자리는 늘 남겨 둠
   const cs = getComputedStyle(m), w = Math.min(wide > 1 ? 900 * wide : 1e4, W - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), inner = m.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-  const h = inner - used, alone = coverOnly(); fitTitle(v, shape.stack ? h * 0.45 : h);
+  const gap = parseFloat(getComputedStyle(v).rowGap) || 0, alone = coverOnly(), least = shape.stack && !alone ? 16 : 0;
+  const room = () => { const r = inner - restOf(v, gap) - (keep ? UP_LINE + gap : 0); fitTitle(v, shape.stack ? r * 0.45 : r); return r; };      // 다음 곡 한 줄 자리는 늘 남겨 둠
+  lyLines(m, shape, () => { const r = room(), i = $("np-info").offsetHeight; return r < (least ? i + least + 72 : Math.max(72, i)) ? 0 : recordSize(shape.stack, w, r, i, k, alone); });
+  const h = room();
   const infoH = $("np-info").offsetHeight, rec = recordSize(shape.stack, w, h, infoH, k, alone);
   root.setProperty("--rec", `${rec}px`);
   const free = h - (shape.stack && !alone ? rec + $("np-info").offsetHeight + 16 : Math.max(rec, $("np-info").offsetHeight)), less = SPLIT_STEPS.find((x) => x < Math.min(H, low));
@@ -1716,6 +2060,7 @@ function fitSplit(m, v, a, want, n) {
   let up = ask, H = Math.max(280, a.H - Math.max(0, ask - a.up));
   for (;;) {
     const g = splitShape(a, ask, H), stack = g.shape.stack && !a.alone; setShape(m, g.shape, g.k); m.classList.toggle("roomy", g.roomy); root.setProperty("--vg", `${g.gap}px`); root.setProperty("--rec", `${Math.floor(g.cap)}px`);
+    lyLines(m, g.shape, () => { const r = a.inner - restOf(v, g.gap) - g.gap - ask, i = info.offsetHeight, s = stack ? i + (parseFloat(getComputedStyle(info.parentNode).rowGap) || 0) : 0; return r < (stack ? 72 + s : Math.max(72, i)) ? 0 : Math.min(g.cap, r - s); });
     fitTitle(v, stack ? (a.inner - ask) * 0.4 : Math.max(72, a.inner - ask - restOf(v, g.gap) - g.gap));
     const infoH = info.offsetHeight, side = stack ? infoH + (parseFloat(getComputedStyle(info.parentNode).rowGap) || 0) : 0, need = stack ? 72 + side : Math.max(72, infoH);
     const room = a.inner - restOf(v, g.gap) - g.gap; up = ask;
@@ -1731,12 +2076,12 @@ function fitSplit(m, v, a, want, n) {
   return up;
 }
 function fitNow() {
-  const m = $("main"); if (typeof VD === "undefined") return; vdFit(); if (S.view !== "now" || watching() || !m.clientWidth) { m.classList.remove("short", "tiny", "low", "stack", "slim", "roomy", "split"); S.fitKey = ""; m.classList.toggle("narrow", m.clientWidth < 560); return; }
-  const v = $("view-now"), n = S.snap ? nextUp(S.snap).length : 0;
+  const m = $("main"); if (typeof VD === "undefined") return; vdFit(); if (S.view !== "now" || watching() || !m.clientWidth) { m.classList.remove("short", "tiny", "low", "stack", "slim", "roomy", "split", "ly1"); S.fitKey = ""; m.classList.toggle("narrow", m.clientWidth < 560); return; }
+  const v = $("view-now"), n = S.snap && !partOff("next") ? nextUp(S.snap).length : 0;
   const want = n ? S.split ?? (S.snap.settings?.up_split || 0) : 0, key = [m.clientWidth, m.clientHeight, $("lyrics").hidden, taste("now_shape"), taste("title_size"), upLook(), S.ls].join();
   // 같은 곡이면 알림이 뜨거나 딱지가 사라져도 크기를 다시 정하지 않음(거절당한 곡을 다시 찾는 동안 커졌다 작아졌다 하지 않게). 글이 늘어 자리가 모자랄 때만 다시
   const info = $("np-info"), song = [key, want, S.songId, $("np-title").textContent, S.snap?.player.speed].join(), all = `${song},${Math.min(n, 16)}`;
-  if (S.fitKey === all && info.offsetHeight <= S.infoH) { const [line, cols] = S.drawn; drawNext(line, line ? 1 : want ? Math.min(n, UP_MAX) : S.auto.u.count, cols); return; }
+  if (S.fitKey === all && S.drawn && info.offsetHeight <= S.infoH) { const [line, cols] = S.drawn; drawNext(line, line ? 1 : want ? Math.min(n, UP_MAX) : S.auto.u.count, cols); return; }
   if (S.fitKey !== all && S.infoKey !== song || S.fitKey === all) info.style.minHeight = "";
   S.fitKey = all; S.infoKey = song;
   $("up-grip").hidden = !n;
@@ -1745,7 +2090,7 @@ function fitNow() {
   if (!want) drawNext(S.auto.u.line, S.auto.u.count, S.auto.u.cols);
   S.infoH = info.offsetHeight; info.style.minHeight = `${S.infoH}px`;
   $("up-grip").setAttribute("aria-valuenow", String(Math.round(S.up / S.auto.inner * 100)));
-  if (S.ls > 1) fitLyrics();
+  if (S.ls > 1) fitLyrics(); litGlow(); const nt = $("now-top"); if (nt) nt.classList.toggle("room", nt.scrollHeight <= nt.clientHeight + 1);      // 다 들어가면 레코드 그림자를 자르지 않음
 }
 function moveSplit(px) { S.split = Math.max(1, Math.min(S.auto.inner, px)) / S.auto.inner; fitNow(); }
 async function keepSplit(v = S.up / S.auto.inner) {                              // 놓았을 때 한 번만 저장
@@ -1776,15 +2121,26 @@ function glowPixels(px, w, h) {
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) { let s = 0; for (let r = -6; r <= 6; r++) s += a[at(x + r * dx, y + r * dy) + c]; b[(y * w + x) * 4 + c] = s / 13; }
     a = b; }
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, l = 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], k = Math.min(1, 52 / Math.max(1, l)), f = k * Math.min(1, Math.sqrt(GLOW_TOP / lightOf(a[i] * k, a[i + 1] * k, a[i + 2] * k)));
-    const d = Math.hypot((x / (w - 1) - 0.42) / 0.62, (y / (h - 1) - 0.45) / 0.6);
-    for (let c = 0; c < 3; c++) px[i + c] = a[i + c] * f; px[i + 3] = 255 * Math.max(0, 1 - d) ** 0.8; }
+    for (let c = 0; c < 3; c++) px[i + c] = a[i + c] * f; }
+}
+// 빛의 넓이와 진하기: 100까지는 진하기, 그 위로는 넓게만. 색은 위에서 이미 눌러 두어서 어디까지 번져도 글이 읽힘
+function spreadGlow() {
+  const d = S.glowPx; if (!d) return; const {width: w, height: h, data: px} = d, k = (S.glowK ?? 100) / 100, wide = Math.max(1, k), deep = Math.min(1, k);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) px[(y * w + x) * 4 + 3] = 255 * deep * Math.max(0, 1 - Math.hypot((x / (w - 1) - 0.42) / (0.62 * wide), (y / (h - 1) - 0.45) / (0.6 * wide))) ** 0.8;
+  S.glowAt = ""; if (S.glow) { $("glow").getContext("2d").putImageData(d, 0, 0); litGlow(); }
 }
 function drawGlow(im) {
   MO.play("song", () => MO.glow()); try { const c = $("glow"), g = c.getContext("2d", {willReadFrequently: true}); g.clearRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
-    const d = g.getImageData(0, 0, c.width, c.height); setTint(coverTint(d.data)); glowPixels(d.data, c.width, c.height); g.putImageData(d, 0, 0); S.glow = true; } catch { S.glow = false; noTint(); }
+    const d = g.getImageData(0, 0, c.width, c.height); setTint(coverTint(d.data)); glowPixels(d.data, c.width, c.height); S.glowPx = d; S.glow = true; spreadGlow(); } catch { S.glow = false; noTint(); }
   showGlow();
 }
-function showGlow() { const m = S.snap?.settings?.bg_mode || "default"; $("glow").hidden = !!watching() && S.view === "now" || !(S.glow && (S.view === "now" || S.view === "lyrics") && m === "default"); }
+// 레코드 둘레의 옅은 빛: 그림자가 아니라 이미 있는 그 작은 그림에 같이 칠함(듣는 동안 드는 일이 없음). 레코드의 자리가 바뀌면 다시
+function litGlow() {
+  const c = $("glow"), d = S.glowPx; if (!d || !S.glow) return; if (S.view !== "now") { if (S.glowAt) { S.glowAt = ""; c.getContext("2d").putImageData(d, 0, 0); } return; } const m = c.getBoundingClientRect(), r = $("cover").parentNode.getBoundingClientRect(), n = $("cover").offsetWidth, at = [m.width, m.height, r.left - m.left, r.top - m.top, n].map(Math.round).join() + S.tint; if (!n || !m.width || S.glowAt === at) return; S.glowAt = at;
+  const g = c.getContext("2d"), x = r.left - m.left + n / 2, y = r.top - m.top + n / 2, R = n / 2; g.putImageData(d, 0, 0); if (!isColor(S.tint)) return;
+  g.save(); g.scale(c.width / m.width, c.height / m.height); const f = g.createRadialGradient(x, y, R * .8, x, y, R * ($("main").classList.contains("stack") ? 1.18 : 1.4)); const k = Math.min(1, (S.glowK ?? 100) / 100), at2 = (v) => Math.round(v * k).toString(16).padStart(2, "0"); f.addColorStop(0, S.tint + at2(102)); f.addColorStop(.4, S.tint + at2(43)); f.addColorStop(1, S.tint + "00"); g.fillStyle = f; g.fillRect(0, 0, m.width, m.height); g.restore();
+}
+function showGlow() { const m = S.look?.bg_mode || S.snap?.settings?.bg_mode || "default"; $("glow").hidden = !!watching() && S.view === "now" || !(S.glow && (S.view === "now" || S.view === "lyrics") && m === "default"); litGlow(); }
 
 // 유튜브의 4:3 그림은 위아래 검은 띠가 그려져 있어서 조금 키워 띠를 밖으로 밀어냄
 function hasBars(t, w, h) { return t.kind === "web" && /youtu/.test(t.page_url || "") && Math.abs(w / h - 4 / 3) < 0.03; }
@@ -1814,24 +2170,37 @@ function setView(v) {
   if (locked() ? v !== "settings" : v === "lock") v = locked() ? "lock" : "now";
   const from = S.view, main = $("main"); if (v !== from) { S.openSong = S.openRow = S.sel = null; (S.tops ||= {})[placeOf(from)] = main.scrollTop; }
   const fly = MO.leave(v, from); S.view = v; S.viewAt = Date.now(); S.scrolled = false;
-  const nav = document.querySelector(".nav-item.active"); for (const b of document.querySelectorAll(".nav-item")) b.classList.toggle("active", b.dataset.view === (v === "lyrics" ? "now" : v));
+  const nav = document.querySelector(".nav-item.active"); for (const b of document.querySelectorAll(".nav-item")) b.classList.toggle("active", b.dataset.view === (v === "lyrics" ? "now" : v === "arrange" || v === "fine" ? "settings" : v));
   MO.play("btn", () => MO.navTo(nav));
   for (const sec of document.querySelectorAll(".view")) sec.hidden = sec.id !== `view-${v}`;
   vdView(); if (v !== "now" && VD.big) vdBig(false); vdFit(); vdPut();
-  if (v === "library") loadLib();
+  if (v === "library") loadLib(); if (v === "arrange") renderArrange(); if (v === "fine") FINER.draw(true);
+  if (v === "queue") { paintSel(); drawLeft(); }
   if (v === "lyrics") { LY.key = ""; lySync(false); $("main").scrollTop = 0; }
   if ((v === "lyrics" || v === "now") && S.snap) renderLyrics();
   if (v === "settings") showCache();
   if (v === "find") { renderFind(); $("find-input").focus(); $("find-input").select?.(); }
-  if (v === "mine") { S.openSinger = null; renderMine(); loadMine(); }
+  if (v === "mine") { S.openSinger = null; MINE.full = MINE.seen = ""; renderMine(); loadMine(); }
   if (v === "pick") { renderPick(); call("lib_refresh"); if (S.pickTab === "chart") loadChart(); }          // 디스코드에서 바꾼 것도 보이게 열 때 한 번 새로 받음
   if (S.peek === "side") S.peek = null;
-  showGlow(); applyPanels(); MO.deck(); if (v !== from) { if (v !== "lyrics") main.scrollTop = S.tops[placeOf(v)] || 0; if (fly) MO.play("cover", () => MO.arrive(fly, v)); MO.play("menu", () => MO.enter(v, from)); }
+  moodCheck(true); showGlow(); applyPanels(); MO.deck(); if (v !== from) { if (v !== "lyrics") main.scrollTop = S.tops[placeOf(v)] || 0; if (fly) MO.play("cover", () => MO.arrive(fly, v)); MO.play("menu", () => MO.enter(v, from)); }
+}
+// 보고 있는 화면의 메뉴를 한 번 더 누름: 맨 위로(대기열은 지금 나오는 곡으로). 다시 받거나 닫지 않음. 가수를 열어 둔 내 기록은 전처럼 목록으로 돌아감
+function again(v) {
+  if (v !== S.view || locked() || v === "mine" && (S.openSinger != null || MINE.full)) return false;
+  if (v === "find") $("find-input").focus({preventScroll: true}); if (S.peek === "side") { S.peek = null; applyPanels(); } goTop(); return true;
+}
+function goTop() {
+  const m = $("main"), li = S.view === "queue" && (document.querySelector("#queue-now:not([hidden])") || document.querySelector("#queue-list li.current")), y = li?.offsetParent ? li.getBoundingClientRect().top - m.getBoundingClientRect().top + m.scrollTop - 16 : 0; S.scrolled = true;
+  const to = Math.max(0, Math.min(y, m.scrollHeight - m.clientHeight)); if (!MO.play("top", () => MO.glideTop(m, to))) m.scrollTop = to;
 }
 // 메뉴마다(음악 고르기는 탭마다) 보던 자리. 앱을 켜 둔 동안만. 목록이 나중에 오는 화면은 온 다음에 한 번 더(seeAgain)
-function placeOf(v) { return v === "pick" ? `pick:${S.pickTab || "fav"}` : v; }
+function placeOf(v) { return v === "pick" ? `pick:${S.pickTab || firstTab()}` : v; }
 function seeAgain(v) { const want = S.tops?.[placeOf(v)], m = $("main"); if (S.view === v && want && m.scrollTop < want && Date.now() - S.viewAt < 4000 && !S.scrolled) m.scrollTop = want; }
 $("main").addEventListener("wheel", () => { S.scrolled = true; }, {passive: true});
+// 목록 아래의 스며드는 끝: 아래에 더 있을 때만
+function listEnd() { const m = $("main"), on = !["now", "lock", "lyrics"].includes(S.view) && m.scrollHeight - m.clientHeight - m.scrollTop > 6; if (S.endOn !== on) { S.endOn = on; $("list-end").classList.toggle("on", on); } }
+$("main").addEventListener("scroll", listEnd, {passive: true});
 function setTab(t) {
   S.tab = t;
   for (const b of document.querySelectorAll(".tab")) b.classList.toggle("active", b.dataset.tab === t);
@@ -1872,7 +2241,7 @@ function renderShare() {
   const t = cur(), vd = !!watching(), way = shareWay(), src = t && imgSrc(t.cover), img = $("share-img"); if (!t) return hide("share-modal");
   $("share-title").textContent = vd ? "같이 보기" : "음악 공유"; $("share-track").textContent = t.title; $("share-artist").textContent = t.artist || "";
   $("share-cover").style.background = swatch(t); img.hidden = !src; if (src && img.getAttribute("src") !== src) { img.onerror = () => { img.hidden = true; }; img.src = src; }
-  $("share-video").hidden = vd || !ytId(t.page_url); $("way-room").hidden = vd; for (const w of ["link", "room", "pick"]) $(`way-${w}-in`).checked = w === way;
+  $("way-room").hidden = vd; for (const w of ["link", "room", "pick"]) $(`way-${w}-in`).checked = w === way;
   $("way-link-name").textContent = linkName(t); $("way-pick-name").textContent = vd ? "고른 사람과" : "고른 사람하고만"; if (!S.linkT) $("link-go-text").textContent = linkName(t);
   $("share-party-text").textContent = vd ? "초대한 사람의 앱에서 같은 자리가 같이 나와요." : "통화방에는 안 나가고, 초대한 사람에게만 들려요.";
   $("share-link").hidden = $("link-go").hidden = way !== "link"; $("share-together").hidden = $("share-go").hidden = way !== "room"; $("share-party").hidden = way !== "pick";
@@ -1933,11 +2302,17 @@ async function refreshShareState(quiet) {
   $("share-kbps").textContent = r.bitrate_k ? `이 방은 ${r.bitrate_k}kbps` : "방 설정"; renderHear();
 }
 
+// 빠르게 여러 번 눌러도 누른 만큼 바뀌고, 앱에는 마지막 것만 보냄. 알림의 글은 앱이 받아들인 것
+const WANT = {};
+async function setMode(k, v, say) {
+  const busy = k in WANT; WANT[k] = v; if (busy) return; let r, sent; try { do { sent = WANT[k]; r = await call("set_mode", {[k]: sent}); } while (r.ok && WANT[k] !== sent); } finally { delete WANT[k]; }
+  if (r.ok) S.snap[k] = sent; toast(r.ok ? say(sent) : r.message, "", null, k);
+}
 const ACTIONS = {
-  shuffle: async () => { MO.Q.mark("mix"); const r = await call("set_mode", {shuffle: !S.snap.shuffle}); toast(r.ok ? (S.snap.shuffle ? "섞어서 재생해요. 지금 곡 다음부터 섞여요." : "원래 순서로 재생해요.") : r.message); },
-  repeat: async () => { const m = (REPEAT[S.snap.repeat] || REPEAT.off)[1], r = await call("set_mode", {repeat: m}); toast(r.ok ? {off: "반복을 껐어요.", one: "이 곡만 반복해요.", all: "대기열 전체를 반복해요."}[m] : r.message); },
+  shuffle: () => { MO.Q.mark("mix"); setMode("shuffle", !(WANT.shuffle ?? S.snap.shuffle), (v) => v ? "섞어서 재생해요. 지금 곡 다음부터 섞여요." : "원래 순서로 재생해요."); },
+  repeat: () => setMode("repeat", (REPEAT[WANT.repeat ?? S.snap.repeat] || REPEAT.off)[1], (v) => ({off: "반복을 껐어요.", one: "이 곡만 반복해요.", all: "대기열 전체를 반복해요."})[v]),
   more: () => openMore($("more-panel").hidden),
-  up_look: (a) => { if (a.dataset.to !== upLook()) { look({up_look: a.dataset.to}); fitNow(); $("up-list").scrollTop = 0; } },
+  up_look: (a) => { if (a.dataset.to !== upLook()) { const was = MO.shapes($("up-list")); look({up_look: a.dataset.to}); fitNow(); $("up-list").scrollTop = 0; MO.shaped($("up-list"), was); } },
   outputs: () => openOut($("out-panel").hidden),
   speed_normal: () => pickSpeed(1, 0),
   mute: () => { const v = Number($("volume").value); setVol(v > 0 ? 0 : S.volBack || 70); },
@@ -1945,8 +2320,11 @@ const ACTIONS = {
   mp3: async () => { if (S.mp3?.busy) return call("stop_mp3"); const r = await call("save_mp3"); toast(r.message); },
   open_pl: () => { const t = cur(); if (!t) return toast("먼저 곡을 골라 주세요."); openMore(false); openPlModal(songOf(t)); },
   open_lyrics: () => { openMore(false); setView("lyrics"); $("ly-close").focus({preventScroll: true}); },
+  lyric_find: () => { openMore(false); if (!cur()) return; $("lf-title").value = $("lf-artist").value = ""; show("lf-modal"); lyricFind(); },
+  lyric_auto: async () => { const r = await call("lyric_auto"); if (!r.ok) return; $("lf-modal").hidden = true; toast("다시 앱이 찾은 가사로 보여 줄게요."); },
   ly_sync: () => lySync($("ly-sync").hidden),
   lyric_sync: async (a) => { const d = Number(a.dataset.ms), r = await call("set_lyric_sync", {ms: d ? (S.snap.lyrics?.offset_ms || 0) + d : 0}); if (!r.ok) toast(r.message); },
+  keep_queue: keepQueue,
   clear_queue: async () => { const r = await call("clear_queue"); toast(r.removed ? `${r.removed}곡을 뺐어요.${cur() ? " 지금 곡은 그대로 있어요." : ""}` : "뺄 곡이 없어요."); },
   toggle: () => call("toggle"), next: () => call("next"), prev: () => call("prev"),
   open_share: () => { const t = cur(); if (!t) return toast("먼저 곡을 골라 주세요.");
@@ -1985,12 +2363,17 @@ const ACTIONS = {
   adv_edit: () => setAdv(true), adv_cancel: () => setAdv(false),
   adv_save: async () => { const ch = {}; for (const k of ADV_KEYS) ch[k] = $(`s-${k}`).value;
     const r = await call("save_settings", {changes: ch}); if (r.ok) setAdv(false); toast(r.ok ? "저장했어요." : r.message); },
+  slim_more: () => togglePanel("side"), slim_chat: () => { S.peek = "aside"; applyPanels(); },
+  beside: async () => { const small = !!S.snap.app.beside?.small; openMore(false); if (S.peek) { S.peek = null; applyPanels(); } const r = await call("beside", {on: !small}); if (!r.ok) toast(r.message); },
+  beside_again: async () => { S.peek = null; applyPanels(); const r = await call("beside", {on: true}); if (!r.ok) toast(r.message); },
   fold_side: () => togglePanel("side"), fold_aside: () => togglePanel("aside"),
   bg_mode: (a) => { const m = a.dataset.mode, s = S.snap.settings; if (m === "image" && !s.bg_image) return $("bg-file").click();
-    look(m === "color" ? {bg_mode: m, bg_color: s.bg_color || COLORS[1][0]} : {bg_mode: m}); },
-  taste: (a) => { const k = a.dataset.set, v = a.dataset.v; look({[k]: k === "accent" && v === "color" ? POINTS[0][0] : v}); },
+    look(m === "color" ? {bg_mode: m, bg_color: s.bg_color || COLORS[1][0]} : m === "sky" ? {bg_mode: m, sky: s.sky || SKY.near().id} : {bg_mode: m}); },
+  taste: (a) => { const k = a.dataset.set, v = a.dataset.v; look({[k]: k === "accent" && v === "color" ? POINTS[0][0] : v, ...(k === "motion" && v !== "off" ? {fine: without("spring")} : {})}); if (S.view === "fine") FINER.draw(); },
+  fine: () => setView("fine"),
   hide_chat_tip: () => { look({chat_tip: false}); toast("설정의 화면에서 다시 켤 수 있어요."); },
-  look_start: () => { look(LOOK_START); toast("화면을 처음 모양으로 돌렸어요. 고른 사진은 남아 있어요."); },
+  fine_start: (a) => FINER.reset(a.dataset.partOf), arrange: () => setView("arrange"), arrange_start: () => { look(ARRANGE_START); renderArrange(); toast("메뉴와 칸을 처음대로 돌렸어요."); },
+  look_start: () => { const s = S.snap.settings, was = Object.fromEntries(Object.keys(LOOK_START).map((k) => [k, s[k] ?? LOOK_START[k]])); look(taste("motion") === "off" ? {...LOOK_START, motion: "off"} : LOOK_START); if (S.view === "arrange") renderArrange(); toast("화면을 처음 모양으로 돌렸어요. 저장한 테마와 사진은 남아 있어요.", "되돌리기", () => { look(was); if (S.view === "arrange") renderArrange(); }, "look"); },
   pick_bg: () => $("bg-file").click(), clear_bg: () => call("clear_background"),
   hide_ticker: () => { if (tickerLine(S.snap, S.updateDismissed)?.update) { S.updateDismissed = true; return renderUpdate(); } look({ticker: false}); toast("설정의 화면에서 다시 켤 수 있어요."); },
   reconnect: async (a) => { a.disabled = true; $("again-text").textContent = "연결하는 중…"; try { const r = await call("recheck"); $("again-text").textContent = r.online ? "연결됐어요." : r.message; } finally { a.disabled = false; } },
@@ -2009,6 +2392,10 @@ const ACTIONS = {
   presence_yes: () => sayPresence(true), presence_no: () => sayPresence(false),
   discord_tip_ok: () => call("save_settings", {changes: {discord_start_told: true}}),
   discord_tip_off: async () => { const r = await call("save_settings", {changes: {discord_start_told: true, discord_start: false}}); toast(r.ok ? "껐어요. 설정에서 다시 켤 수 있어요." : r.message); },
+  stop_now: () => { const t = cur(); if (t) { openMore(false); openStop(songOf(t)); } },
+  wipe_taste: () => { $("wt-stops").checked = false; $("wt-stops-row").hidden = !S.snap.taste?.stops.length; show("wt-modal"); },
+  wipe_taste_yes: async () => { hide("wt-modal"); const r = await call("taste_act", {op: "wipe", stops: $("wt-stops").checked}); Object.assign(TODAY, {day: "", songs: []}); toast(r.ok ? "배운 취향을 지웠어요. 하트와 들은 기록은 그대로예요." : r.message); },
+  wipe: () => { const n = lib().pc.favorites.length; $("wipe-favs").hidden = !n; $("wipe-favs").textContent = `이 PC에만 있는 하트 ${n}곡도 없어져요. 디스코드에서도 보이는 곡은 남아요.`; show("wipe-modal"); },
   first_yes: async () => { $("first-yes").disabled = true; const r = await call("agree"); $("first-yes").disabled = false; if (!r.ok) toast(r.message || "다시 눌러 주세요."); },
   first_no: async () => { await call("refuse"); firstPage("first-no"); },
   first_back: async () => { await call("agree_back"); firstPage("first-ask"); },
@@ -2020,7 +2407,6 @@ const ACTIONS = {
     firstPage("first-parts");
   },
   first_whole: async () => { const r = await fetch("/ui/THIRD_PARTY.md"); $("first-whole").textContent = r.ok ? (await r.text()).replace(/\*\*|`/g, "") : "앱을 받은 폴더의 THIRD_PARTY.md에 있어요."; $("first-whole").hidden = false; $("first-parts-list").hidden = $("first-more").hidden = true; },
-  wipe: () => show("wipe-modal"),
   wipe_yes: async () => { const r = await call("wipe"); hide("wipe-modal"); toast(r.ok ? "모두 지웠어요. 앱을 닫아요." : "지우지 못했어요."); },
 };
 document.addEventListener("click", (e) => { closeTrays(e.target); if (S.pop && !$("react-pop").contains(e.target) && !(e.target.closest?.("[data-k=emo]") && e.target.closest(".msg")?.dataset.mid === String(S.pop.id))) closePop(); }, true);      // 누른 것이 제 일을 하며 화면을 다시 그리기 전에 봄
@@ -2033,14 +2419,12 @@ document.addEventListener("click", (e) => {
   if (e.target === $("ask-modal")) { if (S.askDown && e.detail < 2) endAsk(); return; }      // 창 안에서 끌다 밖에서 놓은 것은 안 닫음
   const rail = e.target.closest("[data-rail]"); if (rail) { setTab(rail.dataset.rail); togglePanel("aside"); return; }
   if (S.peek && e.target === $("shell")) { S.peek = null; applyPanels(); return; }
-  const v = e.target.closest("[data-view]"); if (v) { document.querySelectorAll(".modal").forEach((m) => (m.hidden = true)); setView(v.dataset.view); return; }
-  if (e.target.closest("#sel-btn")) { recentLook(false); if (S.sel) selEnd(); else { selStart(); paintSel(); } return; }
+  const v = e.target.closest("[data-view]"); if (v) { document.querySelectorAll(".modal").forEach((m) => (m.hidden = true)); if (!v.matches(".nav-item") || !again(v.dataset.view)) setView(v.dataset.view); return; }
+  if (e.target.closest("#sel-btn, #q-sel-btn")) { if (S.sel) selEnd(); else { selStart(); paintSel(); } return; }
   const sb = e.target.closest("[data-sel]"); if (sb?.closest(".sel-bar")) return void selAct(sb.dataset.sel);
-  if (e.target.closest("#recent-btn")) return recentLook($("recent-menu").hidden);
-  const lk = e.target.closest("[data-look]"); if (lk) { recentLook(false); $("recent-btn").focus(); if (S.snap.settings.recent_view !== lk.dataset.look) { S.snap.settings.recent_view = lk.dataset.look; renderPick(); $("main").scrollTop = 0; call("save_settings", {changes: {recent_view: lk.dataset.look}}); } return; }
-  recentLook(false);
-  const pk = e.target.closest("[data-pick]"); if (pk) { const main = $("main"), was = S.pickTab; (S.tops ||= {})[placeOf("pick")] = main.scrollTop; S.pickTab = pk.dataset.pick; S.openPl = S.openGenre = S.openSong = null; renderPick(); if (S.pickTab === "chart") loadChart(); if (S.pickTab !== was) main.scrollTop = S.tops[placeOf("pick")] || 0; return; }
-  const sp = e.target.closest("[data-span]"); if (sp) { S.mineSpan = sp.dataset.span; S.openSinger = S.openSong = null; renderMine(); loadMine(); return; }
+  const lk = e.target.closest("[data-look]"); if (lk) { if (S.snap.settings.recent_view !== lk.dataset.look) { const was = MO.shapes($("pick-body")); S.snap.settings.recent_view = lk.dataset.look; renderPick(); $("main").scrollTop = 0; MO.shaped($("pick-body"), was); call("save_settings", {changes: {recent_view: lk.dataset.look}}); } return; }
+  const pk = e.target.closest("[data-pick]"); if (pk && pk.dataset.pick === S.pickTab && S.openPl == null && S.openGenre == null) return goTop(); if (pk) { const main = $("main"), was = S.pickTab; (S.tops ||= {})[placeOf("pick")] = main.scrollTop; S.pickTab = pk.dataset.pick; S.openPl = S.openGenre = S.openSong = null; renderPick(); if (S.pickTab === "chart") loadChart(); if (S.pickTab !== was) main.scrollTop = S.tops[placeOf("pick")] || 0; return; }
+  const sp = e.target.closest("[data-span]"); if (sp) { S.mineSpan = sp.dataset.span; S.mineYear = 0; MINE.full = ""; S.openSinger = S.openSong = null; renderMine(); loadMine(); return; }
   const t = e.target.closest("[data-tab]"); if (t) setTab(t.dataset.tab);
 });
 $("seek").addEventListener("input", () => { S.seeking = true; clearTimeout(S.seekT); S.seekT = setTimeout(endSeek, 4000); const t = cur(); if (t) $("t-pos").textContent = fmt($("seek").value / 1000 * t.duration_ms); });
@@ -2067,7 +2451,7 @@ $("share-ways").addEventListener("change", (e) => { look({share_way: e.target.va
 $("share-guild").addEventListener("change", refreshShareState);
 $("share-guild-id").addEventListener("change", refreshShareState);
 $("lib-filter").addEventListener("input", renderLib);
-$("room-bar").addEventListener("keydown", (e) => { const b = [...$("room-bar").children], i = b.indexOf(document.activeElement), d = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (d && i >= 0) { e.preventDefault(); b[(i + d + b.length) % b.length].focus(); } });
+$("room-bar").addEventListener("keydown", (e) => { const b = [...$("room-bar").children], i = b.indexOf(document.activeElement), d = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (d && i >= 0 && !e.shiftKey) { e.preventDefault(); b[(i + d + b.length) % b.length].focus(); } });
 $("room-bar").addEventListener("wheel", (e) => { const b = $("room-bar"); if (b.scrollWidth > b.clientWidth && e.deltaY) { b.scrollLeft += e.deltaY; e.preventDefault(); } }, {passive: false});
 document.addEventListener("keydown", (e) => {
   if (S.ask) {
@@ -2078,14 +2462,10 @@ document.addEventListener("keydown", (e) => {
   if (e.key === " " && (document.activeElement.type === "range" || !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) && !document.activeElement.closest(".chat-log button, .react-pop, .replying, .to-end, #ask-modal, #share-modal, .past-btn")) { e.preventDefault(); call("toggle"); }
   if ((e.key === "Tab" || e.code === "Tab") && !S.ask && !$("share-modal").hidden) return shareTab(e);
   if (e.key === "Escape" && S.pop) return closePop(true);
-  if (!$("recent-menu").hidden && ["Escape", "Tab", "ArrowDown", "ArrowUp"].includes(e.key)) {
-    if (e.key === "Tab") return recentLook(false);
-    e.preventDefault(); if (e.key === "Escape") { recentLook(false); return $("recent-btn").focus(); }
-    const all = [...$("recent-menu").querySelectorAll("button")]; return all[(all.indexOf(document.activeElement) + 1) % all.length].focus();
-  }
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName), modal = [...document.querySelectorAll(".modal")].some((m) => !m.hidden);
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === "KeyA" || e.key === "a") && !typing && selOn()) { e.preventDefault(); if (modal) return; selStart(); S.sel = new Set(selRows().map((x) => x.dataset.sel)); return paintSel(); }      // 한글 자판이어도 되게 code로
-  if (e.key === "Escape" && S.sel && !modal && !typing) return selEnd();
+  if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && e.code === "Digit0") { e.preventDefault(); if (!e.repeat && S.snap?.settings) ACTIONS.look_start(); return; }      // 글씨도 버튼도 안 보일 때 돌아오는 길
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === "KeyA" || e.key === "a") && !typing && selOn()) { e.preventDefault(); if (!modal && !e.repeat) selAll(); return; }      // 한글 자판이어도 되게 code로
+  if (e.key === "Escape" && S.sel && !modal && !typing && !S.bell && !S.boxOpen && ["more-panel", "out-panel"].every((id) => $(id).hidden)) return selEnd();      // 떠 있는 칸이 있으면 그것부터 닫고, 다음 Esc에
   if (e.key === "Escape") { const bell = S.bell && S.roomEls.get(S.bell)?.bell; if (bell) { openBell(null); return bell.focus(); }
     const free = !modal && !typing && !S.boxOpen && ["more-panel", "out-panel"].every((id) => $(id).hidden);      // 열려 있는 것이 없을 때만 가사 화면을 닫음
     if (S.openRow && ![...document.querySelectorAll(".modal")].some((m) => !m.hidden)) openSong(null); closeTrays(); openMore(false); if (!$("out-panel").hidden) { openOut(false); $("out-btn").focus(); } if (S.boxOpen) { openShareBox(false); $("share-pill").focus(); } ACTIONS.close_modal(); if (S.peek) { S.peek = null; applyPanels(); } else if (S.view === "lyrics" && free) { setView("now"); $("lyrics").focus({preventScroll: true}); } } });
@@ -2101,6 +2481,30 @@ let verTaps = [];
 $("version-line").addEventListener("click", () => { verTaps = [...verTaps, Date.now()].filter((t) => Date.now() - t < 3000); if (verTaps.length >= 5) { $("emg").hidden = false; $("emg").scrollIntoView({block: "center"}); $("emg-input").focus(); } });
 $("bg-file").addEventListener("change", () => { const f = $("bg-file").files[0]; $("bg-file").value = ""; useImage(f); });
 window.addEventListener("resize", () => { closePop(); openMore(false); openOut(false); openBell(null); openShareBox(false); applyPanels(); if (S.tickerItems) setTicker(S.tickerItems); });
-if (window.ResizeObserver) { const ro = new ResizeObserver(() => fitNow()); ro.observe($("main")); ro.observe($("np-info")); const lo = new ResizeObserver(() => { if (S.view === "lyrics" && !LY.hold) lyGo(true); }); lo.observe($("ly-box")); lo.observe($("ly-lines"));      // 창이나 글자 크기가 바뀌면 지금 줄을 다시 그 자리로
+if (window.ResizeObserver) { const ro = new ResizeObserver(() => fitNow()), eo = new ResizeObserver(listEnd); for (const v of [$("main"), ...document.querySelectorAll(".view")]) eo.observe(v); ro.observe($("main")); ro.observe($("np-info")); const lo = new ResizeObserver(() => { if (S.view === "lyrics" && !LY.hold) lyGo(true); }); lo.observe($("ly-box")); lo.observe($("ly-lines"));      // 창이나 글자 크기가 바뀌면 지금 줄을 다시 그 자리로
   const so = new ResizeObserver(() => requestAnimationFrame(fitSide)); so.observe($("side")); so.observe($("side-list")); so.observe($("upd")); so.observe($("conn-card")); }
-connect();
+// 막대의 채운 길이. 값은 여러 곳에서 정하므로 값을 넣는 자리를 한 번 감싸서 빠뜨리지 않게
+function dye(i) { const lo = Number(i.min) || 0, hi = Number(i.max) || 100; i.style.setProperty("--p", ((Number(i.value) - lo) / (hi - lo || 1)).toFixed(4)); }
+if (typeof HTMLInputElement !== "undefined") { const v = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value"); for (const i of document.querySelectorAll("input[type=range]")) { Object.defineProperty(i, "value", {configurable: true, get() { return v.get.call(this); }, set(x) { v.set.call(this, x); dye(this); }}); i.addEventListener("input", () => dye(i)); dye(i); } }
+// 레코드 판: 홈, 곡 사이의 넓은 띠, 안쪽의 매끈한 테, 가장자리, 왼쪽 위에서 오는 빛을 그림 한 장으로 한 번만 구움. 못 구우면 css의 줄무늬 그대로
+const PRESSED = {}; let pressed = "";                                                // 구운 그림은 무늬와 색 있음/없음마다 한 장씩만
+function press(kind = "heard", dyed = false, n = 720) {
+  if (kind === "heard") kind = "fine"; const id = kind + dyed; if (typeof ImageData === "undefined" || pressed === id) return; const disc = $("cover").querySelector(".disc"); if (PRESSED[id]) { pressed = id; document.documentElement.style.setProperty("--vinyl", PRESSED[id]); return; }
+  const c = el("canvas", {width: n, height: n}), g = c.getContext("2d"), im = g.createImageData(n, n), px = im.data, h = n / 2, mixc = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), step = (x, a, b) => Math.max(0, Math.min(1, (x - a) / (b - a)));
+  const LIT = [[0, 0], [.04, .05], [.08, .2], [.12, .05], [.17, 0], [.52, 0], [.58, .08], [.64, 0], [1, 0]], light = (t) => { for (let i = 1; i < LIT.length; i++) if (t <= LIT[i][0]) return LIT[i - 1][1] + (LIT[i][1] - LIT[i - 1][1]) * step(t, LIT[i - 1][0], LIT[i][0]); return 0; };
+  const D = [17, 17, 21], L = [28, 28, 34], B = [8, 8, 11], step2 = {fine: 2.5, wide: 7}[kind], bands = kind === "smooth" ? [] : [[.788, .804], [.892, .906]];      // 280px 판에서 2.5px(굵은 홈은 7px)마다 한 줄. 매끈한 판은 줄도 띠도 없음
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const dx = x + .5 - h, dy = y + .5 - h, r = Math.hypot(dx, dy) / h; if (r > 1.006 || r < .6) continue; const i = (y * n + x) * 4, cut = step2 ? .5 - .5 * Math.cos(r * 140 / step2 * 2 * Math.PI) : .7, band = Math.max(0, ...bands.map(([a, b]) => Math.min(step(r, a - .004, a), 1 - step(r, b, b + .004))));
+    const w = light(((Math.atan2(dx, -dy) / (2 * Math.PI) - 283 / 360) % 1 + 1) % 1) * step(r, .665, .675) * (1 - step(r, .975, .985)), edge = 255 * (1 - step(r, .996, 1.003));
+    if (dyed) {                                                                                  // 색 있는 판: 색은 css가 깔고, 여기는 그 위의 그늘과 빛만. 그래서 색을 바꿀 때 다시 안 구움
+      let dark = .1 + (r < .715 ? .16 : .3 * (1 - cut)), lit = Math.min(.5, w * 1.5); dark += (.5 - dark) * band; if (r > .98) { const t = step(r, .98, .987), u = step(r, .987, .996); lit = .32 * t * (1 - u); dark = .1 + .5 * u; }
+      const all = 1 - (1 - dark) * (1 - lit); px[i] = px[i + 1] = px[i + 2] = 255 * lit / all; px[i + 3] = edge * all; continue;
+    }
+    let q = mixc(D, L, cut); if (r < .715) q = [13, 13, 17]; q = mixc(q, B, band);
+    if (r > .98) q = r < .987 ? mixc(q, [74, 74, 85], step(r, .98, .987)) : mixc([74, 74, 85], [10, 10, 13], step(r, .987, .996));
+    for (let k = 0; k < 3; k++) px[i + k] = q[k] + (255 - q[k]) * w; px[i + 3] = edge;
+  }
+  g.putImageData(im, 0, 0); const u = c.toDataURL(); if (!disc || !/^data:image\/png/.test(u)) return; PRESSED[id] = `url("${u}")`; pressed = id; document.documentElement.style.setProperty("--vinyl", PRESSED[id]); $("cover").classList.add("pressed");      // blob 주소는 앱의 보안 규칙이 막음
+}
+if (typeof ImageData !== "undefined") try { press(); } catch {}
+document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", connect) : connect();      // 뒤의 스크립트(영상, 테마)까지 다 읽힌 뒤에: 첫 소식이 먼저 오면 없는 것을 부름

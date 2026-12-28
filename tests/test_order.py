@@ -133,6 +133,30 @@ async def until(f, t=8.0):
     return False
 
 
+def test_many():
+    """여러 곡을 한 번에: 다음에 듣기는 준 차례대로, 빼고 되돌리면 앞으로 나올 차례가 그대로. 지금 곡은 늘 그대로."""
+    R = random.Random(5); random.seed(5)
+    for _ in range(3000):
+        n = R.randint(1, 9); o = order(n, R.choice(("off", "all", "one")), R.randrange(n))
+        if R.random() < .4: o.set_shuffle(True)
+        if R.random() < .1: o.index = -1
+        cur, ids = o.current, sorted(names(o)); pick = [t.id for t in R.sample(o.queue, R.randint(0, n))] + ["없는 곡"]
+        want = [t.title for i in pick for t in o.queue if t.id == i and t is not cur]
+        if R.random() < .5:
+            assert o.next_many(pick) == len(want) and shown(o)[:len(want)] == want
+        else:
+            was, ahead, up, plain = list(o.queue), o.queue[o.index + 1:], shown(o), o.shuffle and o.repeat != "off"
+            gone = [t for t in was if t.id in pick and t is not cur]; o.drop(lambda t: t.id in pick); assert not any(t in o.queue for t in gone)
+            moved = R.random() < .4 and o.index + 1 < len(o.queue)
+            if moved: o.go(o.index + 1); cur = o.current
+            assert o.put_back(was, gone, ahead) == len(gone)
+            if not moved and not plain and cur is not None: assert shown(o) == up, (shown(o), up)
+            if moved: left = [o.queue[i] for i in range(o.index + 1, len(o.queue))]; assert all(t in left for t in gone if t in ahead), "되돌린 곡은 아직 나올 곡으로"
+            assert o.put_back(was, gone, ahead) == 0
+        assert o.current is cur and sorted(names(o)) == ids
+    print("통과 여러 곡을 한 번에 옮기고 빼고 되돌리기 3000번")
+
+
 async def app():
     core = Core(asyncio.get_running_loop()); core.settings.update({"fade_s": 0}); files = []
     for i in range(3):
@@ -176,10 +200,13 @@ async def app():
     # 남의 곡을 같이 듣는 동안의 대기열은 내 것: 고쳐도 되고, 듣던 소리는 그대로
     core.queue = [Track(title=f"곡{i}", src=files[0]) for i in range(4)]; core.index = 0; core.party.role = "guest"; n = len(played); r = core.reorder(2, 0, core.order.key())
     check("같이 듣는 중에 내 대기열 고치기", core.party.guest and r["ok"] and [t.title for t in core.queue] == ["곡0", "곡3", "곡1", "곡2"] and len(played) == n); core.party.role = None
+    core.queue = [Track(title=f"곡{i}", src=files[0]) for i in range(6)]; core.index = 1; ids = [t.id for t in core.queue]
+    r = core.queue_many("next", [ids[5], ids[1], ids[3]]); check("고른 곡을 다음으로(지금 곡은 빼고)", r["n"] == 2 and [t.title for t in core.queue] == ["곡0", "곡1", "곡5", "곡3", "곡2", "곡4"])
+    r = core.queue_many("remove", [ids[5], ids[2], ids[1]]); check("고른 곡 빼기", r["n"] == 2 and [t.title for t in core.queue] == ["곡0", "곡1", "곡3", "곡4"]); r = core.queue_many("undo", []); check("되돌리기", r["n"] == 2 and [t.title for t in core.queue] == ["곡0", "곡1", "곡5", "곡3", "곡2", "곡4"]); check("되돌리기는 한 번", not core.queue_many("undo", [])["ok"] and not core.queue_many("이상한 말", ids)["ok"])
     # 0.05초짜리 파일을 반복해도 쉬지 않고 돌지 않음
     f = os.path.join(H, "tiny.wav"); subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=0.05", f], check=True)
     core.player.stop(); core.set_mode(shuffle=False, repeat="one"); await core.add_files([f], play=True); n = len(played); await asyncio.sleep(2.5)
     check("아주 짧은 곡 반복은 쉬어 가며", 1 <= len(played) - n <= 3, len(played) - n)
     core.player.quit()
 
-rules(); test_reorder(); asyncio.run(app()); print("모두 통과")
+rules(); test_reorder(); test_many(); asyncio.run(app()); print("모두 통과")

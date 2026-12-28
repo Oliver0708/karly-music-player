@@ -1,5 +1,5 @@
 """연관 재생, 원곡 찾기, 대기열 고치기: 유튜브 자리에는 저장해 둔 모양의 가짜 답을 씀(인터넷 없이)."""
-import asyncio, os, sys, tempfile, time, types
+import asyncio, functools, os, sys, tempfile, time, types
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ["KARLY_HOME"] = H = tempfile.mkdtemp(); os.environ["KARLY_TOKEN_FILE"] = os.path.join(H, "tok")
@@ -126,11 +126,10 @@ async def ahead():
         with t.__dict__.setdefault("_l", __import__("threading").Lock()):
             if not t.src: opened.append(t.title); time.sleep(slow["song"]); t.src, t.found_at = "x", time.time(); t.checked_at = t.found_at
         return t
-    real = related.find
-    def find(*a):
+    def flaky(real, *a):
         if slow["fail"]: slow["fail"] -= 1; asks.append((time.monotonic(), "")); time.sleep(slow["mix"]); raise OSError("먹통")
         return real(*a)
-    search.mix, media.get_ready, related.find = mix, ready, find
+    search.mix, media.get_ready = mix, ready; related.find, related.gather = functools.partial(flaky, related.find), functools.partial(flaky, related.gather)
     p.play = lambda t, ms=0: (setattr(p, "track", t), setattr(p, "playing", True), core._plan_fade()); p.stop = lambda: setattr(p, "playing", False)
     W = lambda i: Track(f"내 곡 {i}", kind="web", page_url=link(i), duration_ms=200_000); no = [300]
     async def fresh(n=1, open_s=0):

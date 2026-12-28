@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
 from . import paths, search
@@ -98,14 +99,17 @@ def track_of(e: dict) -> Track:
                  thumb=str((thumbs[-1] or {}).get("url") or "") if thumbs else f"https://i.ytimg.com/vi/{e['id']}/hqdefault.jpg")
 
 
-def choose(rows: list[dict], skip_ids: set[str], skip_names: set[str], n: int = PICK) -> list[Track]:
+def _fits(e: dict) -> bool:
+    dur = e.get("duration")
+    return not (dur and not MIN_S <= dur <= MAX_S) and e.get("live_status") != "is_live" and str(e.get("title")) not in ("[Private video]", "[Deleted video]")
+
+
+def choose(rows: list[dict], skip_ids: set[str], skip_names: set[str], n: int = PICK, no=None) -> list[Track]:
     out: list[Track] = []
     ids, names = set(skip_ids), set(skip_names)
     for e in rows:
-        name, dur = _name(str(e.get("title") or "")), e.get("duration")
-        if e["id"] in ids or (name and name in names) or (dur and not MIN_S <= dur <= MAX_S) or e.get("live_status") == "is_live":
-            continue
-        if str(e.get("title")) in ("[Private video]", "[Deleted video]"):
+        name = _name(str(e.get("title") or ""))
+        if e["id"] in ids or (name and name in names) or not _fits(e) or (no and no(track_of(e))):
             continue
         ids.add(e["id"])
         names.add(name)
@@ -115,8 +119,34 @@ def choose(rows: list[dict], skip_ids: set[str], skip_names: set[str], n: int = 
     return out
 
 
-def find(seeds: list[str], recent: Recent, queue: list[Track]) -> list[Track]:
-    """seeds: 믹스를 찾아볼 영상 ID, 앞의 것부터. 작업 스레드에서 부름. 유튜브가 안 되면 예외."""
+def gather(seeds: list[tuple[str, str]]) -> list[dict]:
+    """취향으로 고를 후보(taste.py): 씨마다 믹스를 받아 앞쪽부터 번갈아 섞음. seeds: (영상 ID, 어디서 온 씨인지). 작업 스레드에서 부름. 모두 안 되면 예외."""
+    failed = []
+
+    def ask(s):
+        try:
+            return search.mix(s[0])
+        except Exception as e:
+            failed.append(e)
+            return []
+    with ThreadPoolExecutor(3) as pool:
+        got = list(pool.map(ask, seeds))
+    if failed and len(failed) == len(seeds):
+        raise failed[0]
+    out, ids, names = [], {v for v, _ in seeds}, set()
+    for i in range(max(map(len, got), default=0)):
+        for rows, (_, where) in zip(got, seeds):
+            e = rows[i] if i < len(rows) else None
+            name = _name(str(e.get("title") or "")) if e else ""
+            if e and e["id"] not in ids and not (name and name in names) and _fits(e):
+                ids.add(e["id"])
+                names.add(name)
+                out.append({**e, "from": where})
+    return out
+
+
+def find(seeds: list[str], recent: Recent, queue: list[Track], no=None) -> list[Track]:
+    """seeds: 믹스를 찾아볼 영상 ID, 앞의 것부터. no(곡): 그만 듣기로 한 곡인지. 작업 스레드에서 부름. 유튜브가 안 되면 예외."""
     skip = set(recent.ids()) | {v for v in (video_id(t.page_url) for t in queue) if v}
     names = {_name(r["title"]) for r in recent.rows} | {_name(t.title) for t in queue}
     names.discard("")
@@ -127,7 +157,7 @@ def find(seeds: list[str], recent: Recent, queue: list[Track]) -> list[Track]:
         except Exception as e:
             failed = e
             continue
-        got = choose(rows, skip | {vid}, names)
+        got = choose(rows, skip | {vid}, names, no=no)
         if got:
             return got
     if failed is not None:

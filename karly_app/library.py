@@ -18,7 +18,7 @@ from .titles import joined
 
 log = logging.getLogger("karly.library")
 PC_LISTS, PC_SONGS = 50, 200
-KEEP_FAVS = 500            # 읽어 두는 즐겨찾기. 담기는 PC_SONGS까지: 다음 버전에서 더 담은 뒤 이 버전으로 돌아와도 잃지 않게 읽는 쪽만 먼저 늘림
+KEEP_FAVS = 500            # 이 PC의 즐겨찾기. 하트는 가볍게 많이 누르므로 플레이리스트보다 넉넉히(0.2.0부터 500곡을 읽을 줄 앎)
 REMOTE_KEYS = ("favorites", "playlists", "history", "history_guild", "picks", "genres", "can_edit_picks")
 EMPTY = {"favorites": [], "playlists": [], "history": [], "history_guild": "", "picks": {"items": [], "note": ""}, "genres": [], "can_edit_picks": False}
 
@@ -96,11 +96,11 @@ class PCLists:
         return p
 
     @staticmethod
-    def _put(songs: list[dict], song: dict, where: str) -> None:
+    def _put(songs: list[dict], song: dict, where: str, most: int = PC_SONGS) -> None:
         if any(same(s, song) for s in songs):
             raise ValueError(f"이미 {where}에 있어요.")
-        if len(songs) >= PC_SONGS:
-            raise ValueError(f"{PC_SONGS}곡까지 담을 수 있어요.")
+        if len(songs) >= most:
+            raise ValueError(f"{where}에는 {most}곡까지 담을 수 있어요.")
         songs.append(song)
 
     def add_many(self, songs: list[dict], pl: str = "") -> tuple[int, int, int]:
@@ -110,7 +110,7 @@ class PCLists:
         for s in songs:
             if not any(same(x, s) for x in have) and not any(same(x, s) for x in new):
                 new.append(s)
-        put = new[:max(0, PC_SONGS - len(have))]
+        put = new[:max(0, (PC_SONGS if pl else KEEP_FAVS) - len(have))]
         have.extend(put)
         if put:
             self._save()
@@ -123,7 +123,7 @@ class PCLists:
             raise ValueError("담을 수 없는 곡이에요.")
         made = None
         if op == "fav_add":
-            self._put(self.favorites, song, "즐겨찾기")
+            self._put(self.favorites, song, "즐겨찾기", KEEP_FAVS)
         elif op == "fav_remove":
             self.favorites = [s for s in self.favorites if not same(s, song)]
         elif op in ("pl_create", "pl_edit"):

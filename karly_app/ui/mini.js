@@ -18,7 +18,7 @@ function handle({kind, data}) {
   if (kind === "tick") { Object.assign(s, {player: data.player, together: data.together}); drawPos(); drawPlay(); }
   else if (kind === "queue") { Object.assign(s, data); draw(); }
   else if (kind === "player") { s.player = data; draw(); }
-  else if (kind === "party" || kind === "video" || kind === "settings" || kind === "access") { s[kind] = data; draw(); }
+  else if (kind === "party" || kind === "video" || kind === "settings" || kind === "access" || kind === "library") { s[kind] = data; draw(); }
   else if (kind === "together") { s.together = data?.guild_id ? data : null; draw(); }
 }
 const fmt = (ms) => { const n = Math.max(0, Math.floor((ms || 0) / 1000)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
@@ -58,9 +58,20 @@ function drawPos() {
   put("pos", fmt(pos)); bar.value = v; bar.style.setProperty("--p", `${v / 10}%`);
 }
 const REPEAT = {off: ["반복 꺼짐", "one"], one: ["한 곡 반복 중", "all"], all: ["전체 반복 중", "off"]};
+// 하트: 큰 창과 같은 즐겨찾기. 담긴 것을 보고 나서 참
+const same = (a, b) => { if (a.path || b.path) return a.path === b.path; const id = (u) => (/(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})(?![\w-])/.exec(u || "") || [])[1], x = id(a.url), y = id(b.url); return x && y ? x === y : a.url === b.url; };
+const songOf = (t) => ({title: t.title, artist: t.artist || "", duration_ms: t.duration_ms || 0, ...(t.kind === "web" ? {url: t.page_url} : {path: t.src})}), favIn = (song) => ["karly", "pc"].filter((w) => (M.snap.library?.[w]?.favorites || []).some((x) => same(x, song)));
+function drawHeart() {
+  const t = cur(), b = $("heart"); b.hidden = !t || t.kind === "stream" || !(t.page_url || t.src); if (b.hidden) return;
+  const on = favIn(songOf(t)).length > 0; b.setAttribute("aria-pressed", String(on)); b.title = on ? "즐겨찾기에서 빼기" : "즐겨찾기에 담기"; b.setAttribute("aria-label", b.title);
+}
+async function love() {
+  const t = cur(); if (!t || M.love) return; M.love = true; const song = songOf(t), on = favIn(song);
+  try { if (!on.length) await call("lib_act", {op: "fav_add", song}); else for (const where of on) if (!(await call("lib_act", {op: "fav_remove", where, song})).ok) break; } finally { M.love = false; }
+}
 function draw() {
   const s = M.snap, t = cur(), g = guest() || shut(); colors(); document.body.classList.toggle("big", s.settings?.mini_size === "big"); drawPlay(); drawPos();
-  put("title", t ? t.title : "곡을 골라 주세요"); put("artist", t ? t.artist || "" : ""); picture($("img"), $("sw"), t);
+  drawHeart(); put("title", t ? t.title : "곡을 골라 주세요"); put("artist", t ? t.artist || "" : ""); picture($("img"), $("sw"), t);
   const mode = (id, on, label) => { const b = $(id); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", label); b.title = label; };
   mode("shuffle", !!s.shuffle, s.shuffle ? "섞어서 재생 켜짐" : "섞어서 재생 꺼짐"); mode("repeat", (s.repeat || "off") !== "off", (REPEAT[s.repeat] || REPEAT.off)[0]); $("one").hidden = s.repeat !== "one";
   for (const id of ["shuffle", "prev", "next", "repeat"]) $(id).disabled = g;      // 같이 듣기에서는 만든 사람만 곡을 바꿈
@@ -76,6 +87,7 @@ function draw() {
   fit();
 }
 for (const id of ["prev", "next"]) $(id).addEventListener("click", () => call(id));
+$("heart").addEventListener("click", love);
 $("play").addEventListener("click", () => call("toggle"));
 $("shuffle").addEventListener("click", () => call("set_mode", {shuffle: !M.snap?.shuffle}));
 $("repeat").addEventListener("click", () => call("set_mode", {repeat: (REPEAT[M.snap?.repeat] || REPEAT.off)[1]}));

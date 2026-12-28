@@ -10,13 +10,14 @@ import json
 import logging
 import os
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Optional
 
 from . import genres, paths
 from .library import is_url
 from .media import Track, video_id
-from .titles import joined
+from .titles import credits, joined, key
 
 log = logging.getLogger("karly.plays")
 HEARD_MS = 30_000
@@ -41,11 +42,16 @@ class Plays:
         self._now: Optional[Track] = None    # 지금 세는 곡
         self._heard = 0.0
         self._done = False
+        self.singers: dict[str, dict] = {}   # 가수(key) → {"name", "genre"}: 이 가수의 노래는 모두 이 목록으로(앞으로 듣는 곡도)
+        self._moved: Optional[tuple] = None  # 방금 가수째로 옮긴 것(되돌리기 한 번)
         try:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
             for r in saved["songs"]:
                 if isinstance(r, dict) and is_url(r.get("url")):
                     self._put(r)
+            for x in (saved.get("singers") or []) if isinstance(saved.get("singers"), list) else []:
+                if isinstance(x, dict) and all(isinstance(x.get(k), str) and x[k].strip() for k in ("name", "genre")) and key(x["name"]):
+                    self.singers[key(x["name"])] = {"name": x["name"][:200], "genre": x["genre"][:40]}
             if saved.get("store") != genres.STORE:       # 다른 스토어에서 못 찾은 곡(0.1.8까지)은 한 달을 기다리지 않고 한 번 다시 물어봄
                 for r in self.rows.values():
                     if r["g"] == "":
@@ -78,7 +84,7 @@ class Plays:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"store": genres.STORE, "songs": list(self.rows.values())}, ensure_ascii=False), encoding="utf-8")
+            tmp.write_text(json.dumps({"store": genres.STORE, "songs": list(self.rows.values()), **({"singers": list(self.singers.values())} if self.singers else {})}, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, self.path)
             return True
         except OSError as e:
@@ -116,24 +122,31 @@ class Plays:
     def _song(r: dict) -> dict:
         return {k: r[k] for k in ("url", "title", "artist", "duration_ms", "thumb", "n")}
 
-    @staticmethod
-    def _list(r: dict) -> str:
-        """이 곡이 들어갈 목록: 직접 옮긴 곳, 제목에 적힌 것, 애플의 답 차례. 보일 때마다 정하므로 전에 나눈 곡도 다시 묻지 않고 바로잡힘."""
-        return r.get("own") or genres.marked(r["title"]) or genres.group(r["g"] or "")
+    def _who(self) -> dict[str, str]:
+        """곡마다 가수. 내 기록과 같은 방법으로 가려냄."""
+        return credits(self.rows)
 
-    def _asks(self, r: dict) -> bool:
-        return not r["out"] and not r.get("own") and not genres.marked(r["title"])
+    def _list(self, r: dict, who: str = "") -> str:
+        """이 곡이 들어갈 목록: 직접 옮긴 곳, 가수째로 옮긴 곳, 제목에 적힌 것, 애플의 답 차례. 보일 때마다 정하므로 전에 나눈 곡도 다시 묻지 않고 바로잡힘."""
+        return r.get("own") or (self.singers.get(key(who)) or {}).get("genre") or genres.marked(r["title"]) or genres.group(r["g"] or "")
+
+    def _asks(self, r: dict, who: str = "") -> bool:
+        return not r["out"] and not r.get("own") and key(who) not in self.singers and not genres.marked(r["title"])
 
     def public(self) -> dict:
         rows = sorted(self.rows.values(), key=lambda r: (r["n"], r["last"]), reverse=True)
         lists: dict[str, list] = {}
+        who = self._who()
+        name = lambda r: who[song_id(r["url"])]
+        many = Counter(key(name(r)) for r in rows if not r["out"])
         for r in rows:
             if not r["out"]:
-                lists.setdefault(self._list(r), []).append(r)
+                lists.setdefault(self._list(r, name(r)), []).append(r)
+        song = lambda r: {**self._song(r), "who": name(r), "who_n": many[key(name(r))], **({"own": True} if r.get("own") else {"by_who": True} if key(name(r)) in self.singers else {})}
         order = sorted(lists, key=lambda g: (g == "", -len(lists[g]), g))          # 모르는 곡은 맨 아래
         return {"top": [self._song(r) for r in rows[:TOP] if r["n"]],
-                "genres": [{"name": g, "count": len(lists[g]), "songs": [{**self._song(r), **({"own": True} if r.get("own") else {})} for r in lists[g][:PER_GENRE]]} for g in order],
-                "names": list(genres.NAMES), "finding": sum(1 for r in rows if r["g"] is None and self._asks(r))}
+                "genres": [{"name": g, "count": len(lists[g]), "songs": [song(r) for r in lists[g][:PER_GENRE]]} for g in order],
+                "names": list(genres.NAMES), "finding": sum(1 for r in rows if r["g"] is None and self._asks(r, name(r)))}
 
     def move(self, url: str, name: str) -> bool:
         """장르를 직접 옮김. 빈 글이면 옮기기 전대로. 저장이 안 되면 그대로 두고 거짓."""
@@ -147,6 +160,39 @@ class Plays:
         r.clear()
         r.update(old)
         return False
+
+    def move_singer(self, url: str, genre: str) -> tuple[bool, str, int]:
+        """이 곡의 가수 노래를 모두 한 목록으로. 앞으로 듣는 곡도 따라감. 따로 옮겨 둔 곡도 같이 가고, 빈 글이면 알아서 나누기로. (됐는지, 가수, 곡 수)"""
+        who = self._who()
+        name = who[song_id(url)]
+        k = key(name)
+        if not k:
+            return False, "", 0
+        mine = [r for i, r in self.rows.items() if key(who[i]) == k]
+        was = (k, self.singers.get(k), [(r, r.get("own")) for r in mine])
+        self.singers.pop(k, None)
+        if genre:
+            self.singers[k] = {"name": name, "genre": genre[:40]}
+        for r in mine:
+            r.pop("own", None)
+        self._moved = was
+        if self.save():
+            return True, name, sum(not r["out"] for r in mine)
+        self.undo_singer(False)
+        return False, name, 0
+
+    def undo_singer(self, save: bool = True) -> bool:
+        if not self._moved:
+            return False
+        (k, rule, owns), self._moved = self._moved, None
+        self.singers.pop(k, None)
+        if rule:
+            self.singers[k] = rule
+        for r, own in owns:
+            r.pop("own", None)
+            if own:
+                r["own"] = own
+        return self.save() if save else True
 
     def remove(self, op: str, url: str) -> bool:
         """top_remove: 횟수를 지움(또 들으면 1번부터). genre_remove: 장르 목록에서만 뺌. 저장이 안 되면 그대로 두고 거짓."""
@@ -164,7 +210,8 @@ class Plays:
     def unknown(self) -> Optional[dict]:
         """장르를 물어볼 곡 하나: 많이 들은 것부터."""
         old = time.time() - RETRY_S
-        rows = [r for r in self.rows.values() if (r["g"] is None or (r["g"] == "" and r["g_at"] < old)) and self._asks(r)]
+        who = self._who() if self.singers else {}
+        rows = [r for i, r in self.rows.items() if (r["g"] is None or (r["g"] == "" and r["g_at"] < old)) and self._asks(r, who.get(i, ""))]
         return max(rows, key=lambda r: (r["g"] is None, r["n"], r["last"])) if rows else None
 
     def learned(self, url: str, genre: str) -> None:

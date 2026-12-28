@@ -36,10 +36,10 @@ def _in_site(host: str, site: str) -> bool:
 
 def read_link(url, sites: tuple = ()) -> tuple[str, str]:
     """링크를 읽는 단 한 곳: (다시 만든 https 주소, 서버 이름). 조금이라도 이상하거나 sites 밖이면 빈 글 둘.
-    서버 이름은 소문자와 숫자와 줄표와 점만. 프로그램마다 다르게 읽을 수 있는 모양은 받지 않음.
+    서버 이름은 소문자와 숫자와 줄표와 점만. 괄호와 1000자 넘는 것은 칼리의 접속구와 똑같이 거절. 프로그램마다 다르게 읽을 수 있는 모양은 받지 않음.
     """
     url = url.strip(" ") if isinstance(url, str) else ""
-    if not url or len(url) > 2000 or any(c in "\\<>\"" or c.isspace() or not c.isprintable() for c in url):
+    if not url or len(url) > 1000 or any(c in "\\<>\"()[]" or c.isspace() or not c.isprintable() for c in url):
         return "", ""
     m = _LINK.fullmatch(url)
     if not m or m[1].lower() != "https":

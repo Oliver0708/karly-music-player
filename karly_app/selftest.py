@@ -30,6 +30,7 @@ def run(out: str) -> int:
         for m in ("aiohttp", "numpy", "sounddevice", "keyring", "yt_dlp", "webview", "pypresence"):
             step(f"import {m}", lambda m=m: getattr(importlib.import_module(m), "__version__", ""))
         step("webview window", _webview)
+        step("beside", _beside)
         step("icon", _icon)
         step("keyring", lambda: type(importlib.import_module("keyring").get_keyring()).__module__)
         step("token store", _token_store)
@@ -41,6 +42,16 @@ def run(out: str) -> int:
     with open(out, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     return 1 if bad else 0
+
+
+def _beside() -> str:
+    """디스코드 옆에 붙이기에 쓰는 부품. 다른 창의 자리를 물어볼 수 있는지까지만 봄."""
+    from .beside import Mac
+    from .native import MAC
+    if not MAC:
+        return "윈도우는 묶은 뒤 진짜 창으로"
+    m = Mac(None)
+    return f"디스코드 {'있음' if m.discord() else '없음'}, 화면 {len(m.screens())}"
 
 
 def quick(out: str) -> int:
@@ -90,6 +101,26 @@ def sizes(w) -> bool:
         good = good and "GOOD" in got
         log.info("창 크기 %sx%s: %s", *size, got)
     return good
+
+
+def beside(w, near, name: str, core, loop) -> bool:
+    """이름이 name인 프로그램의 창을 디스코드로 치고 옆에 붙었다가, 20초 뒤에 뗌. 움직이고 재는 것은 밖에서(packaging/check_beside.py). 화면이 좁은 모양인지는 여기서."""
+    import asyncio
+    import logging
+    import time
+    log, api = logging.getLogger("karly"), near().api
+    ask = lambda on: asyncio.run_coroutine_threadsafe(core.beside(on), loop).result(10)
+    setattr(api, "exes" if hasattr(api, "exes") else "names", {name.lower() if hasattr(api, "exes") else name})
+    time.sleep(3)
+    res = ask(True)
+    log.info("옆에 붙이기: %s", res)
+    time.sleep(3)
+    got = str(w.run_js("(function(){S.snap.access=null;renderLock();setView('now');var n=document.getElementById('slim-nav');return innerWidth+'x'+innerHeight+' '+(innerWidth<480&&!n.hidden&&n.children.length===5&&document.documentElement.scrollWidth<=innerWidth?'GOOD':'BAD')})()"))
+    log.info("디스코드 옆 좁은 화면 %s", got.replace(" ", "|").replace("|GOOD", "").replace("|BAD", "") + ": 좁은 화면 " + got.split()[-1])
+    time.sleep(17)
+    ask(False)
+    time.sleep(3)
+    return bool(res["ok"]) and "GOOD" in got
 
 
 def mac_bar(w, on: bool) -> bool:
