@@ -20,7 +20,7 @@ jobs:
           $p = Start-Process -PassThru dist\karly-karaoke-check.exe -ArgumentList "--auto", "$PWD\out.json"
           for ($i = 0; $i -lt 90 -and -not $p.HasExited; $i++) { Start-Sleep 1; if ($i -in 9, 14) { $b = New-Object Drawing.Bitmap 1024, 768; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $m = New-Object IO.MemoryStream; $b.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg); "PIC$i " + [Convert]::ToBase64String($m.ToArray()) } }
           "ended $($p.HasExited) code $($p.ExitCode)"; Start-Sleep 2; Get-Content out.json -Encoding UTF8; "left:"; Get-ChildItem t -Recurse -Depth 1 | Select-Object -ExpandProperty FullName
-          "period:"; $q = Start-Process -Wait -PassThru dist\karly-karaoke-check.exe -ArgumentList "--period" -RedirectStandardOutput per.txt; "code $($q.ExitCode)"; Get-Content per.txt
+          "period:"; $q = Start-Process -Wait -PassThru dist\karly-karaoke-check.exe -ArgumentList "--period", "$PWD\per.txt"; "code $($q.ExitCode)"; Get-Content per.txt
           Get-FileHash dist\karly-karaoke-check.exe; (Get-Item dist\karly-karaoke-check.exe).Length
           if (-not (Test-Path out.json)) { exit 1 }
       - uses: actions/upload-artifact@v7

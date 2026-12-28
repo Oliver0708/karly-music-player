@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import queue
 import re
 import secrets
 import shutil
@@ -30,24 +31,60 @@ def kind_of(name: str) -> str:
     return "bt" if BT.search(name) else "head" if HEAD.search(name) else "speaker" if SPK.search(name) else "head"
 
 
+class Hand:
+    """소리 장치를 만지는 스레드 하나. 윈도우의 소리 창구(WASAPI)는 연 스레드에서 닫는 게 안전함."""
+
+    def __init__(self):
+        self.q: queue.Queue = queue.Queue()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self) -> None:
+        if WIN:
+            import ctypes
+            ctypes.windll.ole32.CoInitializeEx(None, 0)
+        while True:
+            fn, box, done = self.q.get()
+            try:
+                box.append(fn())
+            except Exception as e:
+                box.append(e)
+            done.set()
+
+    def do(self, fn, wait: float | None = None):
+        """시키고 기다림. wait가 0이면 안 기다림."""
+        box, done = [], threading.Event()
+        self.q.put((fn, box, done))
+        if wait != 0 and done.wait(wait) and isinstance(box[0], Exception):
+            raise box[0]
+        return box[0] if box else None
+
+
 class Check:
     def __init__(self, sd=None):
         self.sd, self.err = sd, ""
+        self.hand = Hand()
+        import numpy                                           # 큰 부품은 여기서 먼저 읽어 둠
+        assert numpy
         if sd is None:
+            def load():
+                import sounddevice                             # 읽으면서 장치를 처음 봄
+                return sounddevice
             try:
-                import sounddevice
-                self.sd = sounddevice
+                self.sd = self.hand.do(load, 20)
             except Exception as e:
                 self.err = f"소리 부품을 못 열었어요: {type(e).__name__} {e}"
         import voice
         self.voice = voice
-        self.live, self.lock, self.job = None, threading.RLock(), None
+        self.live, self.lock, self.job = None, threading.RLock(), False
         self.stop_now = False
         self.s = {"phase": "idle", "step": "", "at": 0, "of": 0, "rows": [], "best": None, "note": "", "dry": True, "echo": 48, "mic_level": 72, "kind": "", "small": None, "level": 0, "guard": 0}
         self.look()
 
     # ---- 장치
     def look(self) -> None:
+        self.hand.do(self._look, 15)
+
+    def _look(self) -> None:
         self.mics, self.outs, self.pick, self.go = [], [], {"mic": None, "out": None}, None
         if not self.sd:
             return
@@ -93,8 +130,8 @@ class Check:
                 return
             self.s.update(phase="measure", rows=[], best=None, note="", at=0, of=len(self.go or []))
             self.stop_now = False
-            self.job = threading.Thread(target=self._measure, daemon=True)
-            self.job.start()
+            self.job = True
+            self.hand.do(self._measure, 0)
 
     def _measure(self) -> None:
         rows = []
@@ -124,7 +161,7 @@ class Check:
             self.s["best"] = best
             if not self.stop_now:
                 self.s["note"] = self._why(rows) if not best else ""
-            self.job = None
+            self.job = False
             self.s.update(phase="idle", step="")
 
     def _why(self, rows: list) -> str:
@@ -143,7 +180,7 @@ class Check:
             if not on:
                 L, self.live = self.live, None
                 if L:
-                    L.close()
+                    self.hand.do(L.close, 5)
                 if self.s["phase"] == "live":
                     self.s["phase"] = "idle"
                 self.s["level"] = 0
@@ -153,20 +190,27 @@ class Check:
             best = self.s["best"]
             how = next((h for k, _, h in self.go or [] if k == (best or {}).get("key", "fast")), {})
             self.s["note"] = ""
-            try:
+
+            def begin():
                 L = self.voice.Live(self.sd, self.pick["mic"], self.pick["out"], how, speaker=self.s["kind"] == "speaker")
-                self.live = L
-                self.tune()
-                L.i.start(); L.o.start()
+                self.tune(L)
+                try:
+                    return L.__enter__()
+                except Exception:
+                    L.close()
+                    raise
+            try:
+                self.live = self.hand.do(begin, 10)
+                if self.live is None:
+                    raise OSError("장치가 대답을 안 함")
                 self.s["phase"] = "live"
             except Exception as e:
-                if self.live:
-                    self.live.close()
                 self.live = None
                 self.s["note"] = self._why([{"key": "fast", "error": str(e)}]) + f" ({type(e).__name__})"
 
-    def tune(self) -> None:
-        v = self.live and self.live.v
+    def tune(self, L=None) -> None:
+        L = L or self.live
+        v = L and L.v
         if v:
             v.dry = 0.95 if self.s["dry"] else 0.0
             v.wet = (self.s["echo"] / 100) ** 1.3 * 1.15
@@ -222,18 +266,22 @@ class Check:
     def close(self) -> None:
         self.stop_now = True
         self.sing(False)
-        j = self.job
-        if j: j.join(3)
+        until = time.monotonic() + 3
+        while self.job and time.monotonic() < until:
+            time.sleep(0.05)
 
 
 # -------------------------------------------------------------------- 윈도우가 받아 주는 가장 작은 조각(더 줄일 수 있는지). 따로 뗀 프로그램에서 물어봄
 def small_period():
+    f = Path(tempfile.gettempdir()) / f"karly-period-{secrets.token_hex(4)}.txt"
     try:
-        r = subprocess.run([sys.executable, *([] if getattr(sys, "frozen", False) else [__file__]), "--period"], capture_output=True, timeout=20, creationflags=0x08000000)
-        d = json.loads(r.stdout.decode() or "null")
+        subprocess.run([sys.executable, *([] if getattr(sys, "frozen", False) else [__file__]), "--period", str(f)], timeout=20, creationflags=0x08000000)
+        d = json.loads(f.read_text(encoding="utf-8"))
         return d if isinstance(d, list) and len(d) == 2 else None
     except Exception:
         return None
+    finally:
+        f.unlink(missing_ok=True)
 
 
 def ask_period() -> list:
@@ -259,7 +307,7 @@ def ask_period() -> list:
             call(cl, 18, fmt, *[ref(x) for x in n])                                 # GetSharedModeEnginePeriod: 보통, 단위, 가장 작은, 가장 큰
             out.append(f"{n[2].value}/{n[0].value} ({C.cast(fmt, C.POINTER(C.c_uint32))[1]}Hz)")
         except OSError as e:
-            out.append(f"모름({e.winerror if hasattr(e, 'winerror') else e})")
+            out.append(f"모름({hex(e.winerror & 0xFFFFFFFF) if getattr(e, 'winerror', None) else e})")
     return out
 
 
@@ -311,14 +359,18 @@ def places() -> list:
 
 def main() -> None:
     if "--period" in sys.argv:
-        print(json.dumps(ask_period()), flush=True)
+        Path(sys.argv[sys.argv.index("--period") + 1]).write_text(json.dumps(ask_period()), encoding="utf-8")
         return
     auto = sys.argv[sys.argv.index("--auto") + 1] if "--auto" in sys.argv else ""
     check = Check()
     srv, url = serve(check, (HERE / "page.html").read_text(encoding="utf-8"))
     import webview
     tmp = tempfile.mkdtemp(prefix="karly-karaoke-")
-    w = webview.create_window("Karly 노래방 확인 창", url, width=560, height=820, min_size=(460, 560), background_color="#0e0e12")
+    try:
+        tall = min(860, webview.screens[0].height - 90)
+    except Exception:
+        tall = 700
+    w = webview.create_window("Karly 노래방 확인 창", url, width=560, height=max(560, tall), min_size=(460, 560), background_color="#0e0e12")
     w.events.closing += lambda: check.close()
 
     def robot() -> None:                                    # 묶은 뒤의 시험에서만: 단추를 차례로 눌러 봄
