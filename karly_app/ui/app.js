@@ -1218,7 +1218,7 @@ function renderUpdate() {
   $("tk-get").textContent = $("required-go").textContent = u.state === "ready" ? "지금 다시 켜기" : u.auto ? "업데이트" : "받으러 가기"; $("tk-get").disabled = $("required-go").disabled = u.available && !l.on;
   const line = tickerLine(S.snap, S.updateDismissed);
   $("ticker").hidden = !line; $("ticker").classList.toggle("new", !!line?.update); $("tk-get").hidden = !line?.update;
-  if (line) setTicker(line.items);
+  if (line) setTicker(line.items, line.from);
   if (u.required && !locked() && !S.requiredShown) { S.requiredShown = true; show("required-modal"); }
 }
 async function askUpdate() {
@@ -2152,18 +2152,38 @@ function tickerLine(snap, dismissed) {
   if (u.available && !u.required && !dismissed && u.state === "ready" && u.later) return {update: true, items: ["새 업데이트가 준비됐어요. 앱을 껐다 켜면 적용돼요"]};
   if (u.available && !u.required && !dismissed && !u.quiet) return {update: true, items: [u.latest ? `새 버전 ${u.latest} 나왔어요. 지금 쓰는 버전은 ${snap.app.version}이에요.` : "새 버전이 나왔어요."]};
   const news = snap.app?.news || [];
-  return snap.settings?.ticker !== false && news.length ? {update: false, items: news.map((n, i) => i ? n : `${snap.app.version}에서 달라진 것 · ${n}`)} : null;
+  return snap.settings?.ticker !== false && news.length ? {update: false, items: news, from: `${snap.app.version} 소식`} : null;
 }
+// 한 줄씩 보여 줌: 글 길이만큼 두었다가 다음 줄로. 길어서 다 안 들어가는 줄은 잠깐 두었다가 천천히 끝까지 밀어 보여 줌.
+// 폭은 밀기 바로 전에 잼: 잠금 화면이나 숨은 창에서는 폭이 0이라, 처음에 한 번만 재던 0.2.3은 켜자마자 아주 빨리 지나갔음
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
-const NEWS_PX = 22;                                                                 // 소식 줄이 1초에 지나가는 거리. 45는 읽기 전에 지나갔음
-function setTicker(items) {
-  const key = items.join("|"); if (S.tickerKey !== key) { S.tickerKey = key; S.tickerI = 0; S.tickerItems = items; }
-  const text = calm.matches ? items[S.tickerI % items.length] : items.join("   ·   ");
-  if ($("tk-a").textContent !== text) { $("tk-a").textContent = $("tk-b").textContent = text; $("tk-view").title = calm.matches ? text : ""; }
-  const mv = $("tk-move").style; mv.setProperty("--tk-w", `${$("tk-view").clientWidth}px`);
-  const wide = $("tk-a").offsetWidth; if (wide) mv.setProperty("--tk-s", `${Math.round(wide / NEWS_PX)}s`);
+const TK = {key: "", items: [], i: 0, t: 0, slide: null}, TK_REST = 2500, TK_PX = 28;      // 줄 앞뒤에서 쉬는 시간, 1초에 미는 거리
+const newsStay = (text) => Math.min(20000, Math.max(7000, 3000 + [...text].length * 160));
+function setTicker(items, from) {
+  const key = items.join("|"); $("tk-from").textContent = from || ""; $("tk-from").hidden = !from; $("tk-view").disabled = !from;
+  if (TK.key === key) return; Object.assign(TK, {key, items, i: 0}); newsLine();
 }
-setInterval(() => { if (calm.matches && S.tickerItems && !$("ticker").hidden) { S.tickerI++; setTicker(S.tickerItems); } }, 8000);   // 움직임을 줄인 PC에서는 한 줄씩 바꿔 보여 줌
+function newsLine() {
+  const text = TK.items[TK.i % TK.items.length] || "", line = $("tk-line"); clearTimeout(TK.t); TK.slide?.cancel(); TK.slide = null;
+  line.textContent = text; if (line.animate && slides()) line.animate([{opacity: 0, transform: "translateY(5px)"}, {opacity: 1, transform: "none"}], {duration: 260, easing: "ease-out"});
+  TK.t = setTimeout(() => newsSlide(newsStay(text) - TK_REST), TK_REST);
+}
+function newsSlide(left) {
+  const line = $("tk-line"), room = $("tk-view").clientWidth;
+  if (!room || document.hidden) { TK.t = setTimeout(() => newsSlide(left), 1000); return; }      // 안 보이는 동안에는 넘기지 않고 기다림
+  const over = line.scrollWidth - line.clientWidth;
+  if (over > 2 && line.animate && slides()) { const ms = over / TK_PX * 1000; TK.slide = $("tk-line").animate([{textIndent: "0px"}, {textIndent: `${-over}px`}], {duration: ms, fill: "forwards"}); left = Math.max(left, ms + TK_REST); }
+  TK.t = setTimeout(newsNext, left);
+}
+function newsNext() {
+  if (document.hidden || !$("tk-view").clientWidth || $("ticker").matches?.(":has(:focus-visible)")) { TK.t = setTimeout(newsNext, 1000); return; }      // 키보드로 고른 동안에도 기다림
+  TK.i = (TK.i + 1) % Math.max(1, TK.items.length); if (TK.items.length > 1) newsLine();
+}
+// 소식 줄을 누르면: 이 버전에서 달라진 것 모두
+function openNews() {
+  const news = S.snap?.app?.news || []; if (!news.length) return;
+  $("news-title").textContent = `${S.snap.app.version}에서 달라진 것`; $("news-list").replaceChildren(...news.map((n) => el("li", {text: n}))); show("news-modal"); $("news-list").scrollTop = 0; $("news-ok").focus();
+}
 
 // ---------------- 보기와 창
 function setView(v) {
@@ -2375,6 +2395,7 @@ const ACTIONS = {
   fine_start: (a) => FINER.reset(a.dataset.partOf), arrange: () => setView("arrange"), arrange_start: () => { look(ARRANGE_START); renderArrange(); toast("메뉴와 칸을 처음대로 돌렸어요."); },
   look_start: () => { const s = S.snap.settings, was = Object.fromEntries(Object.keys(LOOK_START).map((k) => [k, s[k] ?? LOOK_START[k]])); look(taste("motion") === "off" ? {...LOOK_START, motion: "off"} : LOOK_START); if (S.view === "arrange") renderArrange(); toast("화면을 처음 모양으로 돌렸어요. 저장한 테마와 사진은 남아 있어요.", "되돌리기", () => { look(was); if (S.view === "arrange") renderArrange(); }, "look"); },
   pick_bg: () => $("bg-file").click(), clear_bg: () => call("clear_background"),
+  open_news: () => openNews(),
   hide_ticker: () => { if (tickerLine(S.snap, S.updateDismissed)?.update) { S.updateDismissed = true; return renderUpdate(); } look({ticker: false}); toast("설정의 화면에서 다시 켤 수 있어요."); },
   reconnect: async (a) => { a.disabled = true; $("again-text").textContent = "연결하는 중…"; try { const r = await call("recheck"); $("again-text").textContent = r.online ? "연결됐어요." : r.message; } finally { a.disabled = false; } },
   check_gate: async () => { $("gate-check").textContent = "확인 중…"; const r = await call("check_gate"); $("gate-check").textContent = r.message; },
@@ -2480,7 +2501,7 @@ $("emg-form").addEventListener("submit", async (e) => { e.preventDefault(); cons
 let verTaps = [];
 $("version-line").addEventListener("click", () => { verTaps = [...verTaps, Date.now()].filter((t) => Date.now() - t < 3000); if (verTaps.length >= 5) { $("emg").hidden = false; $("emg").scrollIntoView({block: "center"}); $("emg-input").focus(); } });
 $("bg-file").addEventListener("change", () => { const f = $("bg-file").files[0]; $("bg-file").value = ""; useImage(f); });
-window.addEventListener("resize", () => { closePop(); openMore(false); openOut(false); openBell(null); openShareBox(false); applyPanels(); if (S.tickerItems) setTicker(S.tickerItems); });
+window.addEventListener("resize", () => { closePop(); openMore(false); openOut(false); openBell(null); openShareBox(false); applyPanels(); });
 if (window.ResizeObserver) { const ro = new ResizeObserver(() => fitNow()), eo = new ResizeObserver(listEnd); for (const v of [$("main"), ...document.querySelectorAll(".view")]) eo.observe(v); ro.observe($("main")); ro.observe($("np-info")); const lo = new ResizeObserver(() => { if (S.view === "lyrics" && !LY.hold) lyGo(true); }); lo.observe($("ly-box")); lo.observe($("ly-lines"));      // 창이나 글자 크기가 바뀌면 지금 줄을 다시 그 자리로
   const so = new ResizeObserver(() => requestAnimationFrame(fitSide)); so.observe($("side")); so.observe($("side-list")); so.observe($("upd")); so.observe($("conn-card")); }
 // 막대의 채운 길이. 값은 여러 곳에서 정하므로 값을 넣는 자리를 한 번 감싸서 빠뜨리지 않게

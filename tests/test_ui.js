@@ -10,7 +10,7 @@ function mk() {
 const document = {getElementById: (id) => els[id] ??= mk(), createElement: mk, createTextNode: (t) => t, addEventListener() {}, querySelectorAll: () => [], querySelector: () => mk(), body: mk(), documentElement: mk()};
 const ctx = {document, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, fetch: async () => ({json: async () => ({})}), window: {innerWidth: 1200, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})}, addEventListener() {}, console, navigator: {}};
 vm.createContext(ctx);
-vm.runInContext(require("./page.js")("motion.js") + "\n" + require("./page.js")("app.js") + "\n" + require("./page.js")("video.js") + "\n;globalThis.T={S,lyLines,UP_ROWS,askPresence,sayPresence,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,gateChange,glowPixels,spreadGlow,nextUp,drawNext,lyricAt,songPos,renderMore,emojiCodes,expandEmojis,addEmoji,renderProgress,endSeek,updateLook,renderUpdate,queueParts,canShare,refreshShareState,COVERS,coverKey,coverAsk,wantCover,sendCovers,gotCovers,nowState,renderQueueNow,sizeText,closeTrays,sendRoom,pickSpeed,lockLook,graceText,upSnap,upHeight,splitShape,accentOn,accentVars,accentNow,overImage,coverTint,setTint,noTint,mix,lum,taste,renderSettings,applyLook,renderModes,fitLine,LOOK_VARS,LOOK_START,TASTE,DARK_CELLS,SILVER,lyricRoom,fitAuto,todayText,renderNavNotes,nextSpots,dropSpot,dropRow};", ctx);
+vm.runInContext(require("./page.js")("motion.js") + "\n" + require("./page.js")("app.js") + "\n" + require("./page.js")("video.js") + "\n;globalThis.T={S,lyLines,UP_ROWS,askPresence,sayPresence,handle,renderTogether,renderNow,palette,contrast,shadeFor,panels,nowShape,recordSize,grow,nextShape,hasBars,tickerLine,newsStay,gateChange,glowPixels,spreadGlow,nextUp,drawNext,lyricAt,songPos,renderMore,emojiCodes,expandEmojis,addEmoji,renderProgress,endSeek,updateLook,renderUpdate,queueParts,canShare,refreshShareState,COVERS,coverKey,coverAsk,wantCover,sendCovers,gotCovers,nowState,renderQueueNow,sizeText,closeTrays,sendRoom,pickSpeed,lockLook,graceText,upSnap,upHeight,splitShape,accentOn,accentVars,accentNow,overImage,coverTint,setTint,noTint,mix,lum,taste,renderSettings,applyLook,renderModes,fitLine,LOOK_VARS,LOOK_START,TASTE,DARK_CELLS,SILVER,lyricRoom,fitAuto,todayText,renderNavNotes,nextSpots,dropSpot,dropRow};", ctx);
 const {S, handle} = ctx.T, spin = () => els.cover.classList.contains("spin");
 const track = {id: "1", title: "곡", artist: "가수", duration_ms: 100000, badges: []};
 const live = {guild_id: "1", guild_name: "서버", phase: "live", played_ms: 5000, bitrate_k: 96};
@@ -143,9 +143,9 @@ assert.strictEqual(els["chat-input"].value, "a:kali: b"); assert(!els["chat-draf
   document.querySelectorAll = (q) => q === ".emoji-tray" ? [tray] : [];
   for (const at of [inTray, inForm]) { T.closeTrays(at); assert(!tray.hidden); }
   T.closeTrays({}); assert(tray.hidden); tray.hidden = false; T.closeTrays(); assert(tray.hidden); document.querySelectorAll = all; }
-// ---- 맨 아래 소식 줄: 마우스를 올려도 안 멈추고, 움직임을 줄인 PC에서는 안 움직임
-{ const css = fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.css"), "utf8"), stops = css.split("\n").filter((l) => l.includes("animation-play-state:paused") && l.includes(".tk-move"));
-  assert(stops.length === 1 && !/:hover|:focus-within/.test(stops[0])); assert(/prefers-reduced-motion:reduce\)\{\.tk-move\{animation:none/.test(css)); }
+// ---- 맨 아래 소식 줄: 한 줄씩, 글 길이만큼. 안 보이는 동안(잠금 화면, 숨은 창)에는 안 넘어감. 저절로 도는 움직임(CSS)은 없음
+{ const css = fs.readFileSync(path.join(__dirname, "../karly_app/ui/app.css"), "utf8"); assert(!/karly-news|tk-move/.test(css), "한꺼번에 흘러가던 옛 움직임"); }
+assert(T.newsStay("가".repeat(5)) === 7000 && T.newsStay("가".repeat(60)) === 12600 && T.newsStay("가".repeat(500)) === 20000);
 // ---- 업데이트 버튼: 최신이면 꺼짐, 새 버전이면 켜짐, 확인하지 못했으면 최신이라고 하지 않음
 const ul = (u) => T.updateLook(u, "0.1.7"), updH = (u) => { handle({kind: "update", data: {available: false, required: false, latest: null, download: null, auto: false, reason: "", percent: 0, ...u}}); return els["upd-btn"]; }, upd = (u) => { S.updHot = undefined; return updH(u); };      // updH: 앞의 모습에서 이어짐
 S.snap.app = {version: "0.1.7", news: []};

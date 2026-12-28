@@ -224,7 +224,7 @@
           <p class="muted small" id="side-note" hidden>채팅 소리도 안 나요. 같이 듣기 초대는 그대로 와요.</p></div>
         <label class="check"><input type="checkbox" data-part="next"> 재생 화면에 다음 곡 보이기</label>
         <label class="check"><input type="checkbox" data-part="today"> 왼쪽 메뉴에 오늘 들은 시간 보이기</label>
-        <label class="check"><input type="checkbox" data-part="ticker"> 맨 아래에 소식 지나가게 하기</label></div>
+        <label class="check"><input type="checkbox" data-part="ticker"> 맨 아래에 소식 보이기</label></div>
       <div class="row"><button class="btn ghost" data-act="arrange_start">처음대로</button></div>
     </section>
 
@@ -295,7 +295,7 @@
         <div class="set-group" id="mini-row" hidden><div class="set-label">작은 플레이어 크기</div>
           <div class="seg" role="group" aria-label="작은 플레이어 크기"><button data-act="mini_size" data-to="small">작게</button><button data-act="mini_size" data-to="big">크게</button></div>
           <p class="muted small">시계 옆의 {앱} 아이콘을 누르면 나오는 플레이어예요.</p></div>
-        <label class="check"><input type="checkbox" id="s-ticker"> 맨 아래에 소식 지나가게 하기</label>
+        <label class="check"><input type="checkbox" id="s-ticker"> 맨 아래에 소식 보이기</label>
         <label class="check"><input type="checkbox" id="s-chat_tip"> 채팅 위에 안내 한 줄 보이기</label>
         <div class="row"><button class="btn ghost" data-act="arrange">메뉴와 칸 옮기기</button><button class="btn ghost" data-act="fine">세밀하게</button><button class="btn ghost" data-act="look_start">화면을 처음 모양으로</button></div>
         <p class="muted small">글씨가 안 보일 만큼 바뀌었으면 Ctrl+Alt+0(맥은 ⌘⌥0)을 눌러도 처음 모양으로 돌아와요.</p>
@@ -470,7 +470,7 @@
 
 <!-- 맨 아래 소식 줄 -->
 <div class="ticker" id="ticker" hidden>
-  <div class="tk-view" id="tk-view"><div class="tk-move" id="tk-move"><span id="tk-a"></span><span id="tk-b" aria-hidden="true"></span></div></div>
+  <button class="tk-view" id="tk-view" data-act="open_news" title="눌러서 모두 보기"><b id="tk-from" hidden></b><span id="tk-line"></span></button>
   <button class="tk-btn" id="tk-get" data-act="update_now" hidden>받으러 가기</button>
   <button class="tk-btn tk-x" data-act="hide_ticker" aria-label="소식 줄 닫기" title="닫기">✕</button>
 </div>
@@ -517,6 +517,15 @@
       <div class="share-state" id="party-state" role="status"></div>
     </div>
     <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">닫기</button><button class="btn" id="link-go" data-act="copy_link" hidden><span id="link-go-text">링크 복사</span></button><button class="btn discord" id="share-go" data-act="start_together" disabled>칼리로 재생</button><button class="btn" id="party-go" data-act="party_start" disabled hidden>사람을 골라 주세요</button></div>
+  </div>
+</div>
+
+<!-- 이 버전에서 달라진 것: 소식 줄을 누르면 -->
+<div class="modal" id="news-modal" hidden role="dialog" aria-modal="true" aria-labelledby="news-title">
+  <div class="dialog news-dialog">
+    <h2 id="news-title">달라진 것</h2>
+    <ul class="news-list" id="news-list" tabindex="0"></ul>
+    <div class="dialog-actions"><button class="btn" id="news-ok" data-act="close_modal">닫기</button></div>
   </div>
 </div>
 
