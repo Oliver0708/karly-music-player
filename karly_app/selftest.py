@@ -100,7 +100,36 @@ def sizes(w) -> bool:
         got = str(w.run_js(look))
         good = good and "GOOD" in got
         log.info("창 크기 %sx%s: %s", *size, got)
-    return good
+    left = record(w, page)
+    log.info("레코드 커버: %s", "GOOD" if not left else f"BAD {left}")
+    return good and not left
+
+
+def record(w, page: str) -> str:
+    """통화방에 송출하는 동안 곡을 넘기고 다른 화면에 다녀와도 레코드에 앞 곡의 커버가 안 남는지. 화면에만 가짜 곡을 넣어 봄."""
+    import time
+    song = """window.QQ=['a','b','c','d','e','f'].map(function(k){return{id:'t'+k,title:'시험 '+k,artist:'',kind:'web',cover:'t'+k+'.jpg',duration_ms:200000,page_url:'https://example.com/'+k}});
+      window.GO=function(i,p){var h=function(k,d){handle({kind:k,data:d})},g=function(x){h('together',{guild_id:'1',guild_name:'시험',phase:x,played_ms:1000,moving:true,track_id:QQ[i].id})};
+      if(p)g('finished');h('queue',{queue:QQ,index:i,next:[i+1,i+2].filter(function(n){return n<6})});g(p?'starting':'live')};"""
+    left = "document.querySelectorAll('#cover-label .was').length+' '+document.querySelectorAll('.flyx').length+' '+S.songId"
+    run = lambda js: str(w.run_js(f"(function(){{S.snap.access=null;S.snap.settings.motion='normal';MO.SONG.light=false;{js};return ''}})()"))      # noqa: E731
+    w.run_js(page)
+    run(song + "GO(0,false);setView('now')"); time.sleep(1.5)
+    bad = []
+    for i, wait in ((1, 0.05), (2, 0.6)):
+        run(f"setView('now');GO({i},true)"); time.sleep(wait)
+        run("setView('queue')"); time.sleep(0.7)
+        run("setView('now')"); time.sleep(1.4)
+        if (got := str(w.run_js(left))) != f"0 0 t{'abcdef'[i]}":
+            bad.append(f"넘긴 뒤 {wait}초: {got}")
+    run("GO(3,true)"); time.sleep(0.05)
+    run("setView('queue')"); time.sleep(0.4)
+    run("GO(4,true)"); time.sleep(0.5)
+    run("GO(5,true)"); time.sleep(0.5)
+    run("setView('now')"); time.sleep(1.4)
+    if (got := str(w.run_js(left))) != "0 0 tf":
+        bad.append(f"대기열에서 튼 뒤: {got}")
+    return ", ".join(bad)
 
 
 def beside(w, near, name: str, core, loop) -> bool:
