@@ -141,8 +141,8 @@ def main() -> None:
         exe.unlink(missing_ok=True)
         if repo():
             compile_("small", exe, {"repo": repo()})
-            compile_("small", Path(d) / "again.exe", {"repo": repo()})
-            if (Path(d) / "again.exe").read_bytes() != exe.read_bytes():
+            compile_("small", Path(d) / exe.name, {"repo": repo()})      # 파일 이름도 안에 적혀서 같은 이름으로
+            if (Path(d) / exe.name).read_bytes() != exe.read_bytes():
                 sys.exit("작은 설치 파일이 묶을 때마다 달라져요")
         else:
             print("받을 저장소가 안 적혀 있어서 작은 설치 파일은 안 만들어요(set_release.py를 먼저)")
