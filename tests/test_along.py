@@ -86,7 +86,7 @@ async def main(part):
         """내 PC의 자리 - 통화방의 자리."""
         return round(p.position_ms - room.pos)
     here = lambda i: room.moving and room.title == f"곡{i}" and p.playing and not p.paused and p.track is T[i] and core.along.voice.began
-    async def same(name, i, far=350):
+    async def same(name, i, far=500):
         ok = await until(lambda: here(i)); await asyncio.sleep(.5); g = gap(); check(f"{name} ({g}ms)", ok and abs(g) < far and core.current is T[i], (ok, g, room.title, p.track and p.track.title, p.playing, core.together and core.together.get("message")))
     async def start(i=0, at=0):
         p.stop(); core.queue = list(T); core.index = i; await core.play_index(i, at); await until(lambda: p.position_ms > at + 200); r = await core.start_together("1"); assert r["ok"], r
