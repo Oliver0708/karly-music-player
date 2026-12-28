@@ -74,7 +74,8 @@ def until(what, seconds=30, every=0.25):
 class Win:
     def __init__(self, cmd, place=HERE, title="설치"):
         self.p = subprocess.Popen(cmd if isinstance(cmd, str) else [str(x) for x in cmd], env=place.env, cwd=str(place.temp))
-        self.w = until(lambda: El.RootElement.FindFirst(TreeScope.Children, PropertyCondition(El.NameProperty, f"{FILE} {title}")), 40)
+        names = [f"{n} {title}" for n in (NAMES["name"], *NAMES["before"])]      # 옛 설치 파일의 창은 옛 이름
+        self.w = until(lambda: next((w for n in names if (w := El.RootElement.FindFirst(TreeScope.Children, PropertyCondition(El.NameProperty, n)))), None), 40)
         if not self.w:
             raise SystemExit(f"창이 안 뜸: {cmd} 끝난 값 {self.p.poll()}")
 
