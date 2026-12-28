@@ -37,7 +37,7 @@ def step(name, ok, more=""):
     return ok
 
 
-tk = tkinter.Tk(); tk.title("Stand-in"); tk.configure(bg="#313338"); tk.geometry("560x520+20+70"); tk.update()
+tk = tkinter.Tk(); tk.title("Stand-in"); tk.configure(bg="#313338"); tk.geometry("520x520+20+70"); tk.update()
 screen = tk.winfo_screenwidth(), tk.winfo_screenheight(); print("화면", screen)
 (home / "data").mkdir(); (home / "data/settings.json").write_text(json.dumps({"discord_start": False, "auto_update": False, "close_to": "quit"}))
 p = subprocess.Popen([*([sys.executable, "-m", "karly_app"] if sys.argv[1] == "src" else [sys.argv[1]]), "--beside-test", "python.exe" if WIN else "Python"], env={**os.environ, "KARLY_HOME": str(home)})
@@ -62,13 +62,13 @@ def beside(right=True):
 if step("앱의 창이 뜸", wait(lambda: app()[2] > 500, 60), app()):
     was = app(); step("오른쪽에 좁게 붙음", wait(beside, 20) and app()[2] < was[2] and near(app()[1], me()[1]), (app(), me()))
     late = []
-    for i in range(60):
-        tk.geometry(f"560x520+{20 + i}+{70 + i}"); tk.update(); late.append(abs(app()[0] - me()[0] - me()[2])); time.sleep(0.016)
-    step("옮기는 동안 따라옴", wait(beside, 2) and near(app()[1], me()[1]), f"옮기는 동안 벌어진 칸: 가운데 {sorted(late)[30]}, 가장 {max(late)}")
+    for i in range(50):
+        tk.geometry(f"520x520+{20 + i}+{70 + i}"); tk.update(); late.append(abs(app()[0] - me()[0] - me()[2])); time.sleep(0.016)
+    step("옮기는 동안 따라옴", wait(beside, 2) and near(app()[1], me()[1]), f"옮기는 동안 벌어진 칸: 가운데 {sorted(late)[25]}, 가장 {max(late)}")
     if len(sys.argv) > 2: subprocess.run(["screencapture", "-x", sys.argv[2]] if not WIN else ["powershell", "-c", f"Add-Type -A System.Windows.Forms,System.Drawing;$b=[Windows.Forms.SystemInformation]::VirtualScreen;$i=New-Object Drawing.Bitmap $b.Width,$b.Height;[Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size);$i.Save('{sys.argv[2]}')"])
-    tk.geometry(f"560x520+{screen[0] - 580}+70"); step("오른쪽이 좁으면 왼쪽으로", wait(lambda: beside(False), 3), (app(), me()))
-    tk.geometry("620x460+20+70"); step("크기를 바꾸면 높이도 같이", wait(lambda: beside() and near(app()[3], me()[3]), 3), (app(), me()))
-    tk.iconify(); wait(lambda: False, 0.6); step("최소화해도 앱은 그 자리에", app()[2] > 0); tk.deiconify(); step("다시 꺼내면 옆에", wait(beside, 4), (app(), me()))
+    tk.geometry(f"520x520+{screen[0] - 540}+70"); step("오른쪽이 좁으면 왼쪽으로", wait(lambda: beside(False), 3), (app(), me()))
+    tk.geometry("560x460+20+70"); step("크기를 바꾸면 높이도 같이", wait(lambda: beside() and near(app()[3], me()[3]), 3), (app(), me()))
+    stood = app(); tk.iconify(); wait(lambda: False, 0.6); step("최소화해도 앱은 그 자리에", app() == stood, (app(), stood)); tk.deiconify(); step("다시 꺼내면 옆에", wait(beside, 4), (app(), me()))
     step("떼면 처음 크기와 자리로", wait(lambda: app() == was, 30), (app(), was))
 try: p.wait(30)
 except subprocess.TimeoutExpired: p.kill()

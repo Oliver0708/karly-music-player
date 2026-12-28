@@ -17,6 +17,7 @@ check("낮은 디스코드 옆에서도 가장 낮은 높이는 지키고 화면
 
 
 class Fake:
+    SETTLE = False
     def __init__(s): s.d, s.m, s.s, s.k, s.down, s.big, s.gone, s.top, s.log, s.low = Box(100, 50, 1000, 800), Box(300, 100, 1200, 780), [A], 1.0, False, False, False, False, [], (480, 420)
     def run(s, fn): fn()
     def discord(s): return s.d
@@ -46,6 +47,9 @@ f.down, f.m = True, Box(900, 80, 440, 700); b.tick(); check("폭을 끄는 동�
 f.k = 1.5; f.m = Box(900, 80, 600, 700); f.d = Box(10, 80, 900, 700); b.tick(); check("배율이 다른 화면으로 가면 폭도 그만큼, 내가 바꾼 것으로 안 셈", f.m == Box(910, 80, 690, 700) and kept[-1] == 460 and b.on, f.m); f.k = 1.0; f.m = Box(910, 80, 460, 700); b.tick()
 f.m = Box(300, 300, *f.m[2:]); b.tick(); check("내가 창을 옮기면 놓아주고 그 자리에", not b.on and f.nap and f.m[:2] == (300, 300) and said[-1] == {"on": False, "small": True}); b.stop(); check("원래 크기로: 처음 자리와 처음 크기", f.m == Box(300, 100, 1200, 780) and f.low == (480, 420) and said[-1] == {"on": False, "small": False})
 b.start(400); f.m = Box(1, 1, *f.m[2:]); b.tick(); b.start(400); b.stop(); check("떨어졌다 다시 붙어도 처음 크기를 기억함", f.m == Box(300, 100, 1200, 780)); b.start(400); f.big = True; b.tick(); check("최대화하면 놓아줌", not b.on); b.stop(); f.big = False
+f.SETTLE = True; f.d = Box(100, 50, 1000, 800); b.start(400); at = f.m
+for k in range(5): f.d = Box(100 + 40 * k, 50 + 60 * k, 900 - 90 * k, 700 - 70 * k); b.tick()
+check("맥: 크기가 줄곧 바뀌는 동안(최소화)은 안 따라감", f.m == at); f.d = Box(100, 50, 900, 700); b.tick(); b.tick(); check("맥: 크기가 멈추면 따라감", f.m == Box(1000, 50, 400, 700)); f.d = Box(130, 50, 900, 700); b.tick(); check("맥: 옮기기만 하면 바로", f.m.x == 1030); b.stop(); f.SETTLE = False
 def boom(): raise OSError("창이 없음")
 b.start(400); f.discord = boom
 real = beside.STILL; beside.STILL = .001; b._loop(b.turn); check("자꾸 안 되면 그만 따라가고 앱은 그대로", not b.on and b.fails == 3 and said[-1]["on"] is False); beside.STILL = real; f.begin = lambda low: boom(); f.discord = lambda: f.d; b.back = None; check("붙이다 안 되면 말해 줌", not b.start(400)["ok"] and not b.on)

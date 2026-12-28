@@ -57,7 +57,7 @@ class Beside:
     def __init__(self, api, tell: Callable[[dict], None], keep: Callable[[int], None] = lambda w: None) -> None:
         self.api, self.tell, self.keep = api, tell, keep
         self.on, self.width, self.side, self.want, self.seen, self.front, self.scale, self.until, self.back, self.fails = False, FIRST, "right", None, None, False, 1.0, 0.0, None, 0
-        self.wake, self.lock, self.turn = threading.Event(), threading.RLock(), 0
+        self.wake, self.lock, self.turn, self.shape = threading.Event(), threading.RLock(), 0, None
 
     def start(self, width: int = FIRST) -> dict:
         got: list = []
@@ -128,6 +128,9 @@ class Beside:
             self._let_go()
             return STILL
         d, mine = api.discord(), api.mine()
+        if d and self.seen and self.want and api.SETTLE and d[2:] not in (self.seen[2:], self.shape):      # 맥: 독으로 빨려 들어가거나 나오는 동안에는 크기가 줄곧 바뀜. 크기가 멈춘 다음에만 따라감
+            self.shape = d[2:]
+            return 0.06
         if d is None:
             self.front = False
             return 0.3
@@ -180,6 +183,8 @@ class Beside:
 
 # -------------------------------------------------------------------- 진짜 윈도우
 class Windows:
+    SETTLE = False
+
     def __init__(self, form, exes=EXES) -> None:
         from ctypes import wintypes as W
         P, I = ctypes.c_void_p, ctypes.c_int
@@ -321,6 +326,7 @@ class Windows:
 # -------------------------------------------------------------------- 진짜 Mac
 class Mac:
     """다른 앱 창의 자리는 허락 없이도 볼 수 있음(창의 이름과 그림만 허락이 있어야 함). 자리는 왼쪽 위에서부터 셈."""
+    SETTLE = True
 
     def __init__(self, win, names=NAMES) -> None:
         self.win, self.names, self.d, self.looked, self.low, self.awake = win, names, 0, 0.0, None, None
