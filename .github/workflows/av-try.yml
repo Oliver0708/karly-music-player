@@ -1,31 +1,24 @@
 name: av-try      # 윈도우의 백신이 작은 파일을 어떻게 보는지. 시험용
 on:
-  push: {branches: [small-setup], paths: [".github/workflows/av-try.yml"]}
+  push: {branches: [small-setup], paths: [".github/workflows/av-try.yml", "packaging/check_defender.ps1"]}
 permissions: {contents: read, actions: read}
 jobs:
-  scan:
-    strategy: {fail-fast: false, matrix: {os: [windows-2022, windows-2025]}}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+  live:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1"}
     steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
       - uses: actions/download-artifact@v8
         with: {name: dist, path: dist, run-id: 52242231593, github-token: "${{ github.token }}"}
       - shell: pwsh
         run: |
-          $ErrorActionPreference = "Continue"
-          Get-Service WinDefend, WdNisSvc, SecurityHealthService -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType
-          Get-WindowsFeature Windows-Defender* -ErrorAction SilentlyContinue | Format-Table Name, InstallState
-          foreach ($k in "HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender", "HKLM:\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection") { if (Test-Path $k) { $k; Get-ItemProperty $k | Format-List } }
-          try { Start-Service WinDefend -ErrorAction Stop; "started" } catch { "start: $_" }
-          Start-Sleep 5
-          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
-          try { Set-MpPreference -DisableRealtimeMonitoring $false -MAPSReporting Advanced -SubmitSamplesConsent NeverSend -PUAProtection Enabled -ErrorAction Stop } catch { "pref: $_" }
-          try { Get-MpPreference | Select-Object -ExpandProperty ExclusionPath | ForEach-Object { Remove-MpPreference -ExclusionPath $_ } } catch { "excl: $_" }
-          & $mp -SignatureUpdate | Select-Object -Last 2
-          try { Get-MpComputerStatus -ErrorAction Stop | Format-List AMRunningMode, AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled, BehaviorMonitorEnabled, IoavProtectionEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated } catch { "status: $_" }
-          New-Item -ItemType Directory c | Out-Null
-          [IO.File]::WriteAllText("$PWD\c\control.com", 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*')
-          "control there after write: $(Test-Path c\control.com)"
-          foreach ($f in "c\control.com", "dist\Karly-Music-Player.exe", "dist\Karly-Music-Player-full.exe") {
-            "== $f"; & $mp -Scan -ScanType 3 -File "$PWD\$f" -DisableRemediation; "code: $LASTEXITCODE" }
-          exit 0
+          packaging/check_defender.ps1 -Live dist/Karly-Music-Player.exe dist/Karly-Music-Player-full.exe; if ($LASTEXITCODE) { exit 1 }
+          Set-Content -Path "dist\Karly-Music-Player.exe" -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+          python -m pip install -q pythonnet keyring
+          python packaging/check_small.py dist --shots shots fresh; $r = $LASTEXITCODE
+          "== what the antivirus caught"; Get-MpThreatDetection | Format-List ProcessName, Resources, ActionSuccess
+          Get-MpComputerStatus | Format-List RealTimeProtectionEnabled
+          exit $r
