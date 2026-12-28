@@ -6,9 +6,9 @@ jobs:
   go:
     strategy:
       fail-fast: false
-      matrix: {include: [{os: macos-14, what: "fresh cancel over marked"}, {os: macos-14, what: "look resume race load"}]}
+      matrix: {include: [{os: macos-15, what: "fresh cancel over marked look"}, {os: macos-26, what: "resume race fresh over marked"}]}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     env: {PYTHONUTF8: "1", KARLY_QUICK: "1", OLD_APP: "1"}
     steps:
       - uses: actions/checkout@v7
