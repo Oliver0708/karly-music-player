@@ -3,25 +3,14 @@ on: {push: {branches: [beside-check]}}
 permissions: {contents: read, actions: read}
 jobs:
   look:
-    strategy: {fail-fast: false, matrix: {n: [1, 2]}}
+    strategy: {fail-fast: false, matrix: {n: [old, new]}}
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 20
     env: {PYTHONUTF8: "1"}
     steps:
       - uses: actions/checkout@v7
-      - name: 겹치면 앱으로 보이는지
-        run: |
-          (while [ ! -e stop ]; do pgrep -f "/x/Contents/MacOS/Karly Music Player" >/dev/null; done) & 
-          a=0; for i in $(seq 100); do pgrep -U "$(id -u)" -f '/Contents/MacOS/Karly Music Player' >/dev/null && a=$((a+1)); done; touch stop; wait; rm stop
-          (while [ ! -e stop ]; do pgrep -f "/x/Contents/MacOS/[K]arly Music Player" >/dev/null; done) &
-          b=0; for i in $(seq 100); do pgrep -U "$(id -u)" -f '/Contents/MacOS/Karly Music Player' >/dev/null && b=$((b+1)); done; touch stop; wait; rm stop
-          echo "앱이 없는데 앱으로 보인 횟수: 전 $a/100, 고친 뒤 $b/100"
       - uses: actions/download-artifact@v8
-        with: {name: Karly-mac-apple, path: a, run-id: "52239418274", github-token: "${{ github.token }}"}
+        with: {name: Karly-mac-apple, path: a, run-id: "52247596343", github-token: "${{ github.token }}"}
       - run: |
-          mkdir t; ditto -x -k a/*.zip t
-          for i in 1 2 3 4; do
-            echo "=== $i"; mkdir u && ditto t/*/"Karly Music Player.app" u/"Karly Music Player.app"
-            /usr/bin/python3 packaging/check_autostart.py u/"Karly Music Player.app" || echo "이번은 실패"
-            rm -rf u ~/Library/Logs/Karly ~/Library/Caches/Karly ~/Library/"Application Support"/Karly
-          done
+          mkdir t u; ditto -x -k a/*.zip t; ditto t/*/"Karly Music Player.app" u/"Karly Music Player.app"
+          /usr/bin/python3 packaging/check_watch.py u/"Karly Music Player.app" ${{ matrix.n }} 30
