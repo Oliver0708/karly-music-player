@@ -88,6 +88,9 @@ class Presence:
         class Line(RPC):
             async def handshake(self):                      # 받기만 하고 대답이 없으면 끝없이 기다리던 것
                 await asyncio.wait_for(super().handshake(), ANSWER_S)
+
+            async def create_reader_writer(self, path):
+                await super().create_reader_writer(path)
                 self.sock_reader.read = self.sock_reader.readexactly      # 긴 대답이 나뉘어 오면 앞부분만 읽고 틀렸다고 하던 것
         rpc = Line(cid)
         rpc.connect()
