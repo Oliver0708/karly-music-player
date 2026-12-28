@@ -160,6 +160,14 @@ namespace Karly
             }
         }
 
+        // 설치하거나 지우다가 도중에 꺼져서 임시 폴더에 남은 것. 지금 이 파일이 든 폴더는 빼고(Remove.Sweep이 지움)
+        public static void OldTemp()
+        {
+            string me = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+            foreach (string d in Directory.GetDirectories(Path.GetTempPath(), "KarlySetup-*"))
+                if (!string.Equals(Path.GetFileName(d), Path.GetFileName(me), StringComparison.OrdinalIgnoreCase)) Delete(d, 0);
+        }
+
         public static string Temp()
         {
             string t = Path.Combine(Path.GetTempPath(), "KarlySetup-" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -314,7 +322,7 @@ namespace Karly
             bool made = false;
             try
             {
-                foreach (string d in Directory.GetDirectories(Path.GetTempPath(), "KarlySetup-*")) Files.Delete(d, 0);      // 전에 도중에 꺼져서 남은 것
+                Files.OldTemp();
                 using (Stream load = Info.Small ? Download() : Load())
                 {
                     tmp = Files.Temp();
@@ -615,6 +623,7 @@ namespace Karly
                 if (left.Count == 0 || DateTime.UtcNow > end) break;
                 Thread.Sleep(700);
             }
+            Files.OldTemp();
             if (left.Count == 0) Registry.CurrentUser.DeleteSubKeyTree(Where.List, false);
             Native.SHChangeNotify(0x08000000, 0x1000, IntPtr.Zero, IntPtr.Zero);
             return left;
