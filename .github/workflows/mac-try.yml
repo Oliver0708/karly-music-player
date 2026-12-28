@@ -13,7 +13,7 @@ jobs:
     needs: compile
     strategy:
       fail-fast: false
-      matrix: {os: [macos-15-intel], what: ["look", "fresh cancel", "resume", "wrong away", "over full", "race home load"]}
+      matrix: {include: [{os: macos-15-intel, what: look}, {os: macos-15-intel, what: "marked fresh"}, {os: macos-15, what: "marked fresh cancel over"}, {os: macos-26, what: "marked fresh resume race"}]}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env: {PYTHONUTF8: "1", KARLY_QUICK: "1", OLD_APP: "1"}
