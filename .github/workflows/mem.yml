@@ -1,0 +1,14 @@
+name: mem
+on: {push: {branches: [mem-check]}}
+jobs:
+  quick:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: python -m pip install -q -r requirements.txt
+      - run: choco install ffmpeg -y --no-progress | Select-Object -Last 2
+      - run: python tests/run.py --again sing presence sturdy links parts
