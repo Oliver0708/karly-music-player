@@ -124,6 +124,12 @@ app(old, "옛"); cleanup.wipe(False); check("모두 지우고 닫기도 남은 �
 os.makedirs(new); (new / "반쯤 복사된 것").write_text("1"); swap._write(swap.home() / "placed.json", {"paths": [str(new)]}); check("복사하다 끊긴 것도 알아보고 지움", swap.sweep() and not new.exists() and not swap.home().exists())
 swap._write(swap.home() / "helper.json", {"pid": os.getpid()}); check("바꾸는 사이에 또 켜면 조용히 끝냄", swap.hold()); swap._write(swap.home() / "opened.json", {"at": 1}); check("새 앱은 그냥 켜짐", not swap.hold()); swap._drop(swap.home())
 os.makedirs(old); (old / "사진.jpg").write_text("1"); check("Karly 앱이 아닌 폴더는 이름이 같아도 안 지움", swap.sweep() and old.exists()); shutil.rmtree(old)
+# 윈도우의 설치 파일이 새 앱을 푸는 폴더: 쓰는 중이면(이름이 안 바뀌면) 두고, 버려졌으면 치움
+if not swap.MAC:
+    was, name, setup = swap.WIN, os.rename, swap.beside(root, swap.SETUP); swap.WIN = True
+    def busy(a, b): raise PermissionError("쓰는 중")
+    shutil.copytree(root, setup); (setup / f"{FILE_NAME}.exe").touch(); os.rename = busy; check("설치 파일이 쓰는 폴더는 안 건드림", swap.sweep() and setup.exists() and root.exists())
+    os.rename = name; check("설치 파일이 풀다 꺼져서 남은 폴더는 치움", swap.sweep() and not setup.exists() and not new.exists() and root.exists()); swap.WIN = was
 if swap.WIN: check("임시 폴더(압축 파일 안)에서 켠 앱은 안 바꿈", "압축" in swap.blocked())
 tempfile.tempdir = str(T / "home"); os.makedirs(tempfile.tempdir, exist_ok=True)      # 이 시험은 임시 폴더 안에서 도므로, 거기가 임시 폴더가 아닌 척
 if not swap.MAC:

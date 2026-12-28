@@ -66,7 +66,7 @@ else: del sys.modules["winreg"]
 
 # ---- 설치 프로그램(C#)이 앱과 같은 이름을 쓰는지
 work, screens = ((ROOT / "packaging/setup" / n).read_text(encoding="utf-8") for n in ("Work.cs", "Screens.cs"))
-check("폴더, 목록, 신호의 이름이 앱과 같음", f'File = "{FILE_NAME}"' in work and winapp.KEY in work and swap.NEW in work and swap.OLD in work and "KarlyMusicPlayerWatchStop" in work and login_page.RICK in screens)
+check("폴더, 목록, 신호의 이름이 앱과 같음", f'File = "{FILE_NAME}"' in work and winapp.KEY in work and swap.NEW in work and swap.OLD in work and f'"{swap.SETUP}"' in work and "KarlyMusicPlayerWatchStop" in work and login_page.RICK in screens)
 ours = set(re.findall(r'"([^"]+)"', re.search(r"Ours = .*?\{(.*?)\}", work, re.S)[1])) | {f"{FILE_NAME}.exe"}
 check("'우리 파일' 목록이 업데이트와 같음", ours == (swap.OURS - {FILE_NAME}) | ({".exe"} & ours), ours ^ swap.OURS)
 html = (ROOT / "karly_app/ui/index.html").read_text(encoding="utf-8"); same = ("화면과 대기열, 칼리와 다 같이 듣기", "음악 파일을 읽고, 통화방에 보낼 소리를 만들어요", "유튜브와 사운드클라우드에서 고른 노래를 가져와요", "앱이 돌아가는 바탕이에요")

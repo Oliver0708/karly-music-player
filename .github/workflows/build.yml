@@ -232,7 +232,7 @@ jobs:
     env: {PYTHONUTF8: "1"}
     strategy:
       fail-fast: false
-      matrix: {what: ["fresh remove", "over", "old", "cut", "full korean", "view2"]}
+      matrix: {what: ["fresh remove", "over", "old", "race", "cut", "full korean", "view2"]}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

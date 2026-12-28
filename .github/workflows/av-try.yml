@@ -1,13 +1,12 @@
-name: av-try      # 옛 앱 위에 까는 것을 여러 번. 시험용
+name: av-try      # 고친 설치 파일로 옛 앱 위에 까는 것과, 푸는 동안 앱이 켜지는 것을 여러 번. 시험용
 on:
-  push: {branches: [small-setup], paths: [".github/workflows/av-try.yml"]}
+  push: {branches: [small-setup], paths: [".github/workflows/av-try.yml", "packaging/setup/**"]}
 permissions: {contents: read, actions: read}
 jobs:
-  again:
+  make:       # 묶어 둔 앱(0.2.2 노릇)에서 파이썬 부분은 그대로 두고 설치 파일만 새로. 앱 쪽을 고친 것은 전체 묶기에서 봄
     runs-on: windows-latest
-    timeout-minutes: 15
-    strategy: {fail-fast: false, matrix: {n: [1, 2, 3, 4, 5, 6, 7, 8]}}
-    env: {PYTHONUTF8: "1"}
+    timeout-minutes: 12
+    env: {PYTHONUTF8: "1", KARLY_QUICK: "1"}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -16,5 +15,26 @@ jobs:
         with: {name: Karly-windows, path: a, run-id: 52240692566, github-token: "${{ github.token }}"}
       - shell: pwsh
         run: |
+          python -m pip install -q numpy
+          New-Item -ItemType Directory packaging/dist | Out-Null; tar -xf a/Karly-Music-Player-windows.zip -C packaging/dist
+          $f = "karly_app/__init__.py"; (Get-Content $f -Raw) -replace 'APP_VERSION = ".*"', 'APP_VERSION = "0.2.2"' | Set-Content $f -NoNewline
+          python packaging/set_release.py $env:GITHUB_REPOSITORY
+          python packaging/build_setup.py "packaging/dist/Karly Music Player"; if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v7
+        with: {name: dist2, path: "packaging/dist/Karly-Music-Player*.*", compression-level: 0}
+  again:
+    needs: make
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy: {fail-fast: false, matrix: {n: [1, 2, 3, 4, 5, 6], what: [old], include: [{n: 7, what: cut}, {n: 8, what: "fresh remove"}, {n: 9, what: over}]}}
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - uses: actions/download-artifact@v8
+        with: {name: dist2, path: a}
+      - shell: pwsh
+        run: |
           python -m pip install -q pythonnet keyring
-          python packaging/check_setup.py a/Karly-Music-Player-full.exe old; exit $LASTEXITCODE
+          python packaging/check_setup.py a/Karly-Music-Player-full.exe ${{ matrix.what }}; exit $LASTEXITCODE

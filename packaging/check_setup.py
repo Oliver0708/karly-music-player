@@ -253,7 +253,7 @@ def cut(exe):
     check("그만두면 멈춤", w.see("그만뒀어요", 60)); w.shot("20-그만둠")
     check("그만두면 남는 것이 없음", not HERE.left(), HERE.left()); w.close()
     w = Win([exe]); w.press("동의하고 설치"); w.see("FFmpeg를 놓고 있어요", 60); w.p.kill(); w.p.wait()
-    check("놓다가 꺼지면 쓰는 자리는 그대로", not HERE.app.exists() and HERE.app.with_name(f"{FILE}.karly-new").exists())
+    check("놓다가 꺼지면 쓰는 자리는 그대로", not HERE.app.exists() and HERE.app.with_name(f"{FILE}.karly-setup").exists())
     for t in HERE.temp.glob("KarlySetup-*"):
         shutil.rmtree(t, ignore_errors=True)
     check("다시 열면 이어서 깔리고 남은 것도 치움", install(exe) and not HERE.left(False), HERE.left(False))
@@ -360,6 +360,18 @@ def old(exe):
         check(f"{v} 위: 지우면 남는 것이 없음", not clean(), HERE.left())
 
 
+def race(exe):
+    """설치 파일이 새 앱을 푸는 동안 앱이 켜짐: 앱이 그 폴더를 치우면 안 되고, 버려진 것이면 치워야 함."""
+    put(exe); spot = HERE.app.with_name(f"{FILE}.karly-setup")
+    for n in (1, 2, 3):
+        w = Win([exe]); w.press("다시 깔기"); w.press("동의하고 바꾸기"); until(spot.exists, 60, .02)
+        app = subprocess.Popen([str(HERE.exe)], cwd=os.environ["SystemRoot"])
+        check(f"{n}: 푸는 동안 앱이 켜져도 끝까지 깔림", w.see("설치 완료", 240)); w.press("나중에"); check(f"{n}: 앱은 꺼지고 남은 폴더는 없음", until(lambda: app.poll() is not None, 10) is not False and not HERE.left(False), HERE.left(False))
+    w = Win([exe]); w.press("다시 깔기"); w.press("동의하고 바꾸기"); w.see("FFmpeg를 놓고 있어요", 60); w.p.kill(); w.p.wait(); check("풀다 꺼지면 폴더가 남음", spot.exists())
+    app = opens("그 뒤에 앱이 켜짐", keep=True); check("앱이 버려진 폴더를 치움", until(lambda: not spot.exists() and not spot.with_name(f"{FILE}.karly-new").exists(), 60), HERE.left(False))
+    check("지우면 남는 것이 없음", not clean(), HERE.left())
+
+
 def view2(exe):
     """WebView2가 없는 윈도우 10처럼: 정말 지우고, 설치 파일이 Microsoft에서 받아 까는지."""
     own = next(iter(sorted(Path("C:/Program Files (x86)/Microsoft/EdgeWebView/Application").glob("*/Installer/setup.exe"))), None)
@@ -391,7 +403,7 @@ def main() -> int:
     if "--shots" in a:
         i = a.index("--shots"); shots = Path(a[i + 1]).absolute(); shots.mkdir(exist_ok=True); del a[i:i + 2]
     exe = Path(a[0]).absolute()
-    for name in a[1:] or ["fresh", "over", "old", "cut", "full", "korean", "remove", "view2"]:
+    for name in a[1:] or ["fresh", "over", "old", "race", "cut", "full", "korean", "remove", "view2"]:
         print("==", name, flush=True)
         t = time.time()
         try:

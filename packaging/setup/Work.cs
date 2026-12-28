@@ -1,8 +1,9 @@
 // 깔고 지우는 일(화면 없음). 화면은 Screens.cs. 윈도우에 들어 있는 .NET Framework의 csc로 묶음(C# 5): packaging/build_setup.py
 //
 // 깔기: 동의하기 전에는 이 컴퓨터에 아무것도 안 씀.
-//   짐(….pack)의 지문을 봄 → 앱 옆의 '….karly-new'에 풂 → 새 앱을 한 번 돌려 봄(--ready-check) → 켜진 앱을 끔 → 이름만 바꿈 → 시작 메뉴와 앱 목록에 적음
+//   짐(….pack)의 지문을 봄 → 앱 옆의 '….karly-setup'에 풂 → 새 앱을 한 번 돌려 봄(--ready-check) → 켜진 앱을 끔 → 이름만 바꿈 → 시작 메뉴와 앱 목록에 적음
 //   짐은 작은 설치 파일(kind=small)이면 GitHub에서 받고(Get.cs), 큰 설치 파일(kind=setup)이면 자기 뒤에 붙어 있음. 그 뒤는 같음
+//   '….karly-new'는 켜져 있는 앱이 알아서 받은 새 버전을 두는 곳이라 안 씀: 앱이 켜지고 20초쯤 뒤에 그 폴더를 비우고 제 것을 넣음(이미 나간 앱도 그럼)
 //   이름을 바꾸기 전에 멈추면 전 그대로이고, 바꾸다 안 되면 쓰던 앱을 돌려놓음. 폴더 이름은 앱의 업데이트(karly_app/swap.py)와 같아서 남은 것을 서로 치움
 // 지우기: 앱이 부르거나(모두 지우고 닫기), 윈도우의 '앱 제거'가 부름. 자기 폴더를 지워야 하므로 임시 폴더로 옮겨 가서 함
 using System;
@@ -73,7 +74,7 @@ namespace Karly
     {
         public const string File = "Karly Music Player";        // __init__.py의 FILE_NAME. 이름이 바뀌어도 이것은 그대로
         public static readonly string Local = Env("LOCALAPPDATA", Environment.SpecialFolder.LocalApplicationData), Roaming = Env("APPDATA", Environment.SpecialFolder.ApplicationData);
-        public static readonly string App = Path.Combine(Local, "Programs", File), New = App + ".karly-new", Old = App + ".karly-old", Exe = Path.Combine(App, File + ".exe");
+        public static readonly string App = Path.Combine(Local, "Programs", File), Set = App + ".karly-setup", New = App + ".karly-new", Old = App + ".karly-old", Exe = Path.Combine(App, File + ".exe");
         public static readonly string Link = Path.Combine(Roaming, @"Microsoft\Windows\Start Menu\Programs", File + ".lnk");
         public static readonly string Data = Path.Combine(Roaming, "Karly"), Cache = Path.Combine(Local, "Karly"), Update = Path.Combine(Cache, @"Cache\update"), Got = Path.Combine(Cache, @"Cache\setup");
         public const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run", Approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -299,6 +300,12 @@ namespace Karly
 
         void Check() { if (Stop) throw new Cancelled(); }
 
+        static Problem Remains() { return new Problem("전에 남은 폴더를 못 치웠어요", "컴퓨터를 다시 켠 뒤 이 파일을 한 번 더 열어 주세요.\n쓰던 앱은 그대로예요."); }
+
+        // 풀고 있는 폴더의 앱 파일을 읽기로 열어 둠. 앱은 이 폴더의 이름을 바꿀 수 있을 때만 남은 것으로 보고 치움(swap.py의 abandoned)
+        FileStream hold;
+        void LetGo() { if (hold != null) hold.Dispose(); hold = null; }
+
         public Action<long, long, string> Got = (have, size, cut) => { };        // 받은 만큼, 모두, 끊겼으면 까닭
 
         public void Go()
@@ -317,8 +324,7 @@ namespace Karly
                     if (!View2.Has()) { Tell("Microsoft에서 WebView2를 받아 설치하고 있어요", 0.08); View2.Get(tmp, () => Stop); }
                     Check();
                     if (!Files.Gone(Where.Old) && Files.Gone(Where.App)) Files.Move(Where.Old, Where.App, 5);      // 전에 이름을 바꾸다 끊긴 것
-                    if (!Files.Delete(Where.New, 5) || !Files.Delete(Where.Old, 5, Where.File + ".exe"))
-                        throw new Problem("전에 남은 폴더를 못 치웠어요", "컴퓨터를 다시 켠 뒤 이 파일을 한 번 더 열어 주세요.\n쓰던 앱은 그대로예요.");
+                    if (!Files.Delete(Where.Set, 5)) throw Remains();
                     made = true;
                     Unpack(load, list);
                 }
@@ -348,7 +354,8 @@ namespace Karly
             }
             finally
             {
-                if (made) Files.Delete(Where.New, 10);
+                LetGo();
+                if (made) Files.Delete(Where.Set, 10);
                 if (tmp != null) Files.Delete(tmp, 5);
             }
         }
@@ -418,7 +425,7 @@ namespace Karly
             foreach (string[] c in Encoding.UTF8.GetString(t).Split('\n').Where(x => x != "").Select(x => x.Split('\t')))
             {
                 var i = new Item { Size = long.Parse(c[0]), Sha = c[1], Name = c[2].Replace('/', '\\') };
-                if (i.Size < 0 || !Where.Inside(Path.GetFullPath(Path.Combine(Where.New, i.Name)), Where.New)) throw new InvalidDataException(i.Name);
+                if (i.Size < 0 || !Where.Inside(Path.GetFullPath(Path.Combine(Where.Set, i.Name)), Where.Set)) throw new InvalidDataException(i.Name);
                 list.Add(i);
             }
             return list;
@@ -454,9 +461,10 @@ namespace Karly
                         sha.Dispose(); sha = null;
                     }
                     if (++at == list.Count) return;
-                    string to = Path.Combine(Where.New, list[at].Name);
+                    string to = Path.Combine(Where.Set, list[at].Name);
                     Directory.CreateDirectory(Path.GetDirectoryName(to));
-                    o = new FileStream(to, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16); sha = new SHA256CryptoServiceProvider(); left = list[at].Size;
+                    o = new FileStream(to, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1 << 16); if (at == 0) hold = new FileStream(to, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    sha = new SHA256CryptoServiceProvider(); left = list[at].Size;
                 }
             };
             try
@@ -484,7 +492,7 @@ namespace Karly
         void Try(string tmp)
         {
             Tell("잘 켜지는지 보고 있어요", 0.82);
-            string res = Path.Combine(tmp, "ready.json"), exe = Path.Combine(Where.New, Where.File + ".exe"), said = "";
+            string res = Path.Combine(tmp, "ready.json"), exe = Path.Combine(Where.Set, Where.File + ".exe"), said = "";
             var no = new Problem("이 컴퓨터에서 앱이 켜지지 않아요", "백신이 막았을 수 있어요. 아래 기록을 복사해서 보내 주면 볼게요.\n이 컴퓨터는 설치하기 전 그대로예요.");
             Process p;
             try { p = Process.Start(new ProcessStartInfo(exe, "--ready-check \"" + res + "\"") { UseShellExecute = false, WorkingDirectory = tmp }); }
@@ -511,12 +519,16 @@ namespace Karly
         {
             Tell("자리에 놓고 있어요", 0.96);
             Running.Stop(Where.App, Where.Update);
-            Files.Delete(Where.Update, 5);                               // 앱이 받아 둔 업데이트는 이제 필요 없음
+            // 앱이 받아 둔 업데이트는 이제 필요 없음. 앱이 꺼지면서 스스로 바꾸던 중이었으면 이름부터 돌려놓음
+            if (Files.Gone(Where.App) && !Files.Gone(Where.Old)) Files.Move(Where.Old, Where.App, 10);
+            Files.Delete(Where.Update, 5);
+            if (!Files.Delete(Where.New, 5) || !Files.Delete(Where.Old, 5, Where.File + ".exe")) throw Remains();
             bool had = Directory.Exists(Where.App);
             if (had)
                 try { Files.Move(Where.App, Where.Old, 30); }
                 catch (Exception e) { Log.Add(e.Message); throw new Problem("쓰던 앱을 바꾸지 못했어요", Info.Fit("다른 프로그램이 {앱}의 파일을 쓰고 있어요. 컴퓨터를 다시 켠 뒤 한 번 더 해 주세요.\n쓰던 앱은 그대로예요.")); }
-            try { Files.Move(Where.New, Where.App, 20); }
+            LetGo();
+            try { Files.Move(Where.Set, Where.App, 20); }
             catch (Exception) { if (had) Files.Move(Where.Old, Where.App, 30); throw; }
             foreach (string s in Where.Strangers(Where.Old))             // 사람이 그 폴더에 둔 파일은 새 폴더로 옮김
                 try { Directory.Move(s, Path.Combine(Where.App, Path.GetFileName(s))); } catch (Exception e) { Log.Add("옮기지 못함: " + e.Message); }
@@ -591,7 +603,7 @@ namespace Karly
                 }
                 catch (Exception e) { Log.Add("앱으로 지우기: " + e.Message); }
             foreach (string t in new[] { Where.File, "device-token@" + Where.File }) Native.CredDelete(t, 1, 0);
-            var mine = new List<string> { Where.New, Where.Old, Where.Link, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Where.File + ".lnk"), Where.Data, Where.Cache };
+            var mine = new List<string> { Where.Set, Where.New, Where.Old, Where.Link, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Where.File + ".lnk"), Where.Data, Where.Cache };
             if (Where.Strangers(Where.App).Count == 0) mine.Insert(0, Where.App);
             else mine.InsertRange(0, Directory.GetFileSystemEntries(Where.App).Except(Where.Strangers(Where.App)));      // 사람이 둔 파일이 있으면 그것과 폴더는 둠
             DateTime end = DateTime.UtcNow.AddSeconds(30);
