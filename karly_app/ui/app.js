@@ -87,13 +87,15 @@ function handle({kind, data}) {
   switch (kind) {
     case "video": s.video = data; VD.at = Date.now(); markPos(); renderVideo(); renderNow(); renderMore(); renderParty(); break;
     case "react": vdFloat(data); break;
+    case "sing": s.sing = data; markPos(); renderNow(); break;
+    case "sing_level": SING.level(data.level); break;
     case "tick": { if (watching()) { s.video.pos_ms = data.player.position_ms; if (s.video.in_ms !== null) s.video.in_ms = Math.max(0, s.video.in_ms - (Date.now() - VD.at)); VD.at = Date.now(); vdLine(); } const was = !!s.together; Object.assign(s, {player: data.player, together: data.together, presence: data.presence, today_ms: data.today_ms ?? s.today_ms}); markPos(); renderNavNotes();
       if (was !== !!s.together) { renderTogether(); renderNow(); } else renderProgress(); renderConn(); break; }
     case "queue": Object.assign(s, data); S.songMo = MO.before(cur()); renderQueue(); renderNow(); renderModes(); break;
     case "player": { const vol = s.player?.volume; s.player = data; if (vol !== data.volume) vdLine(); } markPos(); renderNow(); renderMore(); break;
     case "mp3": S.mp3 = data; renderMore(); break;
     case "library": { const same = JSON.stringify(data) === JSON.stringify(s.library); s.library = data; if (!same) { renderPick(); renderFind(); } if (S.view === "mine") loadMine(); } renderMore(); paintHearts(); if (!$("pl-modal").hidden) renderPlChoices(); if (s.queue && nextUp(s).length < SUG) fitNow(); break;
-    case "lyrics": s.lyrics = data; renderLyrics(); renderMore(); break;
+    case "lyrics": s.lyrics = data; renderLyrics(); renderMore(); SING.draw(); break;
     case "rooms": s.rooms = data; if (!data.on) S.roomAsked.clear(); renderRooms(); break;
     case "room": { const r = roomOf(data.id); if (r) { Object.assign(r, data); renderRooms(); if (data.emojis?.length) EMO.changed(); } break; }
     case "room_msg": takeRoomMsg(data); break;
@@ -133,7 +135,7 @@ function handle({kind, data}) {
 function renderAll() { markPos(); renderPick(); renderMore(); applyLook(); renderModes(); renderNow(); renderQueue(); renderTogether(); renderRest(); renderConn(); renderChat(); renderPeople(); renderSettings(); renderUpdate(); renderGuilds(); renderRooms(); renderVideo(); renderParty(); renderLock(); renderFirst(); }
 // 지금 들리는 곡. 다른 사람이 만든 같이 듣기를 듣는 동안에는 그 곡
 const guest = () => S.snap?.party?.role === "guest";
-function cur() { const s = S.snap; if (s?.video?.on) return s.video.song; return guest() ? s.party.song : s && s.index >= 0 ? s.queue[s.index] : null; }
+function cur() { const s = S.snap; if (s?.video?.on) return s.video.song; if (["opening", "on"].includes(s?.sing?.phase)) return s.sing.song; return guest() ? s.party.song : s && s.index >= 0 ? s.queue[s.index] : null; }
 
 function renderNow() {
   if (moodHome() || S.moodKey && S.moodKey !== "null") moodCheck();
@@ -179,7 +181,7 @@ function renderNow() {
   $("vol-num").textContent = `${$("volume").value}%`; drawVol(); MO.bars(); drawHeart(t);
   $("np-title").title = t ? t.title : "";
   renderProgress(); renderQueueNow();
-  renderNext(); markPlaying(); if (!$("share-modal").hidden) renderShare(); if (mo) MO.play("song", () => MO.song(mo, t));
+  renderNext(); markPlaying(); if (typeof SING !== "undefined") SING.draw(); if (!$("share-modal").hidden) renderShare(); if (mo) MO.play("song", () => MO.song(mo, t));
 }
 // 바뀐 숫자만 굴러감. 시간은 재생바에 마우스를 둔 동안만(매초 구르면 듣는 내내 일을 함)
 function countTo(node, text, roll) { const was = node.textContent; if (was === text) return; if (!(roll && was && MO.play("roll", () => MO.roll(node, was, text)))) node.textContent = text; }

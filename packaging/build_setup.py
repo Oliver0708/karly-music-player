@@ -3,6 +3,7 @@
   python packaging/build_setup.py --version-file 파일                         PyInstaller가 앱 실행 파일에 적을 이름과 버전
 
   Karly-Music-Player.exe           친구들이 받는 작은 설치 파일. 켜면 가장 새 버전의 .pack을 받아서 깖. 버전이 안 들어 있어서, 소스가 그대로면 버전이 바뀌어도 한 글자도 안 바뀜
+                                   (엣지는 처음 보는 파일을 막아서, 같은 파일이 오래 쓰여야 덜 막음. 안에 넣는 글은 setup/small의 것으로 묶고, 보일 글은 부품표에서 받음. 달라지면 build.yml이 멈춤)
   Karly-Music-Player-full.exe      다 들어 있는 설치 파일(작은 것이 안 될 때) = 설치 프로그램 + .pack + 꼬리(길이, sha256, 표시)
   Karly-Music-Player-windows.pack  처음 깔 때 받는 것: 앱 파일을 이어 한 번에 LZMA로 묶음(FFmpeg 둘이 거의 같아서 zip의 절반)
   Karly-Music-Player-windows.zip   앱의 업데이트가 받는 것. 0.2.2까지는 통째로, 그 뒤로는 바뀐 자리만
@@ -58,7 +59,8 @@ def compile_(kind: str, out: Path, nums: dict) -> None:
         (t / "About.cs").write_text('using System.Reflection;\n[assembly: AssemblyTitle("%s")] [assembly: AssemblyProduct("%s")] [assembly: AssemblyCompany("%s")] [assembly: AssemblyVersion("%s.0")] [assembly: AssemblyFileVersion("%s.0")] [assembly: AssemblyInformationalVersion("%s")]\n'
                                     % (title, NAMES["name"], NAMES["name"], version, version, version), encoding="utf-8")
         icon = ROOT / "karly_app/ui/icon-violet.ico"
-        res = {t / "info.txt": "info.txt", ROOT / "karly_app/ui/parts.txt": "parts.txt", ROOT / "THIRD_PARTY.md": "THIRD_PARTY.md", HERE / "setup/slides.txt": "slides.txt", icon: "icon.ico"}
+        keep = HERE / "setup/small"
+        res = {t / "info.txt": "info.txt", (keep if kind == "small" else ROOT / "karly_app/ui") / "parts.txt": "parts.txt", (keep if kind == "small" else ROOT) / "THIRD_PARTY.md": "THIRD_PARTY.md", HERE / "setup/slides.txt": "slides.txt", icon: "icon.ico"}
         r = subprocess.run([str(net / "csc.exe"), "/nologo", "/target:winexe", "/optimize+", "/platform:anycpu", "/codepage:65001", "/utf8output", f"/out:{out}", f"/win32icon:{icon}", f"/win32manifest:{HERE / 'setup/setup.manifest'}",
                             f"/lib:{net},{net / 'WPF'}", *(f"/r:{x}.dll" for x in ("PresentationFramework", "PresentationCore", "WindowsBase", "System.Xaml", "System.Core", "System.Web.Extensions")),
                             *(f"/resource:{f},{n}" for f, n in res.items()), str(t / "About.cs"), *(str(HERE / f"setup/{n}.cs") for n in ("Lzma", "Work", "Get", "Stage", "Screens"))], capture_output=True)

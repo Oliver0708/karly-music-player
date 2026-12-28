@@ -9,6 +9,7 @@ import importlib
 import os
 import subprocess
 import tempfile
+import threading
 import traceback
 
 from .names import NAME, fit
@@ -38,10 +39,36 @@ def run(out: str) -> int:
         step("https", lambda: asyncio.run(_https()))
         step("ffmpeg", lambda: _ffmpeg(tmp))
         step("ui", lambda: asyncio.run(_ui()))
+        step("voice", _voice)
     lines.append("RESULT " + ("FAIL" if bad else "OK"))
     with open(out, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     return 1 if bad else 0
+
+
+def _voice() -> str:
+    """노래방의 목소리 프로그램: 앱이 켜는 그대로 켜서 장치 목록만 물어봄. 마이크는 안 엶."""
+    import json
+    from .sing import Sing
+    p = subprocess.Popen(Sing._command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        t = threading.Timer(60, p.kill)
+        t.start()
+        p.stdin.write(b'{"do": "look"}\n')
+        p.stdin.flush()
+        got = {}
+        for line in p.stdout:
+            d = json.loads(line)
+            got[d["kind"]] = d
+            if d["kind"] == "devices":
+                break
+        t.cancel()
+        d = got["devices"]
+        p.stdin.close()
+        p.wait(10)
+        return f"마이크 {len(d['mics'])}, 듣는 곳 {len(d['outs'])}, 끝남 {p.returncode}"
+    finally:
+        p.kill()
 
 
 def _beside() -> str:

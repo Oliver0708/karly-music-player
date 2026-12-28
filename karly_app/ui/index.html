@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/ui/scroll.css">
 <link rel="stylesheet" href="/ui/jacket.css">
 <link rel="stylesheet" href="/ui/set.css">
+<link rel="stylesheet" href="/ui/sing.css">
 <link rel="stylesheet" href="/ui/emoji.css">
 <link rel="preload" href="/ui/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
 </head>
@@ -145,7 +146,7 @@
 
     <!-- 가사 화면: 지금 듣는 곡에서 가사를 누르거나 곡 메뉴에서 엶. 줄을 누르면 거기로 -->
     <section class="view" id="view-lyrics" aria-label="가사" hidden>
-      <div class="view-head"><h2>가사</h2><div class="ly-tools"><button class="btn ghost small" id="ly-find" data-act="lyric_find" hidden>직접 찾기</button><button class="btn ghost small" id="ly-sync-btn" data-act="ly_sync" aria-expanded="false" aria-controls="ly-sync" hidden>싱크 맞추기</button><button class="btn ghost small" id="ly-close" data-view="now">닫기</button></div></div>
+      <div class="view-head"><h2>가사</h2><div class="ly-tools"><button class="btn small" id="ly-sing" data-act="sing_open"><span>노래방</span><span class="kbeta">베타</span></button><button class="btn ghost small" id="ly-find" data-act="lyric_find" hidden>직접 찾기</button><button class="btn ghost small" id="ly-sync-btn" data-act="ly_sync" aria-expanded="false" aria-controls="ly-sync" hidden>싱크 맞추기</button><button class="btn ghost small" id="ly-close" data-view="now">닫기</button></div></div>
       <div class="sync ly-sync" id="ly-sync" hidden><span id="ly-sync-num">싱크 0초</span>
         <button class="chip-btn" data-act="lyric_sync" data-ms="-1000" aria-label="가사 1초 빨리">-1</button><button class="chip-btn" data-act="lyric_sync" data-ms="-500" aria-label="가사 0.5초 빨리">-0.5</button><button class="chip-btn" data-act="lyric_sync" data-ms="500" aria-label="가사 0.5초 늦게">+0.5</button><button class="chip-btn" data-act="lyric_sync" data-ms="1000" aria-label="가사 1초 늦게">+1</button><button class="chip-btn" data-act="lyric_sync" data-ms="0">처음</button></div>
       <div class="ly-body">
@@ -453,6 +454,7 @@
   <div class="more-body" id="more-ly" role="group" aria-label="가사" hidden>
     <label class="switch"><span><b>가사 보기</b><small id="more-lyrics"></small></span><input type="checkbox" id="m-lyrics"></label>
     <button class="out-row big-ly" id="more-ly-big" data-act="open_lyrics"><b>가사 크게 보기</b><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button class="out-row big-ly" id="more-sing" data-act="sing_open"><b>노래방으로 부르기</b><small>베타</small><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
     <button class="out-row big-ly" id="more-ly-find" data-act="lyric_find"><b>가사 직접 찾기</b><small id="more-ly-own"></small><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
     <div class="sync" id="more-sync" hidden><span id="sync-num">싱크 0초</span>
       <button class="chip-btn" data-act="lyric_sync" data-ms="-1000" aria-label="가사 1초 빨리">-1</button><button class="chip-btn" data-act="lyric_sync" data-ms="-500" aria-label="가사 0.5초 빨리">-0.5</button><button class="chip-btn" data-act="lyric_sync" data-ms="500" aria-label="가사 0.5초 늦게">+0.5</button><button class="chip-btn" data-act="lyric_sync" data-ms="1000" aria-label="가사 1초 늦게">+1</button><button class="chip-btn" data-act="lyric_sync" data-ms="0">처음</button></div>
@@ -755,6 +757,9 @@
 <!-- 유튜브 플레이어가 들어가는 상자. 자리는 video.js가 정함 -->
 <div class="vd-box" id="vd-box" hidden></div>
 
+<!-- 노래방(혼자 부르기). 안의 칸은 sing.js가 만듦 -->
+<div id="sing" role="region" aria-label="노래방" hidden></div>
+
 <div class="toasts" id="toasts"></div><div class="said" id="said" role="status" aria-live="polite"></div>
 <script src="/ui/scroll.js"></script>
 <script src="/ui/card.js"></script>
@@ -765,6 +770,7 @@
 <script src="/ui/app.js"></script>
 <script src="/ui/set.js"></script>
 <script src="/ui/video.js"></script>
+<script src="/ui/sing.js"></script>
 <script src="/ui/themes.js"></script>
 <script src="/ui/moods.js"></script>
 </body>
