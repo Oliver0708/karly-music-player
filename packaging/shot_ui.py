@@ -203,7 +203,7 @@ def go():
         js("document.querySelector('.more-head[data-part=so]').click()")
         shot("16-menu-sound")
         js("document.querySelector('#more-btn').click()")
-        core.loop.call_soon_threadsafe(core.settings.update, {"bg_mode": "sky", "sky": "dusk"}), core.loop.call_soon_threadsafe(lambda: core.emit("settings", core.public_settings()))
+        core.loop.call_soon_threadsafe(core.settings.update, {"bg_mode": "sky", "sky": "dawn"}), core.loop.call_soon_threadsafe(lambda: core.emit("settings", core.public_settings()))
         shot("17-sky")
         core.loop.call_soon_threadsafe(core.settings.update, {"bg_mode": "default"}), core.loop.call_soon_threadsafe(lambda: core.emit("settings", core.public_settings()))
         js("document.querySelector('.nav-item[data-view=pick]').click();document.querySelector('[data-pick=chart]')?.click()")

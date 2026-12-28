@@ -1,6 +1,6 @@
 /* --pt…: 고른 포인트 색(app.js의 accentVars). 비어 있으면 뒤의 보라. 경고와 접속 표시(--ok, --warn, --bad)는 안 바뀜 */
 /* 색은 모두 여기서. 배경을 바꾸면 app.js(palette)가 화면 쪽 값만 다시 정하고, 창과 공유 막대는 늘 어두운 색을 씀 */
-:root,.dialog,.ticker,.tip,.ew{--bg:#0E0E12;--side:#0A0A0D;--line:#1F1F27;--line2:#26262E;--card:#15151B;--card2:#1C1A26;--hover:#1A1A22;--field:#121217;--field-line:#2A2A33;--btn:#1E1D27;--strong:#fff;
+:root,.dialog,.tip,.ew{--bg:#0E0E12;--side:#0A0A0D;--line:#1F1F27;--line2:#26262E;--card:#15151B;--card2:#1C1A26;--hover:#1A1A22;--field:#121217;--field-line:#2A2A33;--btn:#1E1D27;--strong:#fff;
 --text:#ECEAF2;--sub:#C9C6D4;--muted:#A6A3B3;--dim:#8B8898;--accent:var(--pt,#A78BFA);--accent-text:var(--pt-text,#A78BFA);--accent-ink:var(--pt-ink,#120A2A);--link:#9FB0FF;--head:#B9BEFF;--tag:var(--pt-tag,#251E3E);--tag-ink:var(--pt-tag-ink,#E4DEFF);--danger:#2A1A1F;--danger-ink:#FFB3BC}
 /* 스크롤 막대를 늘 보이게 둔 Mac(마우스를 쓰면)과 윈도우에서 막대도 어둡게. 밝은 배경을 고르면 app.js가 바꿈 */
 :root{color-scheme:dark;--discord:#5865F2;--ok:#3BD67F;--warn:#FFD27A;--bad:#FF7A85;--rec:280px;--k:1;--kc:1}
