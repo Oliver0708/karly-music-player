@@ -19,6 +19,6 @@ if sys.argv[1] == ".":
         L = lyrics.parse(x.get("syncedLyrics") or ""); W = [(a, w) for a, w in L if w]
         print("\n가사", x["id"], "|", x.get("trackName"), "|", x.get("artistName"), "|", x.get("albumName"), "|", x.get("duration"), "초 | 줄", len(L), "합친 줄", sum(" / " in w for _, w in W))
         if W: print("   첫 줄", W[0][0], "끝 줄", W[-1][0]); print("   ", " ".join(f"{a/1000:.1f}:{hashlib.md5(w.replace(' ','').encode()).hexdigest()[:3]}" for a, w in W))
-for v in [v for v in json.load(open("vids.json")) if v[1]] or [["?", d, TITLE, CH] for d in (240, 245, 250)]:
+for v in [v for v in json.load(open("vids.json")) if v[1]] + [["photo", d, TITLE, CH] for d in (170.6, 171, 171.4)] or [["?", d, TITLE, CH] for d in (240, 245, 250)]:
     t = Track(v[2], v[3] or CH, kind="web", page_url=f"https://www.youtube.com/watch?v={v[0]}", duration_ms=int(v[1] * 1000)); got = lyrics.look(t); L = got[0]
     print("고름", sys.argv[1], v[0], v[1], "→", len(L), "줄", (L[0][0], L[-1][0]) if L else "")
