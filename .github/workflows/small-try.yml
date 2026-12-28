@@ -16,7 +16,8 @@ jobs:
           python -m pip install -q numpy
           curl.exe -sSL -o old.zip "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v0.2.2/Karly-Music-Player-windows.zip"
           New-Item -ItemType Directory packaging/dist | Out-Null; tar -xf old.zip -C packaging/dist
-          python -c "import re,pathlib;p=pathlib.Path('karly_app/__init__.py');p.write_text(re.sub(r'APP_VERSION = .*','APP_VERSION = \"0.2.2\"',p.read_text('utf-8')),'utf-8')"      # 앱이 0.2.2라서
+          $f = "karly_app/__init__.py"; (Get-Content $f -Raw) -replace 'APP_VERSION = ".*"', 'APP_VERSION = "0.2.2"' | Set-Content $f -NoNewline      # 받아 온 앱이 0.2.2라서
+          Select-String APP_VERSION $f | Select-Object -First 1
           python packaging/set_release.py $env:GITHUB_REPOSITORY
           python packaging/build_setup.py "packaging/dist/Karly Music Player"; if ($LASTEXITCODE) { exit 1 }
       - uses: actions/upload-artifact@v7
