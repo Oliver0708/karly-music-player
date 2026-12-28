@@ -275,6 +275,36 @@ jobs:
           python -m pip install -q pythonnet keyring
           powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }" | Out-Null
           python packaging/check_small.py a ${{ matrix.what }}; exit $LASTEXITCODE
+  mac_setup:       # 맥의 작은 설치 파일. 앱의 버전과 상관없는 한 파일이라 애플칩과 인텔이 같은 것을 받음
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 packaging/set_release.py "$GITHUB_REPOSITORY" && bash packaging/build_setup_mac.sh
+      - uses: actions/upload-artifact@v7
+        with: {name: Karly-mac-setup, path: packaging/dist/Karly-Music-Player-mac.zip, if-no-files-found: error}
+  small_mac:       # 맥의 작은 설치 파일을 가짜 GitHub에서: 윈도우의 small과 같은 것들과, 켜 둔 앱 위에, 못 쓰는 폴더
+    needs: [mac, mac_setup]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-15, art: apple, what: "fresh cancel over"}
+          - {os: macos-15-intel, art: intel, what: "resume wrong away"}
+          - {os: macos-15-intel, art: intel, what: "over full race home load"}
+          - {os: macos-26, art: apple, what: "fresh resume race"}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - uses: actions/download-artifact@v8
+        with: {name: "Karly-mac-${{ matrix.art }}", path: a}
+      - uses: actions/download-artifact@v8
+        with: {name: Karly-mac-setup, path: a}
+      - run: python packaging/check_small_mac.py a ${{ matrix.what }}
   newest_mac:      # macOS 26은 15보다 엄격해서, 끌 때 나는 오류가 여기서만 보였음
     needs: mac
     strategy:
@@ -300,7 +330,7 @@ jobs:
           [ -z "$bad" ]
   release:
     if: inputs.draft
-    needs: [mac, windows, setup, defender, small, newest_mac]
+    needs: [mac, mac_setup, windows, setup, defender, small, small_mac, newest_mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write

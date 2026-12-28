@@ -42,7 +42,8 @@ def left(app=True):
     """남은 것. app이 False면 앱과 앱의 설정 폴더는 있어도 됨."""
     out = subprocess.run(["find", *(str(p) for p in LIB.iterdir() if p.name not in ("Android", "Developer")), *map(str, APPS), str(TMP), "-maxdepth", "3", "-iname", "*karly*", "-prune"], capture_output=True, text=True).stdout.split("\n")[:-1]
     fine = [str(APP), str(DATA), str(LIB / "Logs/Karly"), str(LIB / "Caches/Karly"), *(str(p) for p in LIB.rglob("com.karly.player*"))] if not app else []
-    return [p for p in out if p not in fine and "DiagnosticReports" not in p] + ([str(GOT)] if GOT.exists() else [])
+    # 임시 폴더의 com.karly.player는 맥이 앱의 자리로 만들어 두고 스스로 비우는 것
+    return [p for p in out if p not in fine and "DiagnosticReports" not in p and not (p.startswith(str(TMP)) and p.endswith("com.karly.player"))] + ([str(GOT)] if GOT.exists() else [])
 
 
 def pids(what=f"{NAME}.app/Contents/MacOS"):
@@ -89,7 +90,8 @@ class Win:
         return False
 
     def press(self, name):
-        return until(lambda: self.ask("press", self.p.pid, name)["done"], 15) or check(f"'{name}' 단추가 있음", False, self.look())
+        # 닫는 단추를 누르면 답하기 전에 끝남
+        return until(lambda: self.ask("press", self.p.pid, name)["done"] or self.p.poll() is not None, 15) or check(f"'{name}' 단추가 있음", False, self.look())
 
     def percent(self):
         t = [x for x in self.look()["texts"] if x.endswith("%")]

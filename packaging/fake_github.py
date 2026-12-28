@@ -60,7 +60,7 @@ class Hub:
     def trust(self, on: bool) -> None:
         ca = str(self.d / "ca.pem")
         if MAC:
-            subprocess.run(["sudo", "security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", "/Library/Keychains/System.keychain", ca] if on else ["sudo", "security", "remove-trusted-cert", "-d", ca], check=on, capture_output=True)
+            subprocess.run(["sudo", "security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", "/Library/Keychains/System.keychain", ca] if on else ["sudo", "security", "delete-certificate", "-c", "karly-check", "/Library/Keychains/System.keychain"], check=on, capture_output=True, stdin=subprocess.DEVNULL, timeout=40)
         else:
             subprocess.run(["certutil", *(["-addstore", "Root", ca] if on else ["-delstore", "Root", "karly-check"])], check=on, capture_output=True)
 
