@@ -29,6 +29,7 @@ class Fake:
     def plain(s): return not s.big
     def front(s): return s.top
     def lift(s): s.log.append("앞으로")
+    def rest(s, on): s.nap = on
     def begin(s, low): s.low, s.big = low, False; return s.m
     def end(s, back): s.m, s.low = back, (480, 420)
 
@@ -43,7 +44,7 @@ f.d = None; b.tick(); f.d = Box(0, 0, 1920, 1040); b.tick(); check("최소화하
 f.log.clear(); f.top = True; b.tick(); b.tick(); check("디스코드를 앞으로 꺼내면 같이 앞으로, 한 번만", f.log == ["앞으로"]); f.gone = True; f.d = Box(0, 80, 900, 700); b.tick(); check("내려 둔 창은 안 건드림", f.m.x == 1200); f.gone = False; b.tick(); check("다시 꺼내면 옆으로", f.m.x == 900)
 f.down, f.m = True, Box(900, 80, 440, 700); b.tick(); check("폭을 끄는 동안에는 기다림", b.width == 400); f.down = False; b.tick(); check("놓으면 그 폭으로", b.width == 440 and kept == [440] and f.m == Box(900, 80, 440, 700)); f.m = Box(900, 80, 900, 700); b.tick(); check("너무 넓히면 460까지", f.m.w == 460 and kept[-1] == 460)
 f.k = 1.5; f.m = Box(900, 80, 600, 700); f.d = Box(10, 80, 900, 700); b.tick(); check("배율이 다른 화면으로 가면 폭도 그만큼, 내가 바꾼 것으로 안 셈", f.m == Box(910, 80, 690, 700) and kept[-1] == 460 and b.on, f.m); f.k = 1.0; f.m = Box(910, 80, 460, 700); b.tick()
-f.m = Box(300, 300, *f.m[2:]); b.tick(); check("내가 창을 옮기면 놓아주고 그 자리에", not b.on and f.m[:2] == (300, 300) and said[-1] == {"on": False, "small": True}); b.stop(); check("원래 크기로: 처음 자리와 처음 크기", f.m == Box(300, 100, 1200, 780) and f.low == (480, 420) and said[-1] == {"on": False, "small": False})
+f.m = Box(300, 300, *f.m[2:]); b.tick(); check("내가 창을 옮기면 놓아주고 그 자리에", not b.on and f.nap and f.m[:2] == (300, 300) and said[-1] == {"on": False, "small": True}); b.stop(); check("원래 크기로: 처음 자리와 처음 크기", f.m == Box(300, 100, 1200, 780) and f.low == (480, 420) and said[-1] == {"on": False, "small": False})
 b.start(400); f.m = Box(1, 1, *f.m[2:]); b.tick(); b.start(400); b.stop(); check("떨어졌다 다시 붙어도 처음 크기를 기억함", f.m == Box(300, 100, 1200, 780)); b.start(400); f.big = True; b.tick(); check("최대화하면 놓아줌", not b.on); b.stop(); f.big = False
 def boom(): raise OSError("창이 없음")
 b.start(400); f.discord = boom

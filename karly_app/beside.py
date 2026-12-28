@@ -52,7 +52,7 @@ def place(d: Box, screens: list[Box], w: int, low: int, side: str = "right") -> 
 
 class Beside:
     """api: discord() 자리 | None(없음, 최소화), mine(), screens(), scale(), move(Box), held() 마우스를 누른 채인지, plain() 보통 창인지(최소화·최대화 아님),
-    hidden() 안 보이는지, front() 디스코드가 맨 앞인지, lift() 디스코드 바로 뒤에 둠, begin(가장 작은 크기) 원래 자리를 돌려줌, end(원래 자리), run(fn) 창의 스레드에서."""
+    hidden() 안 보이는지, front() 디스코드가 맨 앞인지, lift() 디스코드 바로 뒤에 둠, begin(가장 작은 크기) 원래 자리를 돌려줌, end(원래 자리), run(fn) 창의 스레드에서, rest(쉬어도 되는지)."""
 
     def __init__(self, api, tell: Callable[[dict], None], keep: Callable[[int], None] = lambda w: None) -> None:
         self.api, self.tell, self.keep = api, tell, keep
@@ -109,6 +109,7 @@ class Beside:
     def _let_go(self) -> None:
         """내가 창을 옮겼음: 창은 놓은 자리에 좁은 채로 두고 따라가기만 멈춤."""
         self.on = False
+        self.api.rest(True)
         self.tell({"on": False, "small": True})
         log.info("디스코드를 그만 따라감")
 
@@ -171,6 +172,7 @@ class Beside:
                 log.warning("디스코드 옆: %s %s", type(e).__name__, e)
                 if self.fails >= 3:                                 # 자꾸 안 되면 그만 따라감. 창은 그대로
                     self.on = False
+                    self.api.run(lambda: self.api.rest(True))
                     self.tell({"on": False, "small": True})
             self.wake.wait(wait[0])
             self.wake.clear()
@@ -299,6 +301,9 @@ class Windows:
         self._ui(go)
         return back
 
+    def rest(self, on: bool) -> None:
+        pass
+
     def end(self, back: tuple) -> None:
         r, big = back
         if self.u.IsZoomed(self.h):
@@ -318,7 +323,7 @@ class Mac:
     """다른 앱 창의 자리는 허락 없이도 볼 수 있음(창의 이름과 그림만 허락이 있어야 함). 자리는 왼쪽 위에서부터 셈."""
 
     def __init__(self, win, names=NAMES) -> None:
-        self.win, self.names, self.d, self.looked, self.low = win, names, 0, 0.0, None
+        self.win, self.names, self.d, self.looked, self.low, self.awake = win, names, 0, 0.0, None, None
 
     def run(self, fn) -> None:
         if threading.current_thread() is threading.main_thread():
@@ -352,7 +357,8 @@ class Mac:
             rows = Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionIncludingWindow, self.d) or []
             for r in rows:
                 if r.get("kCGWindowOwnerName") in self.names and r.get("kCGWindowIsOnscreen"):
-                    return self._bounds(r)
+                    b = self._bounds(r)
+                    return b if b.w >= 400 and b.h >= 300 else None      # 독으로 빨려 들어가거나 나오는 동안의 작아진 자리는 안 따라감
             self.d = 0
         if time.monotonic() - self.looked < 0.25:
             return None
@@ -409,9 +415,21 @@ class Mac:
         self.low = self.low or (self.win.minSize(), self.win.contentMinSize())
         self.win.setMinSize_(AppKit.NSMakeSize(*low))
         self.win.setContentMinSize_(AppKit.NSMakeSize(*low))
+        self.rest(False)
         return back
 
+    def rest(self, on: bool) -> None:
+        """맥은 앞에 없는 앱을 재움(App Nap): 그러면 몇 초씩 늦게 따라감. 따라다니는 동안만 재우지 말라고 함. 컴퓨터가 잠드는 것은 안 막음."""
+        from Foundation import NSProcessInfo
+        info = NSProcessInfo.processInfo()
+        if on and self.awake is not None:
+            info.endActivity_(self.awake)
+            self.awake = None
+        elif not on and self.awake is None:
+            self.awake = info.beginActivityWithOptions_reason_(0xFF00EFFFFF, "디스코드 창을 따라다니는 중")
+
     def end(self, back: Box) -> None:
+        self.rest(True)
         if self.plain():
             self.move(back)
         if self.low:
