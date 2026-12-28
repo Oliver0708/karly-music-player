@@ -35,17 +35,24 @@ li .sw{width:28px;height:28px;border-radius:5px}li .text b{font-size:12px;font-w
 .big .keys{gap:12px;padding:8px 14px 12px}.big .keys button{width:38px;height:38px}.big .keys #play{width:46px;height:46px}.big .one{font-size:9px}
 .big .head{padding:9px 16px 5px;font-size:12px}.big ol{height:253px;padding:0 6px}
 .big li button{gap:10px;height:46px;padding:0 9px;border-radius:8px}.big li .sw{width:34px;height:34px;border-radius:6px}.big li .text b{font-size:13px}.big li .text small{font-size:12px}.big li i{font-size:11px}.big .empty{font-size:12px;padding:14px}
+/* 재킷(jacket.css)과 같은 생김새: 글씨체, 선 없는 화면, 커버 뒤의 레코드 */
+@font-face{font-family:"Pretendard Variable";src:url(/ui/fonts/PretendardVariable.woff2) format("woff2-variations");font-weight:45 920;font-display:swap}html,body{font-family:"Pretendard Variable","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}
+:root{--line:transparent}body{border-color:color-mix(in srgb,var(--fg) 12%,var(--bg))}svg{stroke-width:1.8}svg.ic{overflow:visible}svg.ic .k{fill:currentColor}svg.ic .d{opacity:.75}svg.ic .o{fill:color-mix(in srgb,currentColor 17%,transparent)}
+input[type=range]::-webkit-slider-runnable-track{background:linear-gradient(90deg,var(--accent) var(--p,0%),color-mix(in srgb,var(--fg) 17%,var(--bg)) var(--p,0%))}
+.text b{letter-spacing:-.015em}.head{padding-top:4px;font-size:13px;color:var(--fg)}.now{gap:24px}.now .text b{font-size:15px;letter-spacing:-.03em}
+.now .sw{overflow:visible;border-radius:5px;background:none!important}.now .sw img{position:relative;z-index:1;border-radius:5px;box-shadow:3px 0 7px #0007}.now .sw::before{content:"";position:absolute;left:20px;top:2px;width:36px;height:36px;border-radius:50%;background:radial-gradient(circle,#08080b 0 6%,var(--lb,#7d6fb0) 6.5% 33%,#08080b 34% 37%,transparent 38%),conic-gradient(from 62deg,transparent 0 3%,#ffffff4d 9%,transparent 15%),repeating-radial-gradient(circle,#141418 0 1.2px,#2f2f38 1.8px 2.6px);box-shadow:0 0 0 1px #4d4c58}.now .sw:has(img[hidden])::before{left:2px}
+.big .now{gap:28px}.big .now .sw::before{left:26px;top:3px;width:46px;height:46px}.big .now .sw:has(img[hidden])::before{left:3px}.big .text b{font-size:14px}.big .now .text b{font-size:16px}
 </style><link rel="stylesheet" href="/ui/scroll.css"></head>
 <body>
 <div class="now"><span class="sw" id="sw"><img id="img" alt="" hidden></span><span class="text"><b id="title">곡을 골라 주세요</b><small id="artist"></small></span>
   <button class="open heart" id="heart" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M12 20s-7.5-4.6-9-9.2C2 7.3 4.3 5 7 5c2 0 3.7 1.1 5 3 1.3-1.9 3-3 5-3 2.7 0 5 2.3 4 5.8-1.5 4.6-9 9.2-9 9.2z"/><path d="M12 20s-7.5-4.6-9-9.2C2 7.3 4.3 5 7 5c2 0 3.7 1.1 5 3 1.3-1.9 3-3 5-3 2.7 0 5 2.3 4 5.8-1.5 4.6-9 9.2-9 9.2z"/></svg></button><button class="open" id="open" aria-label="{앱} 열기" title="{앱} 열기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></button></div>
 <div class="bar"><span id="pos">0:00</span><input type="range" id="seek" min="0" max="1000" value="0" aria-label="재생 위치"><span id="dur">0:00</span></div>
 <div class="keys">
-  <button id="shuffle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4-2.9M13.5 9.9c1-1.6 2.2-2.9 4-2.9H21M18 4l3 3-3 3M18 14l3 3-3 3"/></svg></button>
-  <button id="prev" aria-label="이전 곡" title="이전 곡"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5 9 12l10 7z"/><path d="M5 5v14"/></svg></button>
+  <button id="shuffle"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="M3.4 7.6h2.4c4.8 0 6.6 8.8 11.4 8.8h3.2M3.4 16.4h2.4c1.7 0 3-1.1 4-2.6M13 10.2c1.1-1.5 2.4-2.6 4.2-2.6h3.2M17.9 4.9l2.7 2.7-2.7 2.7M17.9 13.7l2.7 2.7-2.7 2.7"/></g></svg></button>
+  <button id="prev" aria-label="이전 곡" title="이전 곡"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="M5.4 6v12"/></g><g class="k"><path d="M18.4 6.4v11.2c0 .8-.9 1.3-1.6.8l-8-5.6a1 1 0 0 1 0-1.6l8-5.6c.7-.5 1.6 0 1.6.8z"/></g></svg></button>
   <button id="play" aria-label="재생"><svg viewBox="0 0 24 24" aria-hidden="true" id="icon"><path d="m7 4 13 8-13 8z"/></svg></button>
-  <button id="next" aria-label="다음 곡" title="다음 곡"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 10 7-10 7z"/><path d="M19 5v14"/></svg></button>
-  <button id="repeat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 2 3.5 3.5L16 9M19.5 5.5H7A4 4 0 0 0 3 9.5V12M8 22l-3.5-3.5L8 15M4.5 18.5H17a4 4 0 0 0 4-4V12"/></svg><span class="one" id="one" aria-hidden="true" hidden>1</span></button>
+  <button id="next" aria-label="다음 곡" title="다음 곡"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="M18.6 6v12"/></g><g class="k"><path d="M5.6 6.4v11.2c0 .8.9 1.3 1.6.8l8-5.6a1 1 0 0 0 0-1.6l-8-5.6c-.7-.5-1.6 0-1.6.8z"/></g></svg></button>
+  <button id="repeat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="M3.9 11.6V10a3.7 3.7 0 0 1 3.7-3.7h12M16.9 3.5l2.8 2.8-2.8 2.8M20.1 12.4V14a3.7 3.7 0 0 1-3.7 3.7h-12M7.1 20.5l-2.8-2.8 2.8-2.8"/></g></svg><span class="one" id="one" aria-hidden="true" hidden>1</span></button>
 </div>
 <div class="head" id="head">다음 곡<span id="count"></span></div>
 <ol id="list"></ol><div class="empty" id="empty" hidden></div>
