@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 LIMIT = 120
-TIMED = {"pace", "air", "along", "loudness", "fit", "speaker", "quit", "order", "fade", "sound", "speed", "output", "bar", "update", "related", "lyrics", "find", "library", "tray", "chime", "resume"}
+TIMED = {"rush", "air", "along", "loudness", "fit", "speaker", "quit", "order", "fade", "sound", "speed", "output", "bar", "update", "related", "lyrics", "find", "library", "tray", "chime", "resume"}
 CHILD = f'''
 import asyncio, faulthandler, gc, os, runpy, sys, threading, time
 def stuck():
