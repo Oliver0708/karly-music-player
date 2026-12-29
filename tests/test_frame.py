@@ -61,6 +61,8 @@ a.i = False
 # ---- 누른 곳
 hit = lambda x, y: s.message(f.NCHITTEST, 0, at(x, y))
 assert hit(700, 70) == f.HTCAPTION and hit(1290, 60) == f.HTCLOSE and hit(700, 52) == f.HTTOP and hit(700, 400) == f.HTCLIENT
+was = calc(); s.full = True; assert calc() == (100, 50, 1316, 838) and {hit(*p) for p in ((700, 70), (1290, 60), (700, 52), (700, 400))} == {f.HTCLIENT}, "영상의 전체 화면: 줄도 단추도 없이 창 전체가 화면"
+s.full = False; assert calc() == was and hit(1290, 60) == f.HTCLOSE, "끄면 그대로"
 a.hit = 17; assert hit(1290, 60) == 17, "가장자리와 구석은 윈도우의 답 그대로"; a.hit = 1
 a.box = (-1900, -200, -700, 580); assert hit(-710, -190) == f.HTCLOSE and hit(-1500, -180) == f.HTCAPTION, "왼쪽이나 위에 둔 두 번째 화면(좌표가 음수)"
 a.box = (100, 50, 1300, 830)

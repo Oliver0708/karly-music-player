@@ -13,6 +13,7 @@ V = lambda i, ms=200000, **k: {"id": i, "title": f"영상 {i[0]}", "artist": "�
 vd.BEGIN_S, vd.WAIT_S, vd.OLD_S, vd.START_S, vd.NEXT_S = 1.2, .6, .3, .3, .5
 
 
+from karly_app import party as _pt; _pt.PACE_FREE = 10 ** 6      # 말을 천천히 보내는 것은 test_pace.py에서 봄
 def check(n, ok, d=""): print("통과" if ok else "실패", n, "" if ok else d, flush=True); assert ok
 async def until(f, s=4):
     end = time.monotonic() + s

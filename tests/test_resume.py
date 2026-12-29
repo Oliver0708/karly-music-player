@@ -70,7 +70,7 @@ def order():
             elif k < .8 and o.queue: o.remove(R.randrange(len(o.queue)))
             elif k < .9: o.add([Track(title="x")])
             else: o.upcoming() and o.reorder(R.randrange(len(o.upcoming())), 0)
-        up = o.upcoming(); d = json.loads(json.dumps({"songs": [resume.row_of(Track(**{**t.__dict__, "src": "/x"})) for t in o.queue], **o.keep()}))
+        up = o.upcoming(); d = json.loads(json.dumps({"songs": [resume.row_of(Track(**{**t.__dict__, "src": os.path.abspath("/x")})) for t in o.queue], **o.keep()}))
         b = PlayOrder(Mem(o.settings)); b.bring([resume.track_from(r) for r in d["songs"]], d); ids = lambda q: [t.id for t in q]
         assert ids(b.queue) == ids(o.queue) and b.index == o.index and b.key() == o.key() and b.upcoming() == up, n
         if o.current: b.heard(b.current)
