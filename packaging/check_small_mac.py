@@ -93,7 +93,9 @@ class Win:
 
     def press(self, name):
         # 닫는 단추를 누르면 답하기 전에 끝남
-        return until(lambda: self.ask("press", self.pid, name)["done"] or self.p.poll() is not None, 15) or check(f"'{name}' 단추가 있음", False, self.look())
+        # 바쁜 맥은 눌러 놓고도 못 눌렀다고 답할 때가 있음: 있던 단추가 누른 뒤에 사라졌으면 눌린 것
+        had = until(lambda: name in self.buttons() or self.p.poll() is not None, 15)
+        return until(lambda: self.ask("press", self.pid, name)["done"] or self.p.poll() is not None or had and name not in self.buttons(), 15) or check(f"'{name}' 단추가 있음", False, self.look())
 
     def percent(self):
         t = [x for x in self.look()["texts"] if x.endswith("%")]
