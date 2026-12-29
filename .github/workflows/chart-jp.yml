@@ -1,0 +1,16 @@
+name: chart-jp      # 일본 인기차트: 애플의 목록이 오는지, 고른 곡이 유튜브에서 맞게 찾아지는지 봄. 앱 파일은 만들지 않음
+on: {push: {branches: [chart-jp]}}
+permissions: {contents: read}
+concurrency: {group: chart-jp, cancel-in-progress: true}
+jobs:
+  look:
+    strategy: {fail-fast: false, matrix: {cc: [jp, kr]}}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: pip install -q aiohttp yt-dlp
+      - run: python look.py ${{ matrix.cc }}

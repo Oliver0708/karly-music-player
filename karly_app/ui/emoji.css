@@ -1,0 +1,55 @@
+/* 이모지: 버튼, 고르는 창, 입력 칸 속 그림, 채팅에서 크게(emoji.js). 값은 재킷(jacket.css)의 규칙을 따름 */
+@font-face{font-family:"Karly Emo";src:url(fonts/karly-emo.ttf) format("truetype");font-display:block}
+:root{--eo:cubic-bezier(.3,1.7,.5,1)}
+/* 하얀 네모 그림(네 귀퉁이가 다 찬 것, js가 .sq를 붙임): 모서리를 둥글게, 가장자리에 옅은 선. 그림 파일은 그대로 */
+img.sq{border-radius:23%;outline:1px solid color-mix(in srgb,#888 34%,transparent);outline-offset:-1px}
+/* ---- 입력 칸: 버튼이 칸 안 오른쪽 끝에 */
+.chat-form{gap:8px}.ce{position:relative;flex:1;min-width:0;display:flex;border-radius:calc(19px*var(--r));background:var(--ink08)}
+.chat-form .ce input{width:100%;height:38px;padding:0 44px 0 16px;background:none;border-color:transparent;font:14px/36px "Karly Emo","Pretendard Variable","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;letter-spacing:0}
+.ce:focus-within{box-shadow:0 0 0 2px var(--accent-text)}.chat-form .ce input:focus{outline:0;box-shadow:none}
+/* 입력 칸의 이모지 자리(글자 하나, 너비 1.86em) 위에 그림만 덧그림. 자리는 캔버스로 잼(글을 화면에 또 쓰면 app.js의 dressText가 글꼴을 바꿔 어긋남). 누르는 것과 글씨는 모두 진짜 입력 칸의 것 */
+.ce-pics{position:absolute;inset:1px 45px 1px 17px;overflow:hidden;pointer-events:none}.ce-pics>span{position:absolute;inset:0;will-change:transform}.ce-pics img{position:absolute;top:50%;width:24px;height:24px;margin-top:-12px;object-fit:contain}
+.ce-pics img.sq{border-radius:6px}
+/* ---- 버튼 */
+.eb{position:absolute;right:3px;top:3px;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:none;color:var(--muted);display:grid;place-items:center}
+.eb>*{grid-area:1/1}.eb svg.ic .k{stroke-width:2.6}.eb svg{width:22px;height:22px;transition:scale .2s var(--eo),opacity .12s,color .12s}.eb svg.ic .o{fill:color-mix(in srgb,currentColor 17%,transparent)}
+.eb:hover,.eb:focus-visible{color:var(--strong)}.eb:focus-visible{outline:2px solid var(--accent-text)}
+.eb .pic{width:30px;height:30px;object-fit:contain;opacity:0;scale:.3;rotate:-24deg;transition:scale .26s var(--eo),rotate .26s var(--eo),opacity .1s;pointer-events:none}.eb .pic.sq{border-radius:calc(8px*var(--r))}
+.eb:is(:hover,:focus-visible):not([aria-expanded=true]) .pic.on{opacity:1;scale:1.22;rotate:-7deg}.eb:is(:hover,:focus-visible):not([aria-expanded=true]):has(.pic.on) svg{opacity:0;scale:.4}
+.eb[aria-expanded=true]{background:var(--ink13);color:var(--strong)}.eb[aria-expanded=true] svg.ic .k{color:var(--accent-text);fill:var(--accent-text);stroke:var(--accent-text)}
+/* ---- 창 */
+.ew{--strong:#fff;--text:#ECEAF2;--sub:#C9C6D4;--muted:#A6A3B3;--ink05:#ffffff0d;--ink08:#ffffff14;--ink13:#ffffff21;--line2:#ffffff1c;position:fixed;z-index:16;display:flex;flex-direction:column;width:344px;max-width:calc(100vw - 16px);max-height:468px;overflow:hidden;color:var(--text);background:#1b1b23;border-radius:calc(20px*var(--r));box-shadow:inset 0 1px #ffffff14,0 20px 60px -6px #000c}
+.ew[hidden],.ew-foot[hidden]{display:none}
+.ew-find{position:relative;flex:none;padding:12px 12px 8px}.ew-find svg{position:absolute;left:24px;top:21px;width:17px;height:17px;color:var(--muted);pointer-events:none}
+.ew-find input[type=text]{width:100%;height:36px;border:1px solid transparent;border-radius:calc(18px*var(--r));padding:0 14px 0 36px;background:var(--ink08);color:var(--text);font-size:14px}.ew-find input:focus{outline:0;box-shadow:0 0 0 2px var(--accent-text)}
+/* 묶음으로 가기 */
+.ew-tabs{flex:none;display:flex;gap:4px;padding:0 12px 8px;overflow-x:auto;scrollbar-width:none}.ew-tabs::-webkit-scrollbar{display:none}
+.ew-tabs button{flex:none;width:34px;height:34px;padding:0;border:0;border-radius:50%;background:none;color:var(--muted);display:grid;place-items:center;transition:scale .16s var(--eo)}.ew-tabs button:hover{background:var(--ink08);color:var(--strong)}.ew-tabs button.on{background:var(--strong);color:#15151b}
+.ew-tabs svg{width:19px;height:19px}.ew-tabs svg.ic .o{fill:color-mix(in srgb,currentColor 17%,transparent)}.ew-tabs .av{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:#34343f;color:#fff;font-size:11px;font-weight:700}.ew-tabs .av img{width:100%;height:100%;object-fit:cover}
+.ew-list{flex:1 1 auto;min-height:0;overflow:hidden auto;overscroll-behavior:contain;padding:0 10px 8px 12px;scroll-padding:30px 0 8px}
+.ew-g{content-visibility:auto;contain-intrinsic-size:auto 200px}
+.ew-g h4{position:sticky;top:0;z-index:2;margin:0;padding:6px 4px 6px;font-size:13px;font-weight:700;letter-spacing:-.01em;color:var(--text);background:#1b1b23;display:flex;gap:6px;align-items:baseline}.ew-g h4 span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ew-g h4 small{font-weight:400;font-size:12px;color:var(--muted)}
+.ew-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:2px}
+.ew-grid button{position:relative;aspect-ratio:1;min-width:0;padding:0;border:0;border-radius:calc(14px*var(--r));background:none;display:grid;place-items:center;font-size:29px;line-height:1}
+.ew-grid img,.ew-grid .u{width:42px;height:42px;object-fit:contain;transition:scale .2s var(--eo),rotate .2s var(--eo),opacity .12s}.ew-grid .u{display:grid;place-items:center;width:42px}
+.ew-grid img.sq{opacity:.9}
+.ew-grid button.at{background:var(--ink08)}.ew-grid button.at img,.ew-grid button.at .u{opacity:1}
+.ew-grid button:hover{z-index:1}.ew-grid button:hover :is(img,.u){scale:1.24;rotate:-5deg;opacity:1}.ew-grid button:nth-child(even):hover :is(img,.u){rotate:5deg}
+.ew-grid button:active :is(img,.u){scale:1.02;transition-duration:.07s}
+.ew-grid button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--accent-text)}
+.ew-grid .gif{position:absolute;right:3px;bottom:3px;width:14px;height:14px;border-radius:50%;background:#1b1b23;color:var(--strong);display:grid;place-items:center}.ew-grid .gif svg{width:8px;height:8px;fill:currentColor;stroke:none;margin-left:1px}.ew-grid button:hover .gif{opacity:0}
+/* 크게 보기: 재킷과 그 뒤에서 나오는 레코드 */
+.ew-foot{flex:none;display:flex;align-items:center;gap:34px;height:76px;padding:0 16px;background:#15151b}
+.ew-jk{position:relative;flex:none;width:52px;height:52px}.ew-jk::before{content:"";position:absolute;width:48px;height:48px;left:24px;top:2px;border-radius:50%;background:radial-gradient(circle,#08080b 0 5%,#7d6fb0 5.5% 33%,#08080b 34% 37%,transparent 37.5%),conic-gradient(from 62deg,transparent 0 3%,#ffffff4d 9%,transparent 15%,transparent 50%,#ffffff26 57%,transparent 64%),repeating-radial-gradient(circle,#141418 0 1.2px,#2f2f38 1.8px 2.6px);box-shadow:0 0 0 1px #4d4c58}.ew-jk>span{position:absolute;inset:0;z-index:1;border-radius:calc(8px*var(--r));overflow:hidden;background:#2b2a36;box-shadow:3px 0 8px #0006,inset 0 0 0 1px #ffffff1c;display:grid;place-items:center;font-size:30px;line-height:1}
+.ew-jk>span img{width:44px;height:44px;object-fit:contain}.ew-jk>span img.sq{width:52px;height:52px;border-radius:0;outline:0}
+.ew-say{min-width:0;display:flex;flex-direction:column;line-height:1.35}.ew-say>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ew-say b{font-size:15px;letter-spacing:-.015em}.ew-say small{font-size:12px;color:var(--muted)}
+.ew-none{padding:26px 12px 30px;text-align:center;color:var(--muted);font-size:13px}.ew-none b{display:block;color:var(--text);font-size:15px;margin-bottom:4px}.ew-hint{margin:2px 4px 8px;font-size:12px;color:var(--muted)}
+.ew.low .ew-foot,.ew.low .ew-tabs{display:none}
+/* ---- 채팅에서 */
+.msg-text img.emoji{width:24px;height:24px;vertical-align:-6px;object-fit:contain}.msg-text img.sq{border-radius:6px}
+.msg-text.only{word-spacing:-.24em;line-height:1.2;padding-top:3px;font-size:40px;letter-spacing:0}.msg-text.only img.emoji{width:40px;height:40px;margin:0 3px 3px 0;vertical-align:top}.msg-text.only img.sq{border-radius:calc(10px*var(--r))}
+.msg-text.only.n3{font-size:52px}.msg-text.only.n3 img.emoji{width:56px;height:56px}.msg-text.only.n3 img.sq{border-radius:calc(13px*var(--r))}
+.msg-text.only.n1{font-size:76px}.msg-text.only.n1 img.emoji{width:88px;height:88px}.msg-text.only.n1 img.sq{border-radius:calc(18px*var(--r))}
+.mark{height:28px;border-radius:calc(14px*var(--r));padding:0 9px 0 6px}.mark img{width:20px;height:20px}.mark img.sq{border-radius:5px}.mark i{font-size:15px;line-height:1}
+:root[data-motion=off] :is(.eb *,.ew *){transition:none!important}@media (prefers-reduced-motion:reduce){.eb *,.ew *{transition:none!important}}
+

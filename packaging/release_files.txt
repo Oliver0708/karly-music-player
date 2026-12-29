@@ -1,0 +1,12 @@
+Karly-Music-Player.exe
+Karly-Music-Player-full.exe
+Karly-Music-Player-windows.pack
+Karly-Music-Player-windows.zip
+Karly-Music-Player-windows.json
+Karly-Music-Player-mac.zip
+Karly-Music-Player-mac-apple.pack
+Karly-Music-Player-mac-apple.zip
+Karly-Music-Player-mac-apple.json
+Karly-Music-Player-mac-intel.pack
+Karly-Music-Player-mac-intel.zip
+Karly-Music-Player-mac-intel.json
