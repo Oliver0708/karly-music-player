@@ -1,0 +1,53 @@
+name: certs      # 백신이 https를 다시 싸는 윈도우와 루트가 덜 찬 윈도우에서: 공개된 앱, 고친 앱, 작은 설치 파일
+on: {push: {branches: [cert-check]}}
+permissions: {contents: read, actions: read}
+jobs:
+  old:
+    strategy: {fail-fast: false, matrix: {what: [small]}}
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env: {PYTHONUTF8: "1", GH_TOKEN: "${{ github.token }}"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - shell: pwsh
+        run: |
+          python -m pip install -q aiohttp certifi pythonnet keyring yt-dlp numpy
+          powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }" | Out-Null
+          if ("${{ matrix.what }}" -eq "small") {
+            python tests/run.py certs front names; if ($LASTEXITCODE) { exit 1 }
+            python -c "import time,ssl; t=time.perf_counter(); [ssl.create_default_context() for _ in range(10)]; print('store', len(ssl.enum_certificates('ROOT')), 'ms each before', round((time.perf_counter()-t)*100,1))"
+            gh release download v0.2.8 -R $env:GITHUB_REPOSITORY -p Karly-Music-Player.exe
+            python -u packaging/check_certs.py small Karly-Music-Player.exe; exit $LASTEXITCODE }
+          gh release download v0.2.8 -R $env:GITHUB_REPOSITORY -p Karly-Music-Player-windows.zip
+          Expand-Archive Karly-Music-Player-windows.zip t
+          python -u packaging/check_certs.py app (Get-ChildItem t -Recurse -Filter "Karly Music Player.exe")[0].FullName 막힘
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: "shots-${{ matrix.what }}", path: shots, if-no-files-found: ignore}
+  new:
+    if: false
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: choco install ffmpeg -y --no-progress
+      - shell: powershell
+        run: |
+          python packaging/set_release.py $env:GITHUB_REPOSITORY
+          $ff = Get-ChildItem C:\ProgramData\chocolatey\lib\ffmpeg* -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          .\packaging\build_windows.ps1 -FfmpegDir $ff.DirectoryName
+      - shell: pwsh
+        run: |
+          python -m pip install -q aiohttp certifi pythonnet keyring
+          powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }" | Out-Null
+          Move-Item "packaging\dist\Karly Music Player" "김마루의 폴더"; $exe = "$PWD\김마루의 폴더\Karly Music Player.exe"
+          $p = Start-Process -Wait -PassThru $exe -ArgumentList "--selftest","$PWD\r.txt"; Get-Content r.txt -Encoding UTF8; if ($p.ExitCode) { exit 1 }
+          python -u packaging/check_certs.py app $exe 됨
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: shots-new, path: shots, if-no-files-found: ignore}
