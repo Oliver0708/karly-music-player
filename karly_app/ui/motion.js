@@ -258,12 +258,14 @@ fix.song = () => { $("main").classList.remove("hush"); flyOff(); for (const n of
 function came(box) { inView(box.querySelectorAll("li"), 14).forEach((li, i) => { mv(li, "opacity").set(0).to(1, {r: .3, wait: i * 14}); }); }
 
 // ---- 영상 볼 때: 틀어 두고 마우스를 가만히 두면 둘레가 어두워지고, 영상의 테두리 색이 밖으로 번짐. 채팅은 안 어두워짐
-// 빛(#vd-amb)은 플레이어보다 넓은 칸에 backdrop-filter로 흐리게 한 것. 플레이어 자리는 clip-path로 뚫어서 위에 아무것도 안 그림. 색은 어디서도 안 읽음(화면을 그리는 부분이 바로 번지게 함). 안 되는 곳에서는 썸네일의 한 색(#vd-halo)
+// 빛(#vd-amb)은 플레이어보다 넓은 칸에 backdrop-filter로 흐리게 한 것. 플레이어 자리는 clip-path로 뚫어서 위에 아무것도 안 그림. 윈도우(크로뮴)에서는 clip-path가 있으면 끝을 흐리는 mask가 무시되어서, 뚫린 모양까지 mask로. 색은 어디서도 안 읽음(화면을 그리는 부분이 바로 번지게 함). 안 되는 곳에서는 썸네일의 한 색(#vd-halo)
 const AMB = 120, GLOWS = typeof CSS !== "undefined" && (CSS.supports?.("backdrop-filter", "blur(1px)") || CSS.supports?.("-webkit-backdrop-filter", "blur(1px)"));
+const CHROME = /Chrome\//.test(typeof navigator === "undefined" ? "" : navigator.userAgent || "");
 const hole4 = (x, y, w, h, q) => `M${x + q} ${y}H${x + w - q}Q${x + w} ${y} ${x + w} ${y + q}V${y + h - q}Q${x + w} ${y + h} ${x + w - q} ${y + h}H${x + q}Q${x} ${y + h} ${x} ${y + h - q}V${y + q}Q${x} ${y} ${x + q} ${y}Z`;
 function amb(n, b, [sl, st, sr, sb], full) {
   const l = Math.round(Math.max(sl, b.left - AMB)), t = Math.round(Math.max(st, b.top - AMB)), r = Math.round(Math.min(sr, b.left + b.width + AMB)), d = Math.round(Math.min(sb, b.top + b.height + AMB)), w = r - l, h = d - t, x = b.left - l, y = b.top - t, round = full ? 0 : Math.min(14 * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--r")) || 0), b.height / 2);
-  const m = `linear-gradient(to right,transparent,#000 ${x}px,#000 ${x + b.width}px,transparent),linear-gradient(to bottom,transparent,#000 ${y}px,#000 ${y + b.height}px,transparent)`; Object.assign(n.style, {left: `${l}px`, top: `${t}px`, width: `${w}px`, height: `${h}px`, clipPath: `path(evenodd,"M0 0H${w}V${h}H0Z ${hole4(x, y, b.width, b.height, round)}")`, webkitMaskImage: m, maskImage: m}); n.style.webkitMaskComposite = "source-in"; n.style.maskComposite = "intersect"; n.classList.toggle("full", full);
+  const cut = `M0 0H${w}V${h}H0Z ${hole4(x, y, b.width, b.height, round)}`, shape = CHROME ? `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><path fill-rule="evenodd" d="${cut}"/></svg>`)}"),` : "";
+  const m = `${shape}linear-gradient(to right,transparent,#000 ${x}px,#000 ${x + b.width}px,transparent),linear-gradient(to bottom,transparent,#000 ${y}px,#000 ${y + b.height}px,transparent)`; Object.assign(n.style, {left: `${l}px`, top: `${t}px`, width: `${w}px`, height: `${h}px`, clipPath: CHROME ? "" : `path(evenodd,"${cut}")`, webkitMaskImage: m, maskImage: m}); n.style.webkitMaskComposite = "source-in"; n.style.maskComposite = "intersect"; n.classList.toggle("full", full);
 }
 const C = {veil: null, halo: null, rect: null, on: false, awake: true, t: null, key: ""};
 function cine(rect, playing, room, full) {                                                    // video.js가 플레이어를 놓을 때마다(1초에 다섯 번) 부름. 바뀐 것이 있을 때만 일함
