@@ -21,6 +21,7 @@ DEFAULTS: dict[str, Any] = {
     "share_link_template": "", # 링크 복사 모양(정하면). {url} {title} {artist}. 비우면 곡의 원래 링크
     "guild_id": "",            # 마지막으로 고른 서버
     "music_dir": "",           # 내 음악 폴더
+    "tools_dir": "",           # 음악 도구가 저장하는 폴더. 비우면 내 음악 폴더(없으면 다운로드) 안의 '마루 도구'
     "volume": 0.7,
     "close_to": "",            # 창의 X: 비우면 물어봄, tray(앱은 켜 두고 창만 닫기), quit(완전히 종료). leave.py
     "mini_size": "small",       # 작업표시줄의 작은 플레이어: small, big

@@ -77,6 +77,11 @@ def wipe(remote_logout: bool = True) -> list[str]:
         autostart.remove(last=True, everything=True)      # 디스코드 감시. 지우는 중에 다시 켜지지 않게 맨 먼저
     except Exception as e:
         logging.getLogger("karly").warning("디스코드 감시를 빼지 못함: %s %s", type(e).__name__, e)
+    try:
+        from . import tools
+        tools.forget()                                  # 도구가 쓰다 만 파일과 빈 폴더. 저장한 파일은 그대로
+    except ImportError:
+        pass
     if remote_logout:
         try:
             asyncio.run(_logout_remote())

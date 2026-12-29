@@ -218,7 +218,7 @@ function fly(src, from, to, {round, hide, onto, was, ms = 400, land, back}) {   
 const coverOf = () => { const i = $("cover-img"); return i.hidden || !i.getAttribute("src") ? {bg: $("cover-label").style.background || "#22202c"} : i.getAttribute("src"); };
 // 메뉴를 옮길 때: 지금 곡의 커버가 레코드에서 목록의 그 줄(없으면 재생바의 커버 위)로, 돌아올 때는 거꾸로
 const here = (v) => { const li = document.querySelector(`#view-${v} li[data-mark] .sw, #view-${v} li.current .sw`), n = li && inView([li], 1)[0] || $("bar-cover"); return n?.offsetParent ? n : null; };
-const flat = (v) => ["now", "queue", "pick", "find", "mine", "library"].includes(v);
+const flat = (v) => ["now", "queue", "pick", "find", "mine", "library", "tools"].includes(v);
 const bare = () => { for (const n of document.querySelectorAll("#cover-label .was")) n.remove(); };
 function leave(v, from) { flyOff(); bare(); if (v === from || !on("cover") || !flat(v) || !flat(from) || v !== "now" && from !== "now" || !cur() || S.snap?.video?.on) return null; let x = null; guard("cover", () => { const n = from === "now" ? $("cover-label") : here(from); if (n?.offsetParent) x = {from: rectOf(n), src: coverOf(), round: from === "now" && taste("now_shape") === "record"}; }); return x; }
 function arrive(x, v) {

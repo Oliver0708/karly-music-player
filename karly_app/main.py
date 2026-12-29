@@ -114,6 +114,11 @@ def main() -> None:
         import webview
         if what == "folder":
             res = w.create_file_dialog(webview.FOLDER_DIALOG)
+        elif what == "picture":
+            res = w.create_file_dialog(webview.OPEN_DIALOG, file_types=("그림 (*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.heic)", "모든 파일 (*.*)"))
+        elif what == "tools":                # 음악 도구: 읽기만 되는 형식과 영상도
+            res = w.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=True,
+                                       file_types=("음악과 영상 (*.mp3;*.wav;*.flac;*.m4a;*.ogg;*.opus;*.aac;*.aiff;*.aif;*.wma;*.ape;*.wv;*.alac;*.m4b;*.m4r;*.mka;*.webm;*.mp4;*.mkv;*.mov)", "모든 파일 (*.*)"))
         else:
             res = w.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=True,
                                        file_types=("음악 파일 (*.flac;*.wav;*.mp3;*.m4a;*.aac;*.ogg;*.opus;*.aiff;*.alac)",
@@ -244,8 +249,18 @@ def main() -> None:
         os._exit(1)
     window_box["w"] = w
     picture = lambda: core.settings.get("app_icon")
+
+    def tools_busy() -> bool:
+        if not (core.tools and core.tools.busy) or native.ending():
+            return False
+        show()
+        core.emit("confirm_tools", {})
+        return True
+
     def quit_app() -> None:
-        """끝내기: 묻지 않고 닫음. 송출 중이면 그 물음은 그대로."""
+        """끝내기: 묻지 않고 닫음. 송출 중이면 그 물음은 그대로. 도구가 파일을 만드는 중이면 한 번 물음."""
+        if tools_busy():
+            return
         window_box["leaving"] = True
         w.destroy()
 
@@ -343,6 +358,8 @@ def main() -> None:
             show()                       # 최소화했거나 숨겨 둔 창이면 묻는 것이 안 보임
             core.emit("confirm_close", {})
             return False
+        if not going and tools_busy():
+            return False
         if sys.platform == "darwin" and not holder.get("wiped"):
             leave()                      # Cmd+Q와 독의 '종료'는 아래 webview.start 뒤로 돌아오지 않아서 여기서 정리함
         return True
@@ -377,5 +394,11 @@ def main() -> None:
     core.window_ops = {"agreed": agreed, "quit": quit_app, "close": confirm_close, "hide": lambda: (core.looking(""), native.hide(w)),
                        "icon": lambda: (threading.Thread(target=native.set_picture, args=(w, picture), daemon=True).start(), bar.picture()),
                        **({"beside": near} if near else {}), "bar": bar.apply, "bar_look": bar.look, "leave": x.answer, "mini": lambda **k: window_box["mini"].tell(**k) if "mini" in window_box else None}
+    if core.tools:
+        from . import tools
+        try:
+            tools.take_drops()               # 끌어다 놓은 파일의 자리를 창이 받아 두게
+        except Exception as e:
+            log.warning("끌어다 놓기를 켜지 못함: %s", type(e).__name__)
     webview.start(private_mode=True, storage_path=str(paths.cache_dir() / "webview"))
     leave()

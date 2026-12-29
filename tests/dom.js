@@ -6,7 +6,7 @@ class Node {
     const me = this; this.classList = {list: () => (me.className || "").split(" ").filter(Boolean), contains: (c) => me.classList.list().includes(c), add: (c) => me.classList.toggle(c, true), remove: (c) => me.classList.toggle(c, false),
       toggle: (c, on) => { const l = me.classList.list(), has = l.includes(c); on = on ?? !has; me.className = (on ? (has ? l : [...l, c]) : l.filter((x) => x !== c)).join(" "); return on; }}; this.className = ""; }
   append(...k) { for (let c of k) { if (typeof c === "string") { const t = c; c = new Node("#text"); c.text = t; } if (c instanceof Node) { c.remove(); c.up = this; this.kids.push(c); } } }
-  get firstChild() { return this.kids[0] || null; } get children() { return this.kids; } get nextSibling() { return this.up?.kids[this.up.kids.indexOf(this) + 1] || null; }
+  get firstChild() { return this.kids[0] || null; } get lastChild() { return this.kids.at(-1) || null; } get children() { return this.kids; } get nextSibling() { return this.up?.kids[this.up.kids.indexOf(this) + 1] || null; }
   insertBefore(n, b) { n.remove(); n.up = this; this.kids.splice(b ? this.kids.indexOf(b) : this.kids.length, 0, n); } scrollIntoView() {}
   prepend(n) { n.remove(); n.up = this; this.kids.unshift(n); }
   remove() { if (this.up) { this.up.kids = this.up.kids.filter((x) => x !== this); this.up = null; } }
@@ -15,7 +15,7 @@ class Node {
   setAttribute(k, v) { this.at[k] = String(v); if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v); if (k === "value") this.value = v; } getAttribute(k) { return this.at[k] ?? null; } removeAttribute(k) { delete this.at[k]; }
   addEventListener(k, f) { (this.on[k] ||= []).push(f); }
   set textContent(v) { this.replaceChildren(); this.text = String(v); } get textContent() { return this.text + this.kids.map((k) => k.textContent).join(""); }
-  fits(sel) { return sel.split(",").some((s) => { s = s.trim(); const m = /^(\w+)?(?:\.([\w-]+))?(?:\[data-(\w+)(?:=([\w-]+))?\])?$/.exec(s); return !!m && (!m[1] || m[1].toUpperCase() === this.tag) && (!m[2] || this.classList.contains(m[2])) && (!m[3] || (m[4] ? this.dataset[m[3]] === m[4] : m[3] in this.dataset)); }); }
+  fits(sel) { return sel.split(",").some((s) => { s = s.trim(); const m = /^(\w+)?(?:\.([\w-]+))?(?:\[data-(\w+)(?:=(?:"([^"]*)"|([\w-]+)))?\])?$/.exec(s); return !!m && (!m[1] || m[1].toUpperCase() === this.tag) && (!m[2] || this.classList.contains(m[2])) && (!m[3] || ((m[4] ?? m[5]) !== undefined ? this.dataset[m[3]] === (m[4] ?? m[5]) : m[3] in this.dataset)); }); }
   closest(s) { return this.fits(s) ? this : this.up?.closest(s) || null; } querySelectorAll(s) { return this.kids.flatMap((k) => [...(k.fits(s) ? [k] : []), ...k.querySelectorAll(s)]); } querySelector(s) { return this.querySelectorAll(s)[0] || null; }
   after(n) { if (!this.up) return; n.remove(); n.up = this.up; this.up.kids.splice(this.up.kids.indexOf(this) + 1, 0, n); }
   contains(n) { return n === this || !!n?.up && this.contains(n.up); } get isConnected() { return this === body || !!this.up?.isConnected; }

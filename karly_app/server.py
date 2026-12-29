@@ -26,7 +26,7 @@ METHODS = {
     *FIRST_OK,
     "snapshot", "add_files", "add_web", "play_index", "toggle", "next", "prev", "seek", "set_volume", "outputs", "set_output", "set_mode", "remove", "queue_many", "reorder",
     "find_songs", "chart", "chart_song", "listened", "card", "play_next", "clear_queue", "set_speed", "set_lyric_sync", "find_lyrics_again", "lyric_search", "lyric_pick", "lyric_auto",
-    "lib_refresh", "lib_act", "lib_bulk", "lib_undo", "lib_play", "lib_genre", "today", "taste_act", "save_mp3", "stop_mp3",
+    "lib_refresh", "lib_act", "lib_bulk", "lib_undo", "lib_play", "lib_genre", "today", "taste_act", "save_mp3", "stop_mp3", "tools_do",
     "library", "covers", "cache_info", "clear_cache", "share_link", "check_share", "start_together", "resend", "handoff", "rest_take", "rest_end", "rest_keep", "stop_together",
     "looking", "motion_broke", "chime_test", "room_open", "room_send", "room_react", "room_delete", "party_start", "party_answer", "party_kick", "party_leave", "party_ask", "party_unask", "party_let", "wish", "wish_answer", "paste_text",
     "sing_open", "sing_choose", "sing_start", "sing_end", "sing_key", "sing_tune", "sing_align", "sing_unalign", "sing_measure", "sing_settings",

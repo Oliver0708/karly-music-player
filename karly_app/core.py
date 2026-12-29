@@ -60,6 +60,11 @@ try:
 except ImportError:                 # MP3로 저장을 뺀 앱: 버튼이 안 보이고 나머지는 그대로
     mp3 = None
 
+try:
+    from . import tools
+except ImportError:                 # 음악 도구를 뺀 앱: 메뉴가 안 보이고 나머지는 그대로
+    tools = None
+
 log = logging.getLogger("karly.core")
 BG_FILE = "background.jpg"
 MAX_UPLOAD = 100 * 1024 * 1024
@@ -94,7 +99,7 @@ LOOK_CHOICES = {"now_shape": ("record", "square", "cover"), "up_look": ("cards",
                 "title_size": ("s", "m", "l", "xl"), "lyric_size": ("s", "m", "l", "xl"), "app_icon": ("violet", "pink", "bright"),
                 "share_way": ("link", "room", "pick"), "chat_side": ("right", "left", "off"), "moods": (True, False),
                 "sky": ("dawn", "haze", "noon", "late", "blue", "lights", "night", "midnight", "small", "before"), "sky_clock": (True, False)}      # sky: ui/sky.js의 이름들
-MENUS = {"menu": ("now", "find", "pick", "queue", "mine", "library"), "tabs": ("fav", "pl", "recent", "today", "genre", "chart"), "parts_off": ("next", "today")}      # 옮기고 숨길 수 있는 것의 이름. ui/app.js의 MENUS와 같음
+MENUS = {"menu": ("now", "find", "pick", "queue", "mine", "library", "tools"), "tabs": ("fav", "pl", "recent", "today", "genre", "chart"), "parts_off": ("next", "today")}      # 옮기고 숨길 수 있는 것의 이름. ui/app.js의 MENUS와 같음
 # 세밀하게(설정 fine)의 이름과 범위. 화면(ui/app.js의 FINE, FINE_PICK)과 같음. 처음 값과 다른 것만 적어서, 나중에 처음 값이 좋아지면 안 건드린 사람도 따라감
 FINE = {"r": (0, 200, 100), "row": (40, 64, 48), "bw": (0, 2.5, 1), "glow": (0, 150, 100), "speed": (0.5, 2, 1), "spring": (0, 150, None), "turn": (4, 30, 9)}
 FINE_PICK = {"vinyl": ("accent", "cover"), "groove": ("fine", "wide", "smooth"), "bars": ("round", "dots"), "nb": ("4", "5")}
@@ -111,6 +116,7 @@ def fine_ok(v: Any) -> dict:
     return out
 
 
+TOOL_JOBS = {"add", "drop", "again", "place", "tags", "picked", "shape", "measure", "check", "run", "stop", "show", "queue", "hear", "hush", "dropped"}
 EMOJI_RE = re.compile(r"<a?:(\w{2,32}):(\d{5,25})>")
 EMOJIS = 500                                                # 서버 하나에서 받는 이모지 수(부스트한 서버가 많으면 이만큼)
 
@@ -192,6 +198,7 @@ class Core:
         self._lyric_cut = 0                        # 지금 가사를 영상 시간으로 옮길 때 끼운 길이
         self._cut_jobs: dict[str, asyncio.Future] = {}       # 음악 아닌 구간을 묻는 중인 곡
         self._mp3_stop: Optional[threading.Event] = None     # MP3로 저장하는 중이면 그만두라는 신호
+        self.tools = tools.Tools(self) if tools else None    # 내 파일을 손보는 도구
         self.pc_lists = PCLists()
         self.remote = RemoteCopy()                 # 칼리와 같이 쓰는 목록(마지막으로 받은 것)
         self.lib_state = "login"                   # ok | loading | offline | login | old(칼리 쪽이 옛 버전)
@@ -204,7 +211,7 @@ class Core:
         self.update: dict = {"available": False, "required": False, "latest": None, "download": None}
         self.updater = updater.Updater(self.update, self.settings.get, lambda: self.emit("update", self.update),
                                        lambda text: self.emit("toast", {"text": text}), self._sharing,
-                                       lambda: self.emit("confirm_update", {}), lambda: self._mp3_stop is not None, self._close_for_update)
+                                       lambda: self.emit("confirm_update", {}), lambda: self._mp3_stop is not None or bool(self.tools and self.tools.busy), self._close_for_update)
         self.along = Along(self)                  # 다 같이 듣는 동안 내 PC에서도 듣기
         self.together: Optional[dict] = None      # {"guild_id", "run": ShareRun, "phase", ...} 다 같이 듣는 중
         self.share_state: dict = {}
@@ -250,6 +257,8 @@ class Core:
     async def shutdown(self) -> None:
         """앱을 닫을 때: 다 같이 듣는 중이면 칼리에게 넘기고(handoff) 끔."""
         self.stop_mp3()
+        if self.tools:
+            await self.tools.close()
         self.loudness.close()
         self.days.close()
         await self.sing.shutdown()
@@ -285,14 +294,14 @@ class Core:
     def snapshot(self) -> dict:
         return {
             "first": self.first.public() if self.first else None,
-            "app": {"name": NAME, "wipe": "folder" if winapp.remover() else "trash" if agree.can_trash() else "", "version": APP_VERSION, "news": news.current(), "mp3": mp3 is not None, "autostart": self._autostart_public(), "bar": self.bar, "outputs": speaker.system is not None, "stay": self.stay, "mini": self.mini_on, "beside": self.beside_on, "paste": native.WIN},
+            "app": {"name": NAME, "wipe": "folder" if winapp.remover() else "trash" if agree.can_trash() else "", "version": APP_VERSION, "news": news.current(), "mp3": mp3 is not None, "tools": tools is not None, "autostart": self._autostart_public(), "bar": self.bar, "outputs": speaker.system is not None, "stay": self.stay, "mini": self.mini_on, "beside": self.beside_on, "paste": native.WIN},
             "access": self.access.public(), "conn": self.conn, "me": self.me, "guilds": self.guilds, "features": self.features,
             **self._queue_public(),
             "player": self._player_state(), "together": self._together_public(), "share": self.share_state,
             "lyrics": self.lyrics, "library": self.library_public(), "taste": self.taste.public(), "themes": self.themes.public(), "moods": self.moods.public(),
             "chat": self._chat_public(), "update": self.update, "rooms": self.rooms.public(), "party": self.party.public(), "video": self.video.public(), "sing": self.sing.public(),
             "rest": self.carry.public(), "presence": self.presence.status, "settings": self.public_settings(), "busy": self.busy,
-            "token_store": self.vault.where, "today_ms": self.days.today_ms(),
+            "tools": self.tools.public() if self.tools else None, "token_store": self.vault.where, "today_ms": self.days.today_ms(),
         }
 
     def public_settings(self) -> dict:
@@ -1954,6 +1963,23 @@ class Core:
             self._mp3_stop.set()
         return {"ok": True}
 
+    # ---------------------------------------------------------------- 음악 도구 (tools.py가 없으면 안 됨)
+    async def tools_do(self, what: str = "", **args) -> dict:
+        """화면의 음악 도구에서 온 일. 이 PC의 파일만 다루고, 다른 사람이 보낸 것이 이 길로 들어오는 일은 없음."""
+        t = self.tools
+        if t is None or what not in TOOL_JOBS:
+            return {"ok": False}
+        if what == "dropped":                               # 놓은 파일의 자리는 창이 따로 알려 줌: 다 올 때까지 잠깐 기다림
+            want, got = max(1, min(int(args.get("n") or 1), 2000)), []
+            for _ in range(30):
+                got += tools.dropped()
+                if len(got) >= want:
+                    break
+                await asyncio.sleep(0.05)
+            return {"ok": bool(got), "paths": got, "message": "" if got else "놓은 파일을 받지 못했어요. 파일 고르기를 눌러 주세요."}
+        res = getattr(t, what)(**args)
+        return await res if asyncio.iscoroutine(res) else res
+
     # ---------------------------------------------------------------- 공유: 링크 복사
     def share_link(self, song: Optional[dict] = None) -> dict:
         """복사할 글. song이 없으면 지금 듣는 곡, 있으면 그 곡(목록의 줄, 채팅의 카드)."""
@@ -2363,6 +2389,9 @@ class Core:
         self.preparing = ""
         self._busy("")
         self.stop_mp3()
+        if self.tools:
+            self.tools.stop()
+            self.tools.hush()
         self.party._finish("")
         self.video.leave()
         self.sing.leave()
@@ -3063,6 +3092,12 @@ class Core:
                 self.emit("settings", self.public_settings())
             if "leave" in self.window_ops:
                 self.window_ops["leave"](mode)
+            return {"ok": True}
+        if mode == "tools":                                  # 도구가 일하는 중에 끄려 해서 물어봄: 그만두고 끔
+            if self.tools:
+                await self.tools.close()
+            if "quit" in self.window_ops:
+                self.window_ops["quit"]()
             return {"ok": True}
         if mode == "hide" and "hide" in self.window_ops:
             self.window_ops["hide"]()

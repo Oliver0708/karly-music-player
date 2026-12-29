@@ -53,6 +53,7 @@ const MENU = (() => {
     if (n = q(".chat-log .msg")) return [chatItems(n), n];
     if (S.sel) return [[], null];                             // 여러 곡을 고르는 중에는 아래의 막대가 할 일을 맡음
     if (n = q("li.song")) return n.row ? [put(songItems(n.row.song, n.row.opts)), n] : [[], null];
+    if (n = q("#lib-list li")) { const f = n.file; return f ? [[{text: "지금 재생", icon: "play", go: () => call("add_files", {files: [f.path], play: true})}, {text: "대기열에 추가", icon: "queue", go: () => call("add_files", {files: [f.path]}).then(() => toast("대기열에 넣었어요."))}, S.snap.app?.tools ? {text: "도구로 열기", icon: "tool", go: () => TOOLS.openWith([f.path])} : null], n] : [[], null]; }
     if (n = q("#queue-wish li")) return n.wish ? [[...put(songItems(n.wish)), web(n.wish)], n] : [[], null];
     if (n = q("#queue-list li, #up-list li")) { if (n.at !== undefined) return [queueItems(n), n]; if (n.sug) return [put(songItems(n.sug)), n]; const t = n.classList.contains("theirs") && theirNext(); return t ? [drop(songItems(songOf(t)), "play", "next", "wish"), n] : [[], null]; }
     if (n = q(NOW)) return [nowItems(), n.closest("li")];
