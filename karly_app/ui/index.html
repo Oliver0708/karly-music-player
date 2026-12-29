@@ -132,18 +132,21 @@
         <p class="muted" id="vd-none" hidden></p>
       </div>
       <div class="vd-under">
-        <div class="vd-head"><div class="vd-name"><h1 id="vd-title"></h1><p class="muted small" id="vd-sub"></p></div>
-          <div class="row"><button class="btn small" id="vd-sound" data-act="video_sound" hidden>소리 켜고 보기</button><button class="btn small" id="vd-open" data-act="video_open_yt" hidden>유튜브에서 열기</button><button class="btn ghost small" id="vd-retry" data-act="video_retry" hidden>다시 해 보기</button><button class="btn ghost small" id="vd-call" data-act="open_share"></button><button class="btn ghost small" id="vd-big" data-act="video_big">크게 보기</button><button class="btn ghost small" id="vd-close" data-act="video_close">음악으로 돌아가기</button></div></div>
+        <div class="vd-head"><div class="vd-name"><h1 id="vd-title"></h1><div class="vd-meta"><span id="vd-sub"></span><button type="button" id="vd-swap" data-act="video_alts" aria-controls="vd-alt" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>다른 영상</button><button type="button" class="vd-same" id="vd-same" data-act="video_fit" aria-controls="vd-fit" aria-expanded="false" hidden><i></i><span id="vd-same-t"></span><u id="vd-same-n"></u></button></div></div>
+          <div class="row"><button class="btn small" id="vd-sound" data-act="video_sound" hidden>소리 켜고 보기</button><button class="btn small" id="vd-open" data-act="video_open_yt" hidden>유튜브에서 열기</button><button class="btn ghost small" id="vd-retry" data-act="video_retry" hidden>다시 해 보기</button><button class="btn ghost small" id="vd-call" data-act="open_share"></button><button class="btn ghost small" id="vd-big" data-act="video_big">전체 화면</button><button class="btn ghost small" id="vd-close" data-act="video_close">음악으로 돌아가기</button></div></div>
         <p class="vd-note" id="vd-note" role="status" hidden></p>
+        <div class="vd-say" id="vd-say" role="status" hidden><b id="vd-say-t"></b><button type="button" id="vd-say-b" data-act="video_say"></button></div>
         <div class="vd-react" id="vd-react" hidden><div class="vd-faces" id="vd-faces" role="group" aria-label="반응 보내기"></div><div class="vd-lane" id="vd-lane" aria-live="off"></div><button class="link-btn" id="vd-mute" data-act="video_mute">반응 끄기</button></div>
         <div class="vd-count" id="vd-count" hidden><b id="vd-count-text"></b><button class="btn ghost small" id="vd-hold" data-act="video_hold">멈추기</button><button class="btn small" id="vd-go" data-act="video_go">지금 보기</button></div>
-        <div class="vd-next">
+        <div class="vd-next" id="vd-next">
           <div class="vd-list-head"><b>다음에 볼 영상</b> <span class="muted small" id="vd-num"></span><label class="switch vd-free" id="vd-free-row" hidden><span>나만 조작</span><input type="checkbox" id="vd-free"></label></div>
           <form class="add-row" id="vd-form"><input id="vd-q" type="text" maxlength="500" placeholder="유튜브 링크나 찾을 말" aria-label="넣을 영상의 유튜브 링크나 찾을 말" autocomplete="off"><button class="btn" type="submit">찾기</button></form>
           <p class="muted small" id="vd-find-note" role="status"></p>
           <ol class="track-list" id="vd-found"></ol>
           <ol class="track-list" id="vd-list"></ol>
         </div>
+        <section class="vd-alt" id="vd-alt" aria-label="다른 영상 고르기" hidden><h2>다른 영상 고르기</h2><p id="vd-alt-note"></p><ol id="vd-alt-list"></ol><button type="button" class="btn ghost small" data-act="video_shut">닫기</button></section>
+        <section class="vd-fit" id="vd-fit" aria-label="얼마나 잘 맞나요" hidden><h2>얼마나 잘 맞나요</h2><dl><dt>지금</dt><dd id="vf-now"></dd><dt>보통</dt><dd id="vf-mid"></dd><dt>가장 클 때</dt><dd id="vf-max"></dd></dl><p id="vf-text"></p><div class="row"><button type="button" class="btn small" data-act="video_fit_copy">결과 복사</button><button type="button" class="btn ghost small" data-act="video_shut">닫기</button></div></section>
       </div>
     </section>
 
@@ -764,6 +767,7 @@
 
 <!-- 유튜브 플레이어가 들어가는 상자. 자리는 video.js가 정함 -->
 <div class="vd-box" id="vd-box" hidden></div>
+<div class="vd-ctl" id="vd-ctl" role="region" aria-label="전체 화면의 조작" hidden><button type="button" class="play" id="vc-play" data-act="toggle" aria-label="재생"><svg viewBox="0 0 24 24" aria-hidden="true" id="vc-icon"></svg></button><b id="vc-title"></b><span class="t" id="vc-at">0:00</span><input type="range" id="vc-seek" min="0" max="1000" value="0" aria-label="영상 위치"><span class="t" id="vc-dur"></span><span class="vd-same" id="vc-same" hidden><i></i><span id="vc-same-t"></span></span><div class="vc-faces" id="vc-faces" role="group" aria-label="반응 보내기"></div><button type="button" class="txt" id="vc-chat" data-act="video_chat"></button><button type="button" class="txt" id="vc-out" data-act="video_big">나가기</button></div>
 
 <!-- 노래방(혼자 부르기). 안의 칸은 sing.js가 만듦 -->
 <div id="sing" role="region" aria-label="노래방" hidden></div>

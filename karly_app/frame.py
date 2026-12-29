@@ -105,6 +105,7 @@ class Strip:
         self.api, self.hover, self.press, self.active, self.fails = api, 0, 0, True, 0
         self.big = False               # 최소화나 최대화된 채인지
         self.back = False              # 방금 거기서 돌아오는 중인지
+        self.full = False              # 영상의 전체 화면(full.py): 줄이 없음
 
     def message(self, m: int, w: int, l: int) -> int:
         """안에서 무엇이 잘못되어도 창은 원래대로 돎."""
@@ -126,6 +127,8 @@ class Strip:
             return old()
 
     def _calc(self, w, l, old):
+        if self.full:                  # 창 전체가 화면
+            return 0
         r = RECT.from_address(l)
         top = r.top
         res = old()                    # 왼쪽, 오른쪽, 아래의 가장자리는 윈도우가 정한 그대로
@@ -139,6 +142,8 @@ class Strip:
         return res
 
     def _hit(self, w, l, old):
+        if self.full:
+            return HTCLIENT
         res = old()
         if res != HTCLIENT:
             return res
@@ -187,7 +192,7 @@ class Strip:
 
     def _changing(self, w, l, old):
         if self.back:                  # 창 부품(WinForms)이 돌아온 창에 옛 제목 줄 높이를 더해 다시 맞추려는 것. 그대로 두면 한 번에 31칸씩 커짐
-            WINDOWPOS.from_address(l).flags |= NOSIZE | NOMOVE
+            WINDOWPOS.from_address(l).flags |= 0 if self.full else NOSIZE | NOMOVE
         return old()
 
     def _changed(self, w, l, old):
@@ -313,9 +318,14 @@ class Windows:
                     log.warning("제목 줄: %s %s", type(e).__name__, e)
         self.form.BeginInvoke(Action(run))
 
+    def whole(self, on: bool) -> None:
+        """영상의 전체 화면에서는 줄의 자리까지 화면이 씀."""
+        self.strip.full, self.strip.hover, self.strip.press, self.off = on, 0, 0, 0
+        self.fit()
+
     def fit(self) -> None:
         from System.Windows.Forms import Padding
-        self.form.Padding = Padding(0, px(BAR, self.dpi()), 0, 0)
+        self.form.Padding = Padding(0, 0 if self.strip.full else px(BAR, self.dpi()), 0, 0)
         self.form.PerformLayout()
         self._frame_changed()
         self.paint_again()
@@ -426,7 +436,7 @@ class Windows:
 
     def _paint(self, _sender, e) -> None:
         try:
-            if self.on and e.ClipRectangle.Top < px(BAR, self.dpi()):
+            if self.on and not self.strip.full and e.ClipRectangle.Top < px(BAR, self.dpi()):
                 self._draw(e.Graphics)
                 want = px(BAR, self.dpi())
                 self.off = self.off + 1 if self.form.webview.Top != want or self.form.Padding.Top != want else 0

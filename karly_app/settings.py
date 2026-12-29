@@ -54,6 +54,7 @@ DEFAULTS: dict[str, Any] = {
     "now_shown": False,        # 지금 듣는 곡의 제목과 가수를 같은 서버 사람에게 보여 주기(showing.py)
     "now_asked": False,        # 위의 것을 본인이 골랐는지. 고르기 전에는 아무것도 안 보내고, 오른쪽 창에서 한 번 물어봄
     "video_ok": False,         # 유튜브 플레이어로 영상을 봐도 되는지 처음 한 번 물어봄. 묻기 전에는 유튜브에 아무것도 안 감
+    "video_chat": True,        # 영상의 전체 화면에서 옆에 채팅을 둠(같이 볼 때)
     "reacts": True,            # 같이 볼 때 반응 보기(내 화면만)
     "device_name": "",
     # 화면

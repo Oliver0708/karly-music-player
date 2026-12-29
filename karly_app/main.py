@@ -17,7 +17,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from . import APP_VERSION, agree, autostart, beside, cleanup, frame, leave as leaving, native, paths, swap, tray, winapp
+from . import APP_VERSION, agree, autostart, beside, cleanup, frame, full, leave as leaving, native, paths, swap, tray, winapp
 from .names import NAME, fit
 
 
@@ -279,6 +279,7 @@ def main() -> None:
     core.autostart = autostart
     near = beside.make(w, lambda state: loop.call_soon_threadsafe(core.beside_is, state), lambda n: loop.call_soon_threadsafe(core.beside_wide, n))
     core.beside_on = {"on": False, "small": False} if near else None
+    core.full = full.Full(w, bar, lambda: bool((core.beside_on or {}).get("small")))
     w.events.loaded += lambda: (logging.getLogger("karly").info("앱 창에 화면이 떴어요"), swap.report("window")) and None
     w.events.loaded += lambda: None if consent.on else watch_discord()     # 창이 떴다고 알린 다음에(업데이트가 되돌려지면 새 앱은 감시를 넣지 않은 채 끝남)
     if a.swap_test:

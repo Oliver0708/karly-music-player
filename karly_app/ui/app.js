@@ -90,7 +90,7 @@ function handle({kind, data}) {
     case "react": vdFloat(data); break;
     case "sing": s.sing = data; markPos(); renderNow(); break;
     case "sing_level": SING.level(data.level); break;
-    case "tick": { if (watching()) { s.video.pos_ms = data.player.position_ms; if (s.video.in_ms !== null) s.video.in_ms = Math.max(0, s.video.in_ms - (Date.now() - VD.at)); VD.at = Date.now(); vdLine(); } const was = !!s.together; Object.assign(s, {player: data.player, together: data.together, presence: data.presence, today_ms: data.today_ms ?? s.today_ms}); markPos(); renderNavNotes();
+    case "tick": { if (watching()) { s.video.pos_ms = data.player.position_ms - (data.player.lead_ms || 0); if (s.video.in_ms !== null) s.video.in_ms = Math.max(0, s.video.in_ms - (Date.now() - VD.at)); VD.at = Date.now(); vdLine(); } const was = !!s.together; Object.assign(s, {player: data.player, together: data.together, presence: data.presence, today_ms: data.today_ms ?? s.today_ms}); markPos(); renderNavNotes();
       if (was !== !!s.together) { renderTogether(); renderNow(); } else renderProgress(); renderConn(); break; }
     case "queue": Object.assign(s, data); S.songMo = MO.before(cur()); renderQueue(); renderNow(); renderModes(); break;
     case "player": { const vol = s.player?.volume; s.player = data; if (vol !== data.volume) vdLine(); } markPos(); renderNow(); renderMore(); break;
@@ -197,7 +197,7 @@ function renderProgress() {
   const s = S.snap, t = cur(); if (!s) return;
   const pos = s.together ? (s.together.played_ms || 0) : (s.player.position_ms || 0);
   const dur = t ? t.duration_ms : 0;
-  countTo($("t-pos"), fmt(pos), S.overBar && !S.seeking); $("t-dur").textContent = fmt(dur);
+  countTo($("t-pos"), fmt(pos), S.overBar && !S.seeking); $("t-dur").textContent = watching()?.live ? "생방송" : fmt(dur);
   if (!S.seeking) $("seek").value = dur ? Math.min(1000, Math.round(pos / dur * 1000)) : 0;
   $("seek").disabled = !dur || (watching() ? !s.video.can : guest()); MO.line(dur ? pos / dur : 0, dur, s.player.loud);
   renderLyrics(); if (S.view === "queue") drawLeft();
@@ -2149,11 +2149,11 @@ function panels(w, wantSide, wantAside) {
   return {side, aside: wantAside && w - (side ? SIDE_W : SIDE_RAIL) - ASIDE_W >= MAIN_MIN};
 }
 function wants() { const s = S.snap?.settings || {}; return [s.side_open !== false, s.aside_open !== false && s.chat_side !== "off"]; }
-function asideVisible() { return document.body.classList.contains("singing") ? !!S.singChat : !!S.panels?.aside || S.peek === "aside"; }      // 노래방 무대에 덮인 채팅은 안 보이는 것
+function asideVisible() { const c = document.body.classList; return c.contains("singing") ? !!S.singChat : c.contains("vd-big") ? VD.chat : !!S.panels?.aside || S.peek === "aside"; }      // 노래방 무대에 덮인 채팅은 안 보이는 것
 function applyPanels(quiet) {                                                   // quiet: 창 크기가 바뀐 것이라 밀고 당기지 않고 바로
   const w = window.innerWidth, sh = $("shell"), [ws, wa] = wants(), p = S.panels = panels(w, ws, wa);
   if (S.peek && panels(w, ws || S.peek === "side", wa || S.peek === "aside")[S.peek]) S.peek = null;      // 넓어지면 겹쳐 뜬 창은 닫음
-  const was = S.paneAt || {}, at = S.paneAt = Object.fromEntries(["side", "aside"].map((n) => [n, S.singChat && n === "aside" ? "open" : S.peek === n ? "peek" : p[n] ? "open" : "rail"])), turn = quiet ? [] : ["side", "aside"].filter((n) => was[n] && was[n] !== at[n] && [was[n], at[n]].includes("rail"));
+  const was = S.paneAt || {}, at = S.paneAt = Object.fromEntries(["side", "aside"].map((n) => [n, n === "aside" && (S.singChat || VD.big && VD.chat) ? "open" : S.peek === n ? "peek" : p[n] ? "open" : "rail"])), turn = quiet ? [] : ["side", "aside"].filter((n) => was[n] && was[n] !== at[n] && [was[n], at[n]].includes("rail"));
   if (quiet) MO.paneStop(); for (const n of turn) MO.paneMark(n, at[n] === "rail" ? was[n] : ""); const out = MO.outs;      // out: 접었지만 아직 밀려 나가는 중인 칸
   for (const n of ["side", "aside"]) for (const [k, on] of [["rail", at[n] === "rail" && !out[n]], ["peek", at[n] === "peek"], ["out", !!out[n]]]) sh.classList.toggle(`${n}-${k}`, on); sh.classList.toggle("dim-out", !S.peek && Object.values(out).includes("peek"));
   const t = p.side || S.peek === "side" ? "메뉴 접기" : "메뉴 펼치기"; $("side-fold").title = t; $("side-fold").setAttribute("aria-label", t);
@@ -2611,7 +2611,7 @@ const ACTIONS = {
   slim_more: () => togglePanel("side"),
   beside: async () => { const small = !!S.snap.app.beside?.small; openMore(false); if (S.peek) { S.peek = null; applyPanels(); } const r = await call("beside", {on: !small}); if (!r.ok) toast(r.message); },
   beside_again: async () => { S.peek = null; applyPanels(); const r = await call("beside", {on: true}); if (!r.ok) toast(r.message); },
-  fold_side: () => togglePanel("side"), fold_aside: () => (S.singChat ? SING.chat(false) : togglePanel("aside")),
+  fold_side: () => togglePanel("side"), fold_aside: () => (S.singChat ? SING.chat(false) : VD.big ? vdChat(false, true) : togglePanel("aside")),
   bg_mode: (a) => { const m = a.dataset.mode, s = S.snap.settings; if (m === "image" && !s.bg_image) return $("bg-file").click();
     look(m === "color" ? {bg_mode: m, bg_color: s.bg_color || COLORS[1][0]} : m === "sky" ? {bg_mode: m, sky: s.sky || SKY.near().id} : {bg_mode: m}); },
   taste: (a) => { const k = a.dataset.set, v = a.dataset.v; look({[k]: k === "accent" && v === "color" ? POINTS[0][0] : v, ...(k === "motion" && v !== "off" ? {fine: without("spring")} : {})}); if (S.view === "fine") FINER.draw(); },

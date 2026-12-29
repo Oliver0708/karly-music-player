@@ -235,6 +235,7 @@ class Core:
         self._tick: Optional[asyncio.Task] = None
         self.rooms = Rooms(self)        # 서버별 채팅방
         self.sing = Sing(self)          # 노래방(혼자 부르기)
+        self.full = None                # 창의 전체 화면(main.py가 넣음)
         self.video = Video(self)        # 유튜브 영상 보기(혼자, 같이)
         self.wishes = Wishes(self)      # 그 방에서 주고받는 신청곡
         self.party = Party(self)        # 고른 사람하고만 같이 듣기
@@ -2745,9 +2746,9 @@ class Core:
     async def video_pick(self, id: str) -> dict:
         return await self.video.pick(str(id))
 
-    def video_quiet(self) -> dict:
-        self.video.say = None
-        return {"ok": True}
+    async def video_full(self, on: bool) -> dict:
+        """창을 모니터에 꽉 채움. real이 아니면 화면이 앱 창 안만 채움."""
+        return {"ok": True, "real": self.full is not None and await asyncio.to_thread(self.full.set, on is True)}
 
     async def video_close(self) -> dict:
         return await self.video.close()
