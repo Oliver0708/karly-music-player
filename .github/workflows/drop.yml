@@ -1,0 +1,45 @@
+name: drop-check
+'on':
+  push:
+    branches:
+    - drop-check
+permissions:
+  contents: read
+  actions: read
+jobs:
+  small:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - os: macos-15-intel
+          art: intel
+          what: over
+        - os: macos-26
+          art: apple
+          what: fresh resume race
+        - os: macos-15-intel
+          art: intel
+          what: resume wrong away
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.13'
+    - uses: actions/download-artifact@v8
+      with:
+        name: Karly-mac-${{ matrix.art }}
+        path: a
+        run-id: 52446868368
+        github-token: ${{ github.token }}
+    - uses: actions/download-artifact@v8
+      with:
+        name: Karly-mac-setup
+        path: a
+        run-id: 52446868368
+        github-token: ${{ github.token }}
+    - run: python packaging/check_small_mac.py a ${{ matrix.what }}
