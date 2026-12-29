@@ -1582,7 +1582,7 @@ function roomPick(saved, rooms, partyShut) {
 }
 const roomNow = () => roomPick(S.openNow ?? S.snap?.settings?.rooms_open, roomList(), S.partyShut);
 function setRoom(id) {
-  const was = roomNow(); delete S.unread[id]; S.peopleUp = false; S.partyShut = id !== "party" && !!roomOf("party");
+  const was = roomNow(); delete S.unread[id]; S.peopleUp = null; S.partyShut = id !== "party" && !!roomOf("party");
   if (id !== "party" && id !== (S.openNow ?? S.snap.settings?.rooms_open)) { S.openNow = id; look({rooms_open: id}); }
   renderRooms(); if (was !== id) MO.play("room", () => MO.room(was, id));
 }
@@ -1595,11 +1595,12 @@ function takeRoomMsg(m) {
   if (!asideVisible() && !m.mine) $("rail-chat-dot").hidden = false;
   renderSlim(); renderRooms();
 }
+// 사람 한 줄(서버의 방도, 고른 사람끼리의 방도 같은 모양): 얼굴과 이름은 왼쪽에, 무엇을 하는지는 늘 이름 아래에, 버튼은 오른쪽 끝에
+const whoText = (p, say, song) => el("span", {class: "who"}, el("b", {text: p.name || "?"}), say ? el("small", {class: song ? "hears" : "", text: say}) : null);
 // 같이 듣기를 연 사람: 고르는 대신 입장을 요청함. 내가 이미 듣는 중이면 표시만
 function hostChip(p, party) {
   const mine = (party?.asked || []).includes(p.user_id), can = !party?.role && (S.snap.features || []).includes("party_ask");
-  return el("span", {class: "person hosting" + (mine ? " waiting" : "")}, avatar(p), el("span", {text: p.name || "?"}), el("small", {text: mine ? "대답을 기다리는 중" : "같이 듣는 중"}),
-    can ? askButton(p, mine) : null);
+  return el("div", {class: "person hosting" + (mine ? " waiting" : ""), title: p.name || null}, avatar(p), whoText(p, mine ? "대답을 기다리는 중" : "같이 듣는 중"), can ? askButton(p, mine) : null);
 }
 function askButton(p, mine) {
   const go = async (a) => { a.disabled = true; const r = await call(mine ? "party_unask" : "party_ask", {user_id: p.user_id}); a.disabled = false; if (r.message) toast(r.message); };
@@ -1609,16 +1610,17 @@ function askButton(p, mine) {
 function drawPeople(c, people, s) {
   const key = JSON.stringify([people, s.party?.role, s.party?.asked, s.party?.members?.map((m) => [m.user_id, m.state === "invited"]), s.party?.supported, s.features, [...S.picks], S.imgGen]); if (c.pk === key) return; c.pk = key;
   const spot = (n) => n && c.people.contains(n) ? [[...c.people.children].find((x) => x.contains(n))?.dataset.u, n.className === "ask"] : null, at = spot(document.activeElement);
-  const rows = people.map((p) => { const n = p.song && !p.party ? friendRow(p, s.party) : personChip(p, s.party); n.dataset.u = p.user_id; return n; });
-  const rank = (n) => n.classList.contains("hosting") ? 0 : n.classList.contains("song") ? 1 : 2; c.people.replaceChildren(...[0, 1, 2].flatMap((k) => rows.filter((n) => rank(n) === k)));
+  const rows = people.map((p) => { const n = p.song && !p.party ? friendRow(p, s.party) : personChip(p, s.party); n.dataset.u = p.user_id; return n; }), top = c.people.scrollTop;
+  // 차례: 같이 듣는 중, 곡을 듣는 중, 앱만 켬, 통화방에만 있음(부를 수 없음)
+  const rank = (n) => ["hosting", "inroom", "song"].findIndex((x) => n.classList.contains(x)) + 1 || (n.classList.contains("away") ? 5 : 4); c.people.replaceChildren(...[1, 2, 3, 4, 5].flatMap((k) => rows.filter((n) => rank(n) === k))); c.people.scrollTop = top;
   if (at) { const n = rows.find((x) => x.dataset.u === at[0]); (at[1] && n?.querySelector(".ask") || (n?.matches("button") ? n : n?.querySelector("button")))?.focus({preventScroll: true}); }
 }
-// 같이 듣는 방의 맨 위: 지금 안에 있는 사람. 만든 사람이 맨 앞이고, 아직 안 들어왔거나 끊긴 사람은 흐리게
+// 같이 듣는 방의 사람. 만든 사람이 맨 앞이고, 아직 안 들어왔거나 끊긴 사람은 흐리게. 위의 한 줄에는 얼굴만 있고(drawRoomLine), 이름은 그 줄을 누르면 펼쳐짐
 function insiders(p) { return p?.role && p.host?.name ? [{...p.host, lead: true}, ...(p.members || []).filter((m) => m.user_id !== p.host.user_id)] : []; }
+const outside = (m) => m.state === "invited" || m.state === "away";
 function drawInside(c, s) {
-  const list = insiders(s.party), key = JSON.stringify([list.map((m) => [m.user_id, m.name, m.img, m.avatar, m.state]), S.imgGen]); if (c.pk === key) return; c.pk = key;
-  c.people.replaceChildren(...list.map((m) => { const why = m.state === "invited" || m.state === "away" ? MEMBER[m.state] : m.lead ? "이 방을 만든 사람" : "";
-    return el("span", {class: "person" + (MEMBER[m.state] ? " away" : ""), title: why || null, "aria-label": `${m.name}${why ? `, ${why}` : ""}`}, avatar(m), el("span", {text: m.name || "?"}), m.lead ? el("small", {text: "만든 사람"}) : null); }));
+  const list = insiders(s.party), key = JSON.stringify([list.map((m) => [m.user_id, m.name, m.img, m.avatar, m.state]), S.imgGen]), top = c.people.scrollTop; if (c.pk === key) return; c.pk = key;
+  c.people.replaceChildren(...list.map((m) => { const why = MEMBER[m.state] || ""; return el("div", {class: "person" + (why ? " away" : ""), title: m.name || null}, avatar(m), whoText(m, why || (m.lead ? "만든 사람" : ""))); })); c.people.scrollTop = top;
 }
 function renderNowAsk() {             // 듣는 곡을 보여 줄지 한 번만 물어봄. 고르기 전에는 아무것도 보내지 않음
   const s = S.snap, set = s.settings || {}; $("now-ask").hidden = !(s.rooms?.on && (s.features || []).includes("now_song") && set.show_me && !set.now_asked);
@@ -1627,7 +1629,7 @@ const heard = (song) => song.own ? "PC에 있는 곡" : [song.title, song.artist
 // 듣는 곡을 보여 주기로 한 친구: 한 줄을 다 씀. 왼쪽을 누르면 고르고, 오른쪽은 같이 듣자는 요청
 function friendRow(p, party) {
   const chip = personChip({...p, song: null}, party), mine = (party?.asked || []).includes(p.user_id), can = p.join && !party?.role && (S.snap.features || []).includes("party_ask"), text = heard(p.song);
-  chip.className = "pick"; chip.title = p.song.own ? chip.title : text; chip.replaceChildren(avatar(p), el("span", {class: "who"}, el("b", {text: p.name || "?"}), el("span", {class: "hears", text: mine ? "대답을 기다리는 중" : `♪ ${text}`})));
+  chip.className = "pick"; chip.title = p.song.own ? chip.title : text; chip.replaceChildren(avatar(p), whoText(p, mine ? "대답을 기다리는 중" : `♪ ${text}`, true));
   return el("div", {class: "person song" + (S.picks.has(p.user_id) && !chip.disabled ? " on" : "") + (mine ? " waiting" : "")}, chip, can || mine ? askButton(p, mine) : null);
 }
 const sameRoom = (party, uid) => party?.role ? (party.members || []).find((x) => String(x.user_id) === String(uid)) : null;
@@ -1636,7 +1638,7 @@ function personChip(p, party) {
   const m = sameRoom(party, p.user_id), here = !!m && m.state !== "invited", guest = party?.role === "guest", on = S.picks.has(p.user_id), can = p.app && !m && !guest && S.snap.party?.supported;      // 부르는 것은 만든 사람만
   const why = here ? "나와 같은 방에서 듣고 있어요" : m ? "이미 불렀어요" : guest ? "만든 사람만 부를 수 있어요" : p.app ? "눌러서 고르면 같이 들을 수 있어요" : "{앱}를 켜지 않았거나 로그인하지 않아서 고를 수 없어요", say = here ? "같이 듣는 중" : m ? "부르는 중" : p.voice ? "통화방" : "";
   return el("button", {type: "button", class: "person" + (on && can ? " on" : "") + (here ? " inroom" : "") + (p.app || here ? "" : " away"), title: why, "aria-pressed": String(on && !!can), disabled: can ? null : "",
-    onclick: () => pickOne(p, !on)}, avatar(p), el("span", {text: p.name || "?"}), say ? el("small", {text: say}) : null);
+    onclick: () => pickOne(p, !on)}, avatar(p), whoText(p, say));
 }
 function pickOne(p, on) { on ? S.picks.add(p.user_id) : S.picks.delete(p.user_id); S.pickNames.set(p.user_id, p.name || "?"); renderRooms(); }
 function picked() {                                                              // 고른 사람 가운데 지금도 부를 수 있는 사람만. 앱을 끄고 나간 사람은 뺐다고 말함. 남의 방에 들어가 있으면 아무도 못 부르므로 비움
@@ -1650,7 +1652,7 @@ function roomCard(id) {
   const name = el("b"), num = el("small"), faces = el("span", {class: "faces", "aria-hidden": "true"}), log = el("div", {class: "chat-log", "aria-live": "polite", tabindex: "0", "aria-label": "채팅 글. 위아래 화살표로 글을, 왼쪽 오른쪽 화살표로 버튼을 골라요"}), toEnd = el("button", {type: "button", class: "to-end", hidden: ""}), people = el("div", {class: "persons"}),
     go = el("button", {class: "btn small room-go", type: "button", "data-act": "party_start"}), note = el("p", {class: "muted small room-note"}),
     input = el("input", {type: "text", maxlength: "500", autocomplete: "off"}), emo = EMO.field(input, () => id),
-    head = el("button", {type: "button", class: "room-head", onclick: () => { S.peopleUp = !S.peopleUp; renderRooms(); }}, name, faces, num, el("span", {class: "room-arrow", "aria-hidden": "true", text: "›"})),
+    head = el("button", {type: "button", class: "room-head", onclick: () => { S.peopleUp = S.peopleUp === id ? null : id; renderRooms(); }}, name, faces, num, el("span", {class: "room-arrow", "aria-hidden": "true", text: "›"})),
     send = el("button", {class: "btn small", type: "submit", text: "보내기"}),
     form = el("form", {class: "chat-form", onsubmit: (e) => { e.preventDefault(); sendRoom(id); }}, emo.box, send),
     who = el("b"), what = el("span"), replying = el("div", {class: "replying"}, who, what, el("button", {type: "button", "aria-label": "그만두기", class: "tip-x", title: "그만두기", onclick: () => { endEdit(c); c.reply = null; c.answer(); input.focus(); }}, crossIcon())),
@@ -1703,9 +1705,9 @@ function renderRooms() {
     if (up && !party && s.conn?.state === "online" && !S.roomAsked.has(r.id)) { S.roomAsked.add(r.id); call("room_open", {room: r.id}); }
     c.root.classList.toggle("open", up); c.root.hidden = !up; if (!up) { c.at.follow = true; c.at.fresh = c.at.last = 0; continue; }      // 다시 고르면 최근 글부터
     drawRoomLine(c, r, s, party); drawBell(c, r.id);
-    party ? drawInside(c, s) : drawPeople(c, r.people || [], s); c.people.hidden = !party && !S.peopleUp;
+    party ? drawInside(c, s) : drawPeople(c, r.people || [], s); c.people.hidden = S.peopleUp !== r.id;      // 펼친 방의 번호를 적어 둠: 펼친 채로 같이 듣기가 시작되거나 끝나도 다른 방은 접혀 있음
     const inHere = sel.filter((u) => (r.people || []).some((p) => p.user_id === u)).length; c.go.hidden = party || !inHere; c.go.textContent = callLabel(sel);
-    chatLine(c.note, muted ? `채팅이 ${new Date(s.rooms.muted_until * 1000).toLocaleString()}까지 막혀 있어요. 듣기는 그대로 돼요.` : party || !S.peopleUp || (r.people || []).length ? "" : "이 서버에는 지금 {앱}를 켠 사람이 없어요.", party ? "같이 듣는 사람끼리만 보이는 채팅이에요" : "");
+    chatLine(c.note, muted ? `채팅이 ${new Date(s.rooms.muted_until * 1000).toLocaleString()}까지 막혀 있어요. 듣기는 그대로 돼요.` : party || S.peopleUp !== r.id || (r.people || []).length ? "" : "이 서버에는 지금 {앱}를 켠 사람이 없어요.", party ? "같이 듣는 사람끼리만 보이는 채팅이에요" : "");
     c.wish.hidden = !party || !canWish();
     c.at.draw(r.messages, (m) => [m.songs ? `${s.party?.role}${canWish()}` : "", S.imgGen || 0, !!s.rooms?.marks, !!s.rooms?.edits, muted, S.pop?.id === m.id].join(), (m) => msgNode(m, () => call("report", {msg_id: m.id, room: r.id}), r), party || s.settings?.chat_tip === false ? "아직 나눈 말이 없어요." : CHAT_TIP); c.answer();
     c.input.disabled = muted; c.emo.able(!muted); c.input.placeholder = "메시지 보내기"; c.input.setAttribute("aria-label", party ? "같이 듣는 사람에게 메시지 보내기" : `${r.name}에 메시지 보내기`);
@@ -1800,14 +1802,16 @@ function tabEnd(drop) {
     moveTab(from, to); barSee(document.activeElement);
   });
 }
-// 아이콘 줄 아래의 한 줄: 서버 이름, 얼굴 셋, 몇 명. 누르면 사람들이 펼쳐짐. 접혀 있어도 같이 듣는 중이거나 입장을 요청한 사람은 먼저, 색으로 보임
+// 아이콘 줄 아래의 한 줄: 방 이름, 겹친 얼굴 몇, 몇 명. 누르면 사람들이 펼쳐짐. 접혀 있어도 같이 듣는 중이거나 입장을 요청한 사람은 먼저, 색으로 보임
+// 고른 사람끼리의 방도 같음: 사람이 아홉이어도 한 줄이라 채팅 자리가 그대로. 방 이름이 늘 짧아서 얼굴이 다섯까지 들어감(가장 좁은 창에서도)
 function drawRoomLine(c, r, s, party) {
-  const asks = new Set((s.party?.asks || []).map((p) => p.user_id)), rank = (p) => asks.has(p.user_id) ? 0 : p.party ? 1 : p.song ? 2 : p.app ? 3 : 4;
-  const people = party ? [] : [...(r.people || [])].sort((a, b) => rank(a) - rank(b)), hot = people.filter((p) => rank(p) < 2), say = hot.length ? `${rank(hot[0]) ? "같이 듣는 중" : "입장 요청"}${hot.length > 1 ? ` ${hot.length}` : ""}` : "";
-  c.name.textContent = r.name; c.name.title = r.name; c.num.textContent = party ? `${insiders(s.party).filter((m) => m.state !== "invited" && m.state !== "away").length}명` : say || (people.length ? `${people.length}명` : "아무도 없어요"); c.num.className = say ? "hot" : ""; c.head.disabled = party; c.head.classList.toggle("up", !!S.peopleUp);
-  c.head.setAttribute("aria-expanded", String(!!S.peopleUp && !party)); c.head.setAttribute("aria-label", party ? `${r.name}, ${c.num.textContent}` : `${r.name}, ${people.length ? `${people.length}명` : "아무도 없어요"}${say ? `, ${say}` : ""}. 누르면 사람들이 보여요`);
-  const key = JSON.stringify([people.slice(0, 3).map((p) => [p.user_id, p.name, p.avatar, p.img, rank(p)]), S.imgGen]); if (c.fk === key) return; c.fk = key;
-  c.faces.replaceChildren(...people.slice(0, 3).map((p) => { const a = avatar(p); if (rank(p) < 2) a.classList.add("hot"); if (!p.app) a.classList.add("away"); return a; }));
+  const up = S.peopleUp === r.id, asks = new Set((s.party?.asks || []).map((p) => p.user_id)), rank = (p) => party ? (outside(p) ? 4 : 3) : asks.has(p.user_id) ? 0 : p.party ? 1 : p.song ? 2 : p.app ? 3 : 4;
+  const people = [...(party ? insiders(s.party) : r.people || [])].sort((a, b) => rank(a) - rank(b)), hot = people.filter((p) => rank(p) < 2), say = hot.length ? `${rank(hot[0]) ? "같이 듣는 중" : "입장 요청"}${hot.length > 1 ? ` ${hot.length}` : ""}` : "";
+  const out = party ? people.filter(outside).length : 0, count = party || people.length ? `${people.length - out}명` : "아무도 없어요", faces = people.slice(0, party ? 5 : 3);
+  c.name.textContent = r.name; c.name.title = r.name; c.num.textContent = say || count; c.num.className = say ? "hot" : ""; c.head.classList.toggle("up", up); c.head.setAttribute("aria-expanded", String(up));
+  c.head.setAttribute("aria-label", `${r.name}, ${count}${out ? `, 아직 없는 사람 ${out}명` : ""}${say ? `, ${say}` : ""}. 누르면 사람들이 ${up ? "접혀요" : "보여요"}`);
+  const key = JSON.stringify([faces.map((p) => [p.user_id, p.name, p.avatar, p.img, rank(p)]), S.imgGen]); if (c.fk === key) return; c.fk = key;
+  c.faces.replaceChildren(...faces.map((p) => { const a = avatar(p); if (rank(p) < 2) a.classList.add("hot"); if (rank(p) > 3) a.classList.add("away"); return a; }));
 }
 // 공유 창의 '고른 사람하고만': {앱}를 켜 둔 사람만 한 번씩. 통화방에만 있는 사람은 몇 명인지만
 function partyWhy() {
