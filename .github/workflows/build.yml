@@ -97,6 +97,7 @@ jobs:
         timeout-minutes: 6
         run: |
           "$pythonLocation.off/bin/python3" -c 'import Quartz' 2>/dev/null && PY="$pythonLocation.off/bin/python3" || { /usr/bin/python3 -m pip install -q --user pyobjc-framework-Quartz pyobjc-framework-Cocoa; PY=/usr/bin/python3; }
+          defaults write com.apple.universalaccess reduceMotion -bool false || true      # 시험용 맥은 움직임이 줄어 있음
           "$PY" packaging/check_drop.py "$(ls -d t/*/"Karly Music Player.app")/Contents/MacOS/Karly Music Player" "$PWD/screen-"
       - name: open the app, then uninstall
         timeout-minutes: 5
