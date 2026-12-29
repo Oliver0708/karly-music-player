@@ -94,11 +94,14 @@ jobs:
           bar on true --bar-test on; bar off false --bar-test off; bar fail true --bar-test off --bar-fail
           [ -z "$bad" ] || { echo "bad:$bad"; exit 1; }
       - name: drop files on the tools screen, right-click
-        timeout-minutes: 6
+        timeout-minutes: 7
         run: |
-          "$pythonLocation.off/bin/python3" -c 'import Quartz' 2>/dev/null && PY="$pythonLocation.off/bin/python3" || { /usr/bin/python3 -m pip install -q --user pyobjc-framework-Quartz pyobjc-framework-Cocoa; PY=/usr/bin/python3; }
+          # 마우스를 움직일 도구가 든 Python을 잠깐 되돌려 씀(앱은 제 것만 씀). 다 보면 다시 치움
+          back() { sudo mv "$1" "$2"; }; F=/Library/Frameworks/Python
+          back "$pythonLocation.off" "$pythonLocation"; [ ! -d $F.off ] || back $F.off $F.framework
+          trap 'back "$pythonLocation" "$pythonLocation.off"; [ ! -d $F.framework ] || back $F.framework $F.off' EXIT
           defaults write com.apple.universalaccess reduceMotion -bool false || true      # 시험용 맥은 움직임이 줄어 있음
-          "$PY" packaging/check_drop.py "$(ls -d t/*/"Karly Music Player.app")/Contents/MacOS/Karly Music Player" "$PWD/screen-"
+          python packaging/check_drop.py "$(ls -d t/*/"Karly Music Player.app")/Contents/MacOS/Karly Music Player" "$PWD/screen-"
       - name: open the app, then uninstall
         timeout-minutes: 5
         run: |
