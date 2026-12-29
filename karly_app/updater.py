@@ -31,7 +31,7 @@ import aiohttp
 
 from . import APP_VERSION, FILE_NAME, native, parts, paths, swap
 from .names import fit
-from .net import host_of
+from .net import host_of, mend, trouble
 from .settings import _builtin
 
 log = logging.getLogger("karly.update")
@@ -117,8 +117,9 @@ async def look(url: str) -> dict:
     except Stop:
         raise
     except Exception as e:
-        log.info("새 버전 확인 실패: %s", type(e).__name__)
-        raise Net("인터넷이 안 되는 것 같아요.") from None
+        kind, line = trouble(e)
+        log.info("새 버전 확인 실패: %s", line)
+        raise Net(mend(kind) or "새 버전을 알려 주는 곳에 안 닿아요. 인터넷을 확인해 주세요.") from None
     latest = (data.get("tag_name") or data.get("latest")) if isinstance(data, dict) else None
     if not latest or not re.search(r"\d", str(latest)):
         raise Stop("새 버전 정보를 읽지 못했어요.")

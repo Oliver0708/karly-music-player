@@ -14,6 +14,8 @@ import ssl
 
 import aiohttp
 
+from .net import mend, trouble
+
 log = logging.getLogger("karly.front")
 ASK_S = 25
 MAX_BYTES = 64 * 1024
@@ -29,9 +31,9 @@ TEXT = {
 
 
 class FrontError(Exception):
-    def __init__(self, why: str):
+    def __init__(self, why: str, tip: str = ""):
         super().__init__(why)
-        self.why, self.text = why, TEXT[why]
+        self.why, self.text = why, f"지금은 로그인할 수 없어요. {tip}" if tip else TEXT[why]
 
 
 def place_of(line) -> tuple[str, str]:
@@ -53,10 +55,12 @@ async def ask(url: str, pin: str, payload: dict) -> dict:
     except FrontError:
         raise
     except aiohttp.WSServerHandshakeError as e:
+        log.info("안내소의 답: %s", e.status)
         raise FrontError({503: "off", 429: "busy"}.get(e.status, "down")) from None
     except (aiohttp.ClientError, OSError, asyncio.TimeoutError, ValueError) as e:      # ssl.SSLError는 OSError
-        log.info("안내소에 부탁하지 못함: %s", type(e).__name__)
-        raise FrontError("down") from None
+        kind, line = trouble(e)
+        log.info("안내소에 부탁하지 못함: %s", line)
+        raise FrontError("down", mend(kind)) from None
 
 
 async def _ask(url: str, pin: str, payload: dict) -> dict:

@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass, field
 from typing import NamedTuple, Optional
 
 from . import paths, search, typed as typed_links
-from .net import host_of, link_in
+from .net import YTDLP, host_of, link_in
 from .titles import joined
 
 log = logging.getLogger("karly.media")
@@ -188,7 +188,7 @@ def _door(query: str, typed: bool = False) -> Door:
 
 def _ydl_opts(door: Door = Door("", False)) -> dict:
     opts = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "noplaylist": True,
-            "default_search": "ytsearch", "skip_download": True}
+            "default_search": "ytsearch", "skip_download": True, **YTDLP}
     return {**opts, "allowed_extractors": READERS} if door.tight else opts
 
 
