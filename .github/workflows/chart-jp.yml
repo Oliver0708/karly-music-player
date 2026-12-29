@@ -11,12 +11,11 @@ jobs:
       - shell: bash
         run: |
           ls /c/Windows/Fonts | grep -i -E "yugoth|malgun|meiryo|msgothic|noto" || true
-          (python -m http.server 8123 &) ; sleep 2
-          "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --disable-gpu --hide-scrollbars --window-size=1240,640 --virtual-time-budget=8000 --screenshot="$(cygpath -w "$PWD/font.png")" http://127.0.0.1:8123/font.html; sleep 4; ls -la font.png
+          "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --allow-file-access-from-files --disable-gpu --hide-scrollbars --window-size=1240,640 --virtual-time-budget=8000 --screenshot="$(cygpath -w "$PWD/font.png")" "file:///$(cygpath -m "$PWD")/font.html"; sleep 4; ls -la font.png
       - uses: actions/upload-artifact@v7
         with: {name: font-win, path: font.png}
   mac:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v7
