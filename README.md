@@ -29,7 +29,7 @@
 | 디스코드가 켜지면 여는 감시 기능(앱을 직접 끄면 바로 사라짐) | ~/Library/LaunchAgents/com.karly.player.discord.plist, 설정 폴더의 `Karly Music Player` | 레지스트리 HKCU의 Run에 `Karly Music Player` 한 줄 |
 | 기록 | ~/Library/Logs/Karly | %LOCALAPPDATA%\Karly\Logs |
 
-저장한 MP3는 사용자의 파일이라 앱을 지워도 남습니다. 채팅 내용은 저장하지 않습니다. 앱의 **설정 → 모두 지우고 닫기**로 앱까지 전부 지워집니다(Mac은 앱이 휴지통으로 갑니다). 앱이 켜지지 않으면 윈도우는 '설치된 앱'에서, Mac은 같이 들어 있는 `uninstall_mac.sh`로 지웁니다. 디스코드와 칼리는 건드리지 않습니다.
+저장한 MP3와 도구로 만든 파일(처음에는 내 음악 폴더나 다운로드 폴더의 '마루 도구')은 사용자의 파일이라 앱을 지워도 남습니다. 만드는 도중의 반쪽 파일은 지워집니다. 채팅 내용은 저장하지 않습니다. 앱의 **설정 → 모두 지우고 닫기**로 앱까지 전부 지워집니다(Mac은 앱이 휴지통으로 갑니다). 앱이 켜지지 않으면 윈도우는 '설치된 앱'에서, Mac은 같이 들어 있는 `uninstall_mac.sh`로 지웁니다. 디스코드와 칼리는 건드리지 않습니다.
 
 ## 디스코드와 함께 열리기
 
@@ -70,7 +70,7 @@ Mac 친구들은 `Karly-Music-Player-mac.zip`(0.5MB쯤) 하나만 받습니다. 
 ```
 karly_app/    앱 (core 중심, gate 칼리 연결, player 재생, media 곡 정보, encoder 인코딩, timeline 배속과 건너뛰기,
               related 연관 재생, plays 들은 횟수, days 날짜별 기록, genres 장르, search 곡 찾기, lyrics 가사, sponsor 광고 구간,
-              library 즐겨찾기와 플레이리스트, video 유튜브 영상 같이 보기, charts 인기차트, carry 칼리가 이어서 트는 대기열, front 처음 로그인할 때 칼리를 찾아 주는 안내소, chime 알림 소리, names 앱 이름, updater 새 버전 찾기와 받기, swap 앱 바꾸기와 되돌리기, autostart 디스코드 감시, native 최소화와 작업표시줄 아이콘, agree 처음 켤 때의 동의, winapp 윈도우의 앱 목록과 지우기, mp3 MP3로 저장(이 파일만 지우면 빠짐), ui 화면)
+              library 즐겨찾기와 플레이리스트, video 유튜브 영상 같이 보기, charts 인기차트, carry 칼리가 이어서 트는 대기열, front 처음 로그인할 때 칼리를 찾아 주는 안내소, chime 알림 소리, names 앱 이름, updater 새 버전 찾기와 받기, swap 앱 바꾸기와 되돌리기, autostart 디스코드 감시, native 최소화와 작업표시줄 아이콘, agree 처음 켤 때의 동의, winapp 윈도우의 앱 목록과 지우기, mp3 MP3로 저장(이 파일만 지우면 빠짐), tools 음악 도구(이 파일만 지우면 빠짐), wishes 친구 방의 신청곡, cards 채팅의 곡 카드, ui 화면)
 packaging/    묶기
 uninstall/    앱이 안 켜질 때 Mac에서 지우기
 tests/        시험
