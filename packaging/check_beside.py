@@ -72,7 +72,11 @@ def drag(x, y, dx, dy, n=24):
     """(x, y)를 잡아 (dx, dy)만큼 끎. 이 스크립트의 창을 끌 수도 있어서 마우스는 다른 스레드에서."""
     import threading
     def go():
-        mouse(0, x, y); time.sleep(.3); mouse(1, x, y); time.sleep(.15)
+        mouse(0, x, y); time.sleep(.3)
+        if WIN:
+            c, at, pid = ctypes.create_unicode_buffer(99), W.POINT(), W.DWORD(); u.GetCursorPos(ctypes.byref(at)); u.WindowFromPoint.restype, u.WindowFromPoint.argtypes = P, (W.POINT,); h = u.WindowFromPoint(at); u.GetClassNameW.argtypes = (P, W.LPWSTR, ctypes.c_int); u.GetClassNameW(h, c, 99); u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            print("     마우스 아래:", (at.x, at.y), c.value, {p.pid: "앱", os.getpid(): "디스코드 대신"}.get(pid.value, "다른 창"), flush=True)
+        mouse(1, x, y); time.sleep(.15)
         for i in range(1, n + 1): mouse(2, x + dx * i / n, y + dy * i / n); time.sleep(.03)
         time.sleep(.2); mouse(3, x + dx, y + dy)
     t = threading.Thread(target=go); t.start(); wait(lambda: not t.is_alive(), 15); wait(lambda: False, .7)
