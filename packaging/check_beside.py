@@ -73,13 +73,22 @@ def drag(x, y, dx, dy, n=24):
     import threading
     def go():
         mouse(0, x, y); time.sleep(.3)
-        if WIN:
-            c, at, pid = ctypes.create_unicode_buffer(99), W.POINT(), W.DWORD(); u.GetCursorPos(ctypes.byref(at)); u.WindowFromPoint.restype, u.WindowFromPoint.argtypes = P, (W.POINT,); h = u.WindowFromPoint(at); u.GetClassNameW.argtypes = (P, W.LPWSTR, ctypes.c_int); u.GetClassNameW(h, c, 99); u.GetWindowThreadProcessId(h, ctypes.byref(pid))
-            print("     마우스 아래:", (at.x, at.y), c.value, {p.pid: "앱", os.getpid(): "디스코드 대신"}.get(pid.value, "다른 창"), flush=True)
         mouse(1, x, y); time.sleep(.15)
         for i in range(1, n + 1): mouse(2, x + dx * i / n, y + dy * i / n); time.sleep(.03)
         time.sleep(.2); mouse(3, x + dx, y + dy)
-    t = threading.Thread(target=go); t.start(); wait(lambda: not t.is_alive(), 15); wait(lambda: False, .7)
+    seen, t = set(), threading.Thread(target=go); t.start(); wait(lambda: seen.add(app()[:2]) or not t.is_alive(), 15); wait(lambda: False, .7)
+    return len(seen)                                         # 끄는 동안 앱의 창이 있던 자리의 수
+
+
+def top():
+    """두 창을 맨 위로: 시험용 컴퓨터에는 다른 창(명령 창)이 위에 떠 있어 마우스가 거기에 닿음."""
+    if not WIN: return tk.lift()
+    u.SetWindowPos.argtypes = (P, P, *[ctypes.c_int] * 4, ctypes.c_uint)
+    def one(h, _):
+        n = W.DWORD(); u.GetWindowThreadProcessId(h, ctypes.byref(n))
+        if n.value in (p.pid, os.getpid()) and u.IsWindowVisible(h): u.SetWindowPos(h, P(-1), 0, 0, 0, 0, 0x13)
+        return 1
+    u.EnumWindows(EACH(one), None)
 
 
 said = lambda what: next((l for l in (home / "logs/karly.log").read_text(encoding="utf-8", errors="replace").splitlines() if what in l), "")
@@ -96,12 +105,12 @@ if step("앱의 창이 뜸", wait(lambda: app()[2] > 500, 60), app()):
     step("떼면 처음 크기와 자리로", wait(lambda: app() == was, 30), (app(), was))
     TOP = 12                                             # 제목 줄의 가운데쯤
     step("다시 붙음", wait(beside, 20), (app(), me())); wait(lambda: False, 1)
-    a = app(); drag(a[0] + 150, a[1] + TOP, 6, 4); step("제목 줄을 살짝 건드리면 제자리로", wait(lambda: app() == a, 2) and beside(), (app(), a))
+    top(); a = app(); n = drag(a[0] + 150, a[1] + TOP, 9, 6); step("제목 줄을 살짝 건드리면 제자리로", n > 1 and wait(lambda: app() == a, 2) and beside(), (n, app(), a))
     d = me(); drag(d[0] + 200, d[1] + (10 if WIN else -14), 120, 60); step("디스코드를 마우스로 끌면 따라오고 안 떨어짐", me() != d and wait(beside, 2) and "떨어짐" not in said("떨어짐 1"), (app(), me(), d))
     a = app(); drag(a[0] + 150, a[1] + TOP, 90, 130); b = app(); step("끌어서 떼면 놓은 자리에 그 크기로", near(b[0], a[0] + 90) and near(b[1], a[1] + 130) and b[2:] == a[2:], (b, a))
     tk.geometry("560x460+60+90"); wait(lambda: False, 1.5); step("떨어진 뒤에는 안 따라감", app() == b, (app(), b))
     step("좁은 채로 떨어짐", wait(lambda: said("떨어짐 1"), 60) and "붙어 있음 False, 좁음 True, 가장 작은 폭 작게" in said("떨어짐 1"), said("떨어짐 1")); step("넓은 창으로: 처음 크기와 자리", wait(lambda: app() == was, 10), (app(), was))
-    step("또 붙음", wait(beside, 20), (app(), me())); wait(lambda: False, 1)
+    step("또 붙음", wait(beside, 20), (app(), me())); wait(lambda: False, 1); top()
     a = app(); drag(a[0] + a[2] - (0 if WIN else 1), a[1] + a[3] // 2, 160, 0); b = app(); step("옆을 잡아 넓히면 떨어지고 그 크기로", abs(b[2] - a[2] - 160) <= 6 and b[0] == a[0] and b[3] == a[3], (b, a))
     tk.geometry("520x500+30+80"); wait(lambda: False, 1.5); step("다시 달라붙거나 줄지 않음", app() == b, (app(), b)); step("보통 창으로 돌아옴", wait(lambda: said("떨어짐 2"), 60) and "붙어 있음 False, 좁음 False, 가장 작은 폭 보통" in said("떨어짐 2"), said("떨어짐 2")); wait(lambda: False, 3)
     if p.poll() is None: step("넓힌 창은 그대로", app() == b, (app(), b))
