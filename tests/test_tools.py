@@ -73,7 +73,8 @@ got = t.loud(str(I / "아주 작은 곡.wav")); check("너무 작은 곡은 눌�
 NEW = {"title": "=새; 제목 #1 \\ 🌙", "artist": "가수\n둘", "album": "앨범", "lyrics": "첫 줄\n둘째 줄"}
 for s in [x for x in SRC if x.suffix not in (".webm", ".mp4")] + [OLD]:
     i = t.look(str(s)); d, _ = t.write(str(s), O / "정보", f"{s.stem}-{s.suffix[1:]}", i["same"], i, LED, tags=NEW, cover=str(RED), copy=True); j = t.look(str(d)); a, b = pcm(s), pcm(d)
-    want = {"title", "artist", "album"} if i["same"] == "wav" else set(NEW); check(f"곡 정보 {s.name[-12:]}: 글과 커버만 바뀌고 소리는 똑같음", packets(s) == packets(d) and a.shape == b.shape and (a == b).all() and all(j["tags"].get(k) == NEW[k] for k in want) and j["pic"] == (i["same"] != "wav") and "달빛세탁소" not in str(j["tags"]), (j["tags"], a.shape, b.shape))
+    # ogg(Vorbis)를 옮겨 담으면 새 ffmpeg는 맨 끝의 자르기 표시를 잃어서 몇 밀리초가 붙음(소리 묶음은 그대로)
+    want = {"title", "artist", "album"} if i["same"] == "wav" else set(NEW); check(f"곡 정보 {s.name[-12:]}: 글과 커버만 바뀌고 소리는 똑같음", packets(s) == packets(d) and 0 <= len(b) - len(a) <= (1024 if s.suffix == ".ogg" else 0) and (a == b[:len(a)]).all() and all(j["tags"].get(k) == NEW[k] for k in want) and j["pic"] == (i["same"] != "wav") and "달빛세탁소" not in str(j["tags"]), (j["tags"], a.shape, b.shape))
 g = t.look(str(OLD))["tags"]; check("깨진 한글", [t.mended(g[k]) for k in ("title", "artist", "album")] == ["오래된 노래", "종점까지", "첫차"] and not any(map(t.mended, ("새벽", "Café", "Beyoncé", "Björk", "Señor", "", "plain"))), g)
 png = I / "한 장 100%d.png"; png.write_bytes(RED.read_bytes()); BEFORE[png] = sha(png); t.picture(str(png), Path(H) / "p.jpg"); check("그림: 이름에 %가 있어도 읽고, 긴 쪽은 1000까지", max(t._jpg_size((Path(H) / "p.jpg").read_bytes())) <= 1000)
 try: t.picture(str(I / "text.mp3"), Path(H) / "x.jpg"); ok = False

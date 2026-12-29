@@ -8,6 +8,7 @@ import asyncio
 import importlib
 import os
 import subprocess
+import sys
 import tempfile
 import threading
 import traceback
@@ -185,6 +186,7 @@ def drops(w, out: str, core, loop) -> bool:
     import json
     import time
     from . import tools
+    time.sleep(3)
     lines = []
 
     def say(text):
@@ -194,8 +196,24 @@ def drops(w, out: str, core, loop) -> bool:
 
     def js(code):
         return json.loads(w.run_js(f"(function(){{return JSON.stringify({code})}})()") or "null")
-    spot = lambda sel: js(f"(function(){{var e=[].slice.call(document.querySelectorAll({json.dumps(sel)})).filter(function(x){{return x.offsetParent}})[0];if(!e)return null;var r=e.getBoundingClientRect(),k=(outerWidth-innerWidth)/2;return [Math.round(screenX+k+r.left+Math.min(r.width/2,300)),Math.round(screenY+outerHeight-innerHeight-k+r.top+Math.min(r.height/2,200)),devicePixelRatio]}})()")      # noqa: E731
-    time.sleep(4)
+    if sys.platform == "darwin":                            # Mac의 웹 화면은 창의 자리를 틀리게 말함: 창에게 직접 물음
+        import AppKit
+        from PyObjCTools import AppHelper
+        from webview.platforms.cocoa import BrowserView
+        box, seen = [], threading.Event()
+
+        def ask():
+            v = BrowserView.instances[w.uid].webview
+            r = v.window().convertRectToScreen_(v.convertRect_toView_(v.bounds(), None))
+            box.extend((r.origin.x, AppKit.NSScreen.screens()[0].frame().size.height - r.origin.y - r.size.height))
+            seen.set()
+        AppHelper.callAfter(ask)
+        seen.wait(10)
+        base = f"X={box[0]},Y={box[1]}"
+    else:
+        base = "k=(outerWidth-innerWidth)/2,X=screenX+k,Y=screenY+outerHeight-innerHeight-k"
+    spot = lambda sel: js(f"(function(){{var e=[].slice.call(document.querySelectorAll({json.dumps(sel)})).filter(function(x){{return x.offsetParent}})[0];if(!e)return null;var r=e.getBoundingClientRect(),{base};return [Math.round(X+r.left+Math.min(r.width/2,300)),Math.round(Y+r.top+Math.min(r.height/2,200)),devicePixelRatio]}})()")      # noqa: E731
+    time.sleep(4 if sys.platform != "darwin" else 1)
     js("(S.snap.access=null,S.snap.settings.motion='off',renderLock(),setView('tools'),0)")
     time.sleep(1)
     say("DROP " + json.dumps(spot("#main")))
