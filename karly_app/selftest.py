@@ -190,6 +190,8 @@ def full(w, core, loop) -> bool:
         a, b, x, y, _ = (float(v) for v in str(w.run_js(fills)).split(","))
         return a >= x - 2 and b >= y * (0.998 if win else 0.93)
     turn = lambda on: asyncio.run_coroutine_threadsafe(core.video_full(on), loop).result(15)
+    if not win:
+        w.resize(900, 600)                                  # 화면이 좁은 맥에서는 처음 창이 잘려 있어 '전의 자리'가 흔들림
     time.sleep(2.0)
     for n in range(20 if win else 4):
         if win and n in (8, 14):                            # 최대화한 채로도, 다시 보통으로도

@@ -71,8 +71,7 @@ server.METHODS.add("shot_say")
 
 import base64
 from aiohttp import web
-CLIP = Path(H) / "clip.mp4"
-ff("-f", "lavfi", "-i", "gradients=s=1280x720:c0=0x3a6bff:c1=0xff7a3a:c2=0x22cc88:n=3:d=12:speed=0.05:r=30", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "26", str(CLIP))
+CLIP = ROOT / "try/clip.mp4"
 STUB = """<script>(()=>{const h=HTMLHeadElement.prototype,was=h.append;h.append=function(...n){if(n[0]?.src?.includes('iframe_api'))return setTimeout(()=>onYouTubeIframeAPIReady(),30);return was.apply(this,n)};
 window.YT={Player:function(id,a){const v=document.createElement('video');v.src='data:video/mp4;base64,%s';v.muted=true;v.loop=true;v.playsInline=true;v.style.cssText='width:100%%;height:100%%;display:block';document.getElementById(id).replaceWith(v);
 const Y=window.__Y={s:-1,p:0,r:1,at:performance.now(),len:268,ad:0};const flow=()=>{const t=performance.now();if(Y.s===1&&!Y.ad)Y.p+=(t-Y.at)/1000*Y.r;Y.at=t},set=s=>{flow();if(Y.s===s)return;Y.s=s;s===1?v.play():v.pause();a.events.onStateChange({data:s})};let k=0;const go=ms=>{const n=++k;set(3);setTimeout(()=>n===k&&set(1),ms)};
