@@ -59,11 +59,38 @@ def all_dirs() -> list[Path]:
 
 
 def use_bundled_certs() -> None:
-    """묶은 Mac 앱에는 파이썬이 쓰던 인증서 폴더가 없어서 https가 다 막힘. 같이 넣은 인증서 목록(certifi)을 쓰게 함.
-    aiohttp가 불러와질 때 인증서를 읽으므로 그 전에 불러야 함. Windows는 윈도우의 인증서를 써서 필요 없음."""
-    if getattr(sys, "frozen", False) and sys.platform != "win32":
+    """https를 믿는 방법을 앱 전체에서 하나로. aiohttp가 불러와질 때 읽으므로 그 전에 불러야 함.
+    Mac: 묶은 앱에는 파이썬이 쓰던 인증서 폴더가 없어서 https가 다 막힘. 같이 넣은 목록(certifi)을 씀."""
+    if getattr(sys, "frozen", False):
         import certifi
-        os.environ["SSL_CERT_FILE"] = certifi.where()
+        if sys.platform == "win32":
+            windows_certs(certifi.where())
+        else:
+            os.environ["SSL_CERT_FILE"] = certifi.where()
+
+
+def windows_certs(more: str) -> None:
+    """윈도우: 두 가지만 바꿈. 누가 보증했는지, 이름, 날짜는 그대로 확인함.
+    1) 윈도우가 믿는 것(백신이 넣어 둔 것도)에 같이 넣은 목록(more)을 더함. 새로 깐 윈도우의 목록은 덜 차 있고, 파이썬은 채우게 하지 못함.
+       환경 변수(SSL_CERT_FILE)로 주면 한글이 든 폴더에서 못 읽으므로 여기서 읽어서 건넴.
+    2) 인증서의 '적는 방법'까지 따지는 것(파이썬 3.13부터의 VERIFY_X509_STRICT)은 끔. https를 살펴보는 백신은 제 인증서로 다시 싸서 주는데,
+       적는 방법이 조금 옛것이면 브라우저는 되고 앱만 막힘(어베스트를 쓰는 친구, 0.2.8)."""
+    import re
+    import ssl
+    pem = re.findall(r"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", Path(more).read_text(encoding="utf-8"), re.S)
+    ours, load, make = b"".join(map(ssl.PEM_cert_to_DER_cert, pem)), ssl.SSLContext.load_default_certs, ssl.create_default_context
+
+    def both(self, purpose=ssl.Purpose.SERVER_AUTH):
+        load(self, purpose)
+        if purpose == ssl.Purpose.SERVER_AUTH:
+            self.load_verify_locations(cadata=ours)
+
+    def made(*a, **k):
+        ctx = make(*a, **k)
+        ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+        return ctx
+    ssl.SSLContext.load_default_certs = both
+    ssl.create_default_context = ssl._create_default_https_context = made      # 앞의 것은 aiohttp가, 뒤의 것은 urllib이 씀
 
 
 def resource(*parts: str) -> Path:

@@ -699,6 +699,14 @@ async def _https() -> str:
     where = ssl.get_default_verify_paths().cafile
     if getattr(sys, "frozen", False) and sys.platform == "darwin" and not str(where).startswith(sys._MEIPASS):
         raise RuntimeError(f"앱 밖의 인증서를 봄: {where}")
+    if getattr(sys, "frozen", False) and sys.platform == "win32":
+        import certifi
+        ctx, ours = ssl.create_default_context(), ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        with open(certifi.where(), encoding="utf-8") as f:
+            ours.load_verify_locations(cadata="".join(x for x in f if x.isascii()))
+        if ctx.verify_flags & ssl.VERIFY_X509_STRICT or {c["serialNumber"] for c in ours.get_ca_certs()} - {c["serialNumber"] for c in ctx.get_ca_certs()}:
+            raise RuntimeError("윈도우의 인증서에 앱의 것을 안 더함")
+        where = f"윈도우의 것과 앱의 것 {len(ctx.get_ca_certs())}개"
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as h:
         async with h.get(url) as r:
             a = r.status

@@ -47,6 +47,7 @@ REFUSALS = {
     "gate_outdated": "칼리 쪽 접속구가 이 앱보다 옛 버전이에요. 칼리 관리자에게 알려 주세요.",
     "login_expired": "로그인이 풀렸어요. 다시 로그인해 주세요.",
 }
+NOT_KARLY = fit("칼리가 맞는지 확인되지 않아서 연결하지 않았어요. 백신이나 VPN이 {앱}의 연결을 가로채는지 확인해 주세요.")
 MANY_FAILS = "로그인이 여러 번 틀려서 칼리가 잠시 막아 뒀어요. 몇 분 뒤에 다시 해 주세요."
 SHARE_REASONS = {
     "no_karly": "칼리가 없는 서버예요. 이 서버에선 링크 복사만 할 수 있어요.",
@@ -146,7 +147,7 @@ class GateLink:
                     continue
                 else:
                     fails = 1 if result == "closed" else fails + 1       # 잘 이어져 있다가 끊긴 것이면(칼리를 다시 켤 때) 바로 다시 붙음
-                    self._set("offline", message="칼리가 아직 확인해 줄 수 없대요. 잠시 뒤 저절로 다시 물어봐요." if result == "wait" else MANY_FAILS if result == "blocked" else "칼리에 연결할 수 없어요. 칼리가 켜져 있는지 확인해 주세요.",
+                    self._set("offline", message="칼리가 아직 확인해 줄 수 없대요. 잠시 뒤 저절로 다시 물어봐요." if result == "wait" else MANY_FAILS if result == "blocked" else NOT_KARLY if result == "fingerprint" else "칼리에 연결할 수 없어요. 칼리가 켜져 있는지 확인해 주세요.",
                               retry_s=delays[min(fails - 1, len(delays) - 1)])
                     try:
                         await asyncio.wait_for(self._wake.wait(), delays[min(fails - 1, len(delays) - 1)])
@@ -164,7 +165,7 @@ class GateLink:
             ws = await self._session.ws_connect(url, ssl=ssl_for(url, self.get_pin()), heartbeat=20,
                                                 timeout=aiohttp.ClientWSTimeout(ws_close=5))
         except aiohttp.ServerFingerprintMismatch:
-            self._set("offline", message="칼리 인증서 지문이 달라요. 다른 서버일 수 있어 접속하지 않았어요.")
+            log.info("connect failed: 지문이 다름")
             return "fingerprint"
         except Exception as e:
             log.info("connect failed: %s: %s", type(e).__name__, "" if isinstance(e, aiohttp.ClientConnectorError) else clean_error(e))      # 주소는 안 남김

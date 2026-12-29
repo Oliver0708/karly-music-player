@@ -11,7 +11,7 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Optional
 
-from .net import get_json, get_text
+from .net import YTDLP, get_json, get_text
 from .titles import joined, key
 
 FIND_WAIT_S, SONGS_WAIT_S = 12, 2      # 검색 화면이 유튜브를 기다리는 시간. 유튜브 뮤직은 곁들이는 것이라 조금만 더 기다림
@@ -36,7 +36,7 @@ def links_in(text: str) -> list[str]:
 def flat(what: str, limit: int, **more) -> list[dict]:
     import yt_dlp
     opts = {"quiet": True, "no_warnings": True, "extract_flat": True, "skip_download": True, "playlistend": limit, "socket_timeout": 8,
-            "ignoreerrors": False, **more}
+            "ignoreerrors": False, **YTDLP, **more}
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(what, download=False) or {}
     return [{**e, **{k: joined(e.get(k)) for k in ("title", "channel", "uploader")}} for e in list(info.get("entries") or [])[:limit] if e and VIDEO_ID.match(str(e.get("id") or ""))]

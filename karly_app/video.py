@@ -18,6 +18,7 @@ from typing import Optional
 
 from . import media, mv
 from .media import Track
+from .net import YTDLP
 from .titles import joined
 
 log = logging.getLogger("karly.video")
@@ -56,7 +57,7 @@ def clean(d) -> Optional[dict]:
 def look(vid: str) -> dict:
     """영상의 제목, 길이, 퍼가기가 되는지(작업 스레드에서). 소리나 영상 주소는 찾지 않음. 지워진 영상이면 예외."""
     import yt_dlp
-    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "socket_timeout": 8, "extractor_retries": 1}
+    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "socket_timeout": 8, "extractor_retries": 1, **YTDLP}
     with yt_dlp.YoutubeDL(opts) as ydl:
         i = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False, process=False) or {}
     return {"id": vid, "title": joined(str(i.get("title") or "")), "artist": joined(str(i.get("channel") or i.get("uploader") or "")), "ms": int((i.get("duration") or 0) * 1000),
