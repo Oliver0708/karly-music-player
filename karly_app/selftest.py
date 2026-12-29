@@ -38,6 +38,7 @@ def run(out: str) -> int:
         step("yt-dlp youtube", _ytdlp)
         step("https", lambda: asyncio.run(_https()))
         step("ffmpeg", lambda: _ffmpeg(tmp))
+        step("tools", lambda: _tools(tmp))
         step("ui", lambda: asyncio.run(_ui()))
         step("voice", _voice)
     lines.append("RESULT " + ("FAIL" if bad else "OK"))
@@ -177,6 +178,54 @@ def beside(w, near, name: str, core, loop) -> bool:
     ask(False)
     time.sleep(3)
     return bool(res["ok"]) and "GOOD" in got
+
+
+def drops(w, out: str, core, loop) -> bool:
+    """도구 화면에 진짜로 끌어다 놓은 파일이 앱까지 오고 새 파일이 되는지, 우클릭 메뉴가 뜨는지. 마우스는 밖에서 움직임(packaging/check_drop.py). 잠금은 안 풀림: 화면만 보이게 하고, 파일은 여기서 직접 넣음."""
+    import json
+    import time
+    from . import tools
+    lines = []
+
+    def say(text):
+        lines.append(text)
+        with open(out, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+
+    def js(code):
+        return json.loads(w.run_js(f"(function(){{return JSON.stringify({code})}})()") or "null")
+    spot = lambda sel: js(f"(function(){{var e=[].slice.call(document.querySelectorAll({json.dumps(sel)})).filter(function(x){{return x.offsetParent}})[0];if(!e)return null;var r=e.getBoundingClientRect(),k=(outerWidth-innerWidth)/2;return [Math.round(screenX+k+r.left+Math.min(r.width/2,300)),Math.round(screenY+outerHeight-innerHeight-k+r.top+Math.min(r.height/2,200)),devicePixelRatio]}})()")      # noqa: E731
+    time.sleep(4)
+    js("(S.snap.access=null,S.snap.settings.motion='off',renderLock(),setView('tools'),0)")
+    time.sleep(1)
+    say("DROP " + json.dumps(spot("#main")))
+    got, end = [], time.time() + 60
+    while time.time() < end and not got:
+        time.sleep(0.1)
+        got = tools.dropped()
+    time.sleep(0.5)
+    got += tools.dropped()
+    say("GOT " + json.dumps([tools.joined(p) for p in got], ensure_ascii=False))
+    say("STILL " + json.dumps(js("[S.view,!!document.getElementById('nav-tools-btn')]")))
+    ask = lambda what, **a: asyncio.run_coroutine_threadsafe(core.tools_do(what, **a), loop).result(60)      # noqa: E731
+    say("ADD " + json.dumps(ask("add", files=got), ensure_ascii=False))
+    made = []
+    for fmt in ("ogg", "m4a", "aiff", "mp3"):
+        say("RUN " + json.dumps(ask("run", tool="convert", opts={"fmt": fmt}), ensure_ascii=False))
+        while core.tools.busy:
+            time.sleep(0.1)
+        made += [f.get("state") for f in core.tools.public()["files"]]
+        ask("again")
+    say("MADE " + " ".join(map(str, made)))
+    asyncio.run_coroutine_threadsafe(core.add_files(got[:1]), loop).result(20)
+    for name, view, sel in (("FIELD", "find", "#find-input"), ("ROW", "queue", "#queue-now li, #queue-list li")):
+        js(f"(setView('{view}'),document.getElementById('find-input').value='오른쪽',0)")
+        time.sleep(1)
+        say(f"{name} " + json.dumps(spot(sel)))
+        time.sleep(7)
+        say(f"MENU {name} " + json.dumps(js("[document.querySelectorAll('.ctx-menu').length,[].slice.call(document.querySelectorAll('.ctx-menu button')).map(function(b){return b.textContent})]"), ensure_ascii=False))
+    say("END")
+    return bool(got)
 
 
 def mac_bar(w, on: bool) -> bool:
@@ -473,6 +522,25 @@ def _ffmpeg(tmp: str) -> str:
     if t.title != "한글 제목 ♪":
         raise RuntimeError(f"한글 제목이 깨짐: {t.title}")
     return t.fmt
+
+
+def _tools(tmp: str) -> str:
+    """음악 도구: 앱 안의 ffmpeg가 일곱 형식을 모두 만들고, 거기 적은 제목이 그대로 읽히는지. 자르기, 크기, 울림도 한 번씩."""
+    from pathlib import Path
+    from . import tools as t
+    src, where, led, on = os.path.join(tmp, "a.flac"), Path(tmp) / "도구", t.Ledger(), t.encoders()
+    if missing := set(t.FORMATS) - on:
+        raise RuntimeError(f"못 만드는 형식: {sorted(missing)}")
+    i = t.look(src)
+    for fmt in t.FORMATS:
+        got = t.look(str(t.write(src, where, "소리 ♪", fmt, i, led)[0]))
+        if abs(got["dur"] - 1) > 0.1 or got["raw"] != fmt or fmt != "wav" and got["tags"].get("title") != "한글 제목 ♪":
+            raise RuntimeError(f"{fmt}: {got}")
+    t.level(src, where, "크기", i, led, t.loud(src), -14.0)
+    t.respeed(src, where, "울림", i, led, (0.85, 0, True, 0.45))
+    if left := [p.name for p in where.iterdir() if p.name.endswith("karly-part")]:
+        raise RuntimeError(f"남은 것: {left}")
+    return " ".join(sorted(on))
 
 
 def _speed(ff: str, kw: dict) -> None:

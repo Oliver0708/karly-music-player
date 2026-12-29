@@ -23,13 +23,13 @@ const body = new Node("body"), ids = {}, document = {getElementById: (id) => { i
   get activeElement() { return active?.isConnected ? active : body; }};
 const ctx = {document, location: {search: "", host: "x"}, URLSearchParams, WebSocket: function () {}, setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, setInterval: () => 0, clearTimeout(n) { if (n) timers[n - 1] = null; }, fetch: async (u, o) => { const m = u.split("/").pop(), a = JSON.parse(o.body).args; sent.push([m, a]); return {json: async () => reply ? reply(m, a) : answer}; },
   window: {innerWidth: 1200, addEventListener() {}, matchMedia: () => ({matches: false})}, console, navigator: {}};
-vm.createContext(ctx); vm.runInContext(require("./page.js")("motion.js") + "\n" + require("./page.js")("app.js") + "\n" + require("./page.js")("video.js") + "\n;globalThis.T={S,handle,checkAsk,endAsk,renderPick,openSong,setView,typedFind,selAct,selStart,paintSel,togglePick,selEnd};", ctx);
+vm.createContext(ctx); vm.runInContext(require("./page.js")("motion.js") + "\n" + require("./page.js")("app.js") + "\n" + require("./page.js")("video.js") + "\n;globalThis.T={S,handle,checkAsk,endAsk,renderPick,openSong,setView,typedFind,selAct,selStart,paintSel,togglePick,selEnd,MASH};", ctx);
 const {S, handle, renderPick, openSong, setView, typedFind} = ctx.T, box = document.getElementById("pick-body"), wait = () => new Promise((r) => setImmediate(r));
 const song = (i, x = {}) => ({url: `https://www.youtube.com/watch?v=v${String(i).padStart(10, "0")}`, title: `곡 ${i}`, artist: "가수", duration_ms: 1000, ...x});
 const library = (x = {}) => ({state: "ok", karly: {favorites: [song(1)], playlists: [{id: "7", title: "겨울", songs: [song(2), song(2)]}], history: [song(5)], genres: ["POP"], picks: {items: [song(9)]}}, pc: {favorites: [{title: "파일", path: "/a.mp3"}], playlists: []}, recent: [song(1), song(2)],
   mine: {top: [song(2, {n: 12}), song(1, {n: 3})], genres: [{name: "케이팝", count: 80, songs: [song(2, {n: 12})]}, {name: "", count: 1, songs: [song(1)]}], finding: 1}, ...x});
 S.snap = {library: library(), queue: [], index: -1, player: {}, guilds: [], settings: {}, party: {}, together: null}; S.view = "pick";
-const rows = () => box.querySelectorAll("li.song"), acts = () => box.querySelectorAll("button").filter((b) => b.closest(".song-acts")), names = () => acts().map((b) => b.textContent), go = (t) => { S.pickTab = t; S.openPl = S.openGenre = S.openSong = null; renderPick(); }, press = async (n) => { acts().find((b) => b.textContent.includes(n)).fire("click"); await wait(); await wait(); };
+const rows = () => box.querySelectorAll("li.song"), acts = () => box.querySelectorAll("button").filter((b) => b.closest(".song-acts")), names = () => acts().map((b) => b.textContent), go = (t) => { S.pickTab = t; S.openPl = S.openGenre = S.openSong = null; renderPick(); }, press = async (n) => { ctx.T.MASH.clear(); acts().find((b) => b.textContent.includes(n)).fire("click"); await wait(); await wait(); };
 const asks = () => sent.filter(([m]) => m.startsWith("lib_"));
 (async () => {
   const five = ["지금 재생", "대기열에 추가", "즐겨찾기", "영상으로 보기", "플레이리스트에 추가", "링크 복사", "제거"];

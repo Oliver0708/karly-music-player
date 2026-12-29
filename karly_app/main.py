@@ -58,6 +58,7 @@ def main() -> None:
     ap.add_argument("--bar-fail", action="store_true", help=argparse.SUPPRESS)     # 배포 전 검사: 맨 위 줄을 못 그리는 척(원래 제목 줄이 나와야 함)
     ap.add_argument("--bar-test", choices=("on", "off"), help=argparse.SUPPRESS)   # 배포 전 검사(Mac): 맨 위 줄이 앱의 색인지(on), 원래대로인지(off). 윈도우는 packaging/check_frame.py가 밖에서 봄
     ap.add_argument("--tray-test", action="store_true", help=argparse.SUPPRESS)    # 배포 전 검사(윈도우): 작업표시줄의 작은 플레이어와 메뉴를 열고 닫아 봄(packaging/check_frame.py가 켬)
+    ap.add_argument("--drop-test", metavar="결과.txt", help=argparse.SUPPRESS)      # 배포 전 검사: 도구 화면에 파일을 끌어다 놓음(packaging/check_drop.py가 켬)
     ap.add_argument("--beside-test", metavar="이름", help=argparse.SUPPRESS)       # 배포 전 검사: 디스코드 대신 이 이름의 창 옆에 붙어 봄(packaging/check_beside.py가 켬)
     ap.add_argument("--ready-check", metavar="결과파일", help=argparse.SUPPRESS)   # 업데이트: 바꾸기 전에 새 앱이 도는지 봄(selftest보다 짧음)
     ap.add_argument("--swap", metavar="계획", help=argparse.SUPPRESS)              # 업데이트: 앱이 꺼지면 바꾸는 도우미(swap.py)
@@ -87,7 +88,7 @@ def main() -> None:
         sys.exit(cleanup.cli(a.yes))
     if not a.settle and (swap.hold([autostart.QUIET] if a.quiet else []) or not native.only_one(a.quiet)):
         sys.exit(0)
-    testing = a.wipe_test or a.play_test or a.fade_test or a.size_test or a.bar_test or a.tray_test or a.swap_test or a.logout_test
+    testing = a.wipe_test or a.play_test or a.fade_test or a.size_test or a.bar_test or a.tray_test or a.swap_test or a.logout_test or a.drop_test
     consent = agree.First(not (a.settle or a.quiet or a.browser or testing) and agree.ask_now())      # 폴더를 만들기 전에 봄
     _logging()
     if consent.on:
@@ -345,6 +346,16 @@ def main() -> None:
             quit_app()
         near_once = threading.Event()
         w.events.loaded += lambda: None if near_once.is_set() else (near_once.set(), threading.Thread(target=beside_test, daemon=True).start()) and None
+
+    if a.drop_test:
+        def drop_test() -> None:
+            from .selftest import drops
+            try:
+                holder["code"] = 0 if drops(w, a.drop_test, core, loop) else 1
+            finally:
+                quit_app()
+        drop_once = threading.Event()
+        w.events.loaded += lambda: None if drop_once.is_set() else (drop_once.set(), threading.Thread(target=drop_test, daemon=True).start()) and None
 
     def on_closing():
         # 윈도우: 창의 X와 Alt+F4도 여기로 옴. 앱이 스스로 닫는 것(끝내기, 업데이트, 지우기)과 컴퓨터를 끄는 것은 안 물음
