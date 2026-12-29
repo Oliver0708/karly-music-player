@@ -62,7 +62,7 @@ async def main():
 
     # ---- 처음 켠 사람: 주소, 로그인 차례. 그동안 로그인, 설정, 업데이트, 지우기 말고는 모두 거절
     c = await app(); check("처음에는 접속 주소부터", await until(lambda: st(c) == "setup") and not c.snapshot()["access"]["open"])
-    check("설정, 새 버전, 지우기는 잠겨 있어도 됨", {"save_settings", "update_now", "open_download", "wipe", "login", "logout"} <= LOCKED_OK); no = [m for m in sorted(METHODS - LOCKED_OK) + ["pick", "open_url"] if not (await ask(c, m)).get("locked")]; check("나머지 부탁은 하나도 안 받음", not no, no)
+    check("설정, 새 버전, 지우기는 잠겨 있어도 됨", {"save_settings", "update_now", "open_download", "wipe", "login", "logout", "paste_text"} <= LOCKED_OK); no = [m for m in sorted(METHODS - LOCKED_OK) + ["pick", "open_url"] if not (await ask(c, m)).get("locked")]; check("나머지 부탁은 하나도 안 받음", not no, no)
     c.order.add([song()], None); await c.play_index(0); check("앱 안에서 불러도 소리가 안 남", not played); c.apply_discord_start(); check("확인된 적 없으면 디스코드 감시를 안 넣음", not c.autostart.on)
     r = await ask(c, "save_settings", changes={"gate_url": URL}); check("주소를 넣으면 로그인 화면", r["ok"] and await until(lambda: st(c) == "login"), st(c))
     g.pair = {"type": "pair_failed", "reason": "no_karly_server", "why": "not_approved"}; r = await ask(c, "pair", code="111111"); check("허가 안 된 서버면 로그인할 때 까닭을 말함", not r["ok"] and "허가된 서버가 아니" in r["message"], r); g.pair = {"type": "pair_failed", "reason": "cant_check", "why": "wait"}; check("지금 확인할 수 없으면 그렇게 말함", "확인해 줄 수 없" in (await ask(c, "pair", code="1"))["message"])

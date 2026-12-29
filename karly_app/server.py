@@ -37,7 +37,7 @@ METHODS = {
 # 칼리가 확인하기 전이나 쓸 수 없는 사람에게도 되는 것: 로그인, 설정, 새 버전, 지우기. 나머지는 모두 거절
 LOCKED_OK = {
     "snapshot", "login", "pair", "logout", "recheck", "check_gate", "connect_undo", "save_settings", "set_look", "theme_save", "theme_use", "theme_undo", "theme_edit", "theme_drop", "theme_undrop", "theme_code", "theme_read", "theme_add", "window_bar", "mini", "beside", "clear_background", "image_name",
-    "cache_info", "clear_cache", "open_download", "update_now", "close_app", "wipe", *FIRST_OK,
+    "cache_info", "clear_cache", "open_download", "update_now", "close_app", "wipe", "paste_text", *FIRST_OK,
 }
 
 
