@@ -1,0 +1,26 @@
+// 같이 듣는 방의 손님 화면에서 만든 사람의 대기열(브라우저 없이): 차례와 딱지, 접어 둔 내 대기열, 옛 만든 사람, 우클릭, 우다다
+const assert = require("assert"), vm = require("vm"), dom = require("./dom.js"), D = dom("S,handle,setView,renderQueue,theirSongs,theirCount,theirRow,leftText,drawNext,selOn"), {S, node, ctx} = D;
+let n = 0; const ok = (name, c, d) => { assert(c, `${name} ${JSON.stringify(d)}`); n++; }, Y = (i) => `https://www.youtube.com/watch?v=v${String(i).padStart(10, "0")}`;
+vm.runInContext(require("./page.js")("menu.js") + "\n;globalThis.MENU_T = MENU;", ctx); const MENU = ctx.MENU_T;
+const row = (i, m = {}) => ({kind: "web", title: `곡 ${i}`, artist: "가수", duration_ms: 60000, page_url: Y(i), thumb: "", by: "", mine: false, ...m}), mine = (i) => ({id: `m${i}`, title: `내 곡 ${i}`, artist: "", kind: "web", page_url: Y(50 + i), duration_ms: 1000});
+const party = (o) => ({role: "guest", people: [], asks: [], asked: [], invites: [], members: [], wish: true, wishes: [], host: {name: "하늘"}, song: {id: "s", ...row(0)}, next: null, list: null, wait: "", ...o}), lib = {state: "ok", karly: {favorites: [], playlists: [], history: [], picks: {items: []}, genres: []}, pc: {favorites: [], playlists: []}, recent: []};
+S.snap = {settings: {}, player: {position_ms: 0, speed: 1}, access: {open: true}, conn: {state: "online"}, video: {}, library: lib, queue: [mine(1), mine(2), mine(3)], index: 0, next: [1, 2], order: "o", party: party(), app: {}, guilds: [], features: [], me: {user_id: "1", name: "나"}, rooms: {on: true, marks: true, rooms: []}};
+const q = node("queue-list"), text = () => q.children.map((li) => li.textContent || li.querySelector(".past-btn")?.innerHTML?.replace(/<[^>]*>/g, "") || ""), put = (o) => D.handle({kind: "party", data: party(o)}), rows = () => q.children.filter((li) => li.classList.contains("theirs")), L = (songs, m = {}) => ({list: {songs, more: 0, repeat: "off", ...m}});
+D.setView("queue"); D.renderQueue();
+// 옛 만든 사람이나 옛 칼리: 전과 같음
+ok("아직 모를 때", text().some((t) => t.includes("하늘님이 고르면")) && text().some((t) => t.includes("내 대기열 · 나가면")) && text().some((t) => t.includes("내 곡 2")), text()); put({next: {id: "n", ...row(1)}}); ok("다음 곡 하나", rows().length === 1 && text().some((t) => t.includes("내 곡 2")) && D.theirCount() === 1, text());
+// 새 목록
+put(L([row(1, {by: "나", mine: true}), row(2, {by: "윤슬"}), {own: 3, duration_ms: 0}, row(3)], {more: 5})); ok("차례대로 다", rows().length === 4 && rows()[0].textContent.includes("내 신청곡") && rows()[1].textContent.includes("윤슬님 신청") && rows()[2].textContent.includes("하늘님 PC에 있는 곡 3곡") && !rows()[3].textContent.includes("신청"), text());
+ok("남은 곡과 시간", D.theirCount() === 11 && text().some((t) => t === "그 뒤에 5곡이 더 있어요.") && D.leftText(S.snap) === "남은 시간 4분 넘게", [D.theirCount(), D.leftText(S.snap)]); ok("왼쪽 메뉴의 숫자", node("nav-queue").textContent === "11곡", node("nav-queue").textContent);
+ok("내 대기열은 접혀 있음", !text().some((t) => t.includes("내 곡")) && text().some((t) => t.startsWith("내 대기열 2 · 나가면 이어져요")), text()); ok("보기만: 비우기, 저장, 고르기, 끄는 손잡이가 없음", node("queue-clear").hidden && node("queue-keep").hidden && !D.selOn() && rows().every((li) => !li.querySelector(".q-grip") && !li.querySelector("button") && !Number.isInteger(li.at) && !li.dataset.sel));
+q.querySelector(".past-btn").fire("click"); ok("누르면 펼쳐짐", text().some((t) => t.includes("내 곡 2")) && text().some((t) => t.includes("내 곡 3"))); q.querySelector(".past-btn").fire("click");
+const labels = (li) => { li.at = undefined; li.closest = (s) => (s.includes("#queue-list li") ? li : null); return MENU.look(li)[0].filter(Boolean).map((i) => i.text); }; ok("우클릭: 틀거나 신청하는 것은 없음", labels(rows()[3]).length > 0 && !labels(rows()[3]).some((t) => ["지금 재생", "다음에 재생", "신청하기"].includes(t)), labels(rows()[3])); ok("그 PC의 곡에는 메뉴가 없음", labels(rows()[2]).length === 0);
+// 지금 듣는 곡 아래
+D.drawNext(false, 2, 1); const up = node("up-list"); ok("지금 듣는 곡 아래에도", up.children.length === 2 && up.children.every((li) => li.classList.contains("theirs")) && node("up-title").textContent === "다음 곡", node("up-title").textContent); D.drawNext(false, 9, 1); ok("자리가 되면 더", up.children.length === 4 && !node("up-next").classList.contains("own"));
+// 반복, 빈 목록
+put(L([row(1)], {repeat: "one"})); ok("한 곡 반복", text().some((t) => t.startsWith("한 곡 반복 중")) && D.leftText(S.snap) === ""); put(L([row(1), row(2)], {repeat: "all"})); ok("전체 반복", D.leftText(S.snap) === "한 바퀴 3분", D.leftText(S.snap)); put(L([])); ok("비었을 때", rows().length === 0 && text().some((t) => t === "다음에 나올 곡이 없어요.") && D.theirCount() === 0 && node("nav-queue").textContent === "", text());
+// 이상한 이름은 글자 그대로, 우다다
+put(L([row(1, {title: "<img src=x onerror=1>", by: "<b>x</b>"})])); ok("이름은 글자 그대로", rows()[0].textContent.includes("<img src=x") && !rows()[0].querySelector("img")); for (let i = 0; i < 300; i++) put(i % 7 ? L(Array.from({length: (i * 13) % 30}, (_, k) => (k % 5 ? row((k * i) % 40) : {own: k + 1, duration_ms: 5})), {more: i % 3}) : {}); put(L([row(4), row(5)])); ok("300번 바뀐 뒤에도 마지막 모습", rows().map((li) => li.textContent).join().includes("곡 4") && rows().length === 2, text());
+// 나가면 내 대기열로
+D.handle({kind: "party", data: party({role: "", host: {}, song: null})}); ok("나가면 내 대기열이 그대로", rows().length === 0 && text().some((t) => t.includes("내 곡 2")) && !node("queue-clear").hidden, text());
+console.log(`만든 사람의 대기열 ${n}가지 통과`); process.exit(0);

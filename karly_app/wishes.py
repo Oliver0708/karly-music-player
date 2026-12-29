@@ -185,7 +185,7 @@ class Wishes:
             tracks = []
             for m in pick:
                 t = track_of(self._song(m))
-                t.thumb, t.by = t.thumb or self._song(m)["thumb"], str(m["name"])[:60]
+                t.thumb, t.by, t.by_id = t.thumb or self._song(m)["thumb"], str(m["name"])[:60], str(m["user_id"])
                 tracks.append(t)
             await core.add_wished(tracks)
         for m in pick:

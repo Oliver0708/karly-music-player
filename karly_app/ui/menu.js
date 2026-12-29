@@ -55,7 +55,7 @@ const MENU = (() => {
     if (n = q("li.song")) return n.row ? [put(songItems(n.row.song, n.row.opts)), n] : [[], null];
     if (n = q("#lib-list li")) { const f = n.file; return f ? [[{text: "지금 재생", icon: "play", go: () => putFile(f.path, true)}, {text: "대기열에 추가", icon: "queue", go: () => putFile(f.path, false).then(() => toast("대기열에 넣었어요."))}, S.snap.app?.tools ? {text: "도구로 열기", icon: "tool", go: () => TOOLS.openWith([f.path])} : null], n] : [[], null]; }
     if (n = q("#queue-wish li")) return n.wish ? [[...put(songItems(n.wish)), web(n.wish)], n] : [[], null];
-    if (n = q("#queue-list li, #up-list li")) { if (n.at !== undefined) return [queueItems(n), n]; if (n.sug) return [put(songItems(n.sug)), n]; const t = n.classList.contains("theirs") && theirNext(); return t ? [drop(songItems(songOf(t)), "play", "next", "wish"), n] : [[], null]; }
+    if (n = q("#queue-list li, #up-list li")) { if (n.at !== undefined) return [queueItems(n), n]; if (n.sug) return [put(songItems(n.sug)), n]; const t = n.classList.contains("theirs") && n.song; return t ? [drop(songItems(songOf(t)), "play", "next", "wish"), n] : [[], null]; }
     if (n = q(NOW)) return [nowItems(), n.closest("li")];
     return [[], null];
   }

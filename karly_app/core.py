@@ -416,6 +416,7 @@ class Core:
 
     def _queue_changed(self) -> None:
         self.emit("queue", self._queue_public())
+        self.party.queue_moved()
         self._plan_fade()
         self._plan_related()
         self._tell_next()

@@ -70,6 +70,7 @@ class Track:
     skips_known: bool = False                   # cuts를 찾아봤음
     auto: bool = False             # 연관 재생이 붙인 곡
     by: str = ""                   # 같이 듣는 친구가 신청한 곡이면 그 이름(wishes)
+    by_id: str = ""                # 그 친구가 누구인지(손님들에게 대기열을 보여 줄 때. 이름은 칼리가 붙임)
     home: str = ""                 # 이 곡을 튼 플레이리스트(어디|번호). 분위기(moods)에만 씀
     cover: str = ""                # 저장해 둔 앨범 커버 이름(ImageCache). 없으면 색으로 그림
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])

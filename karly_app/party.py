@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import math
 import struct
@@ -35,6 +36,8 @@ LEAD_S = 0.8                    # 내 쪽이 준비된 뒤 이만큼 있다가 �
 AHEAD_MS = 2500                 # 소리는 이만큼 앞서 보냄
 JOIN_S = 1.0                    # 도중에 들어온 사람의 앱이 곡을 여는 데 걸릴 시간(더 걸리면 그만큼 건너뛰고 시작)
 NEXT_S = 2.5                    # 다음에 나올 곡이 이만큼 그대로면 상대에게 알림
+LIST_GAP_S = 1.5                # 대기열은 아무리 빨리 바꿔도 이만큼에 한 번만 알림(늘 마지막 모습으로)
+LIST_MAX, LIST_BYTES = 100, 30_000                          # 한 번에 알리는 곡 수와 크기. 칼리는 64KB가 넘는 말을 받으면 연결을 끊음. 나머지는 몇 곡인지만
 BLINK_S = 5.0                                                # 명단에서 사라졌다가 이 안에 돌아오면 나갔다고 안 함
 SMALL_MS, BIG_MS = 60, 700      # 이보다 어긋나면 조금씩 맞춤, 다시 맞춰 틂
 REOPEN_S = 45.0                 # 다시 연 곡이 이 안에 또 끊기면 그 곡은 그만둠
@@ -175,6 +178,8 @@ class Party:
         self._warmed: Optional[Track] = None
         self._next: tuple = (None, 0.0, True)                # 다음에 나올 곡, 그렇게 된 때, 알렸는지
         self._sound: Optional[asyncio.Task] = None
+        self._listed: Optional[dict] = None                  # 마지막으로 알린 대기열
+        self._list_new, self._list_at = True, 0.0            # 그 뒤로 바뀌었을 수 있음, 마지막으로 알린 때
 
     def _reset_guest(self) -> None:
         self.out: Optional[LocalPlayer] = getattr(self, "out", None)
@@ -185,6 +190,7 @@ class Party:
         self._ready = False
         self._me_paused = False
         self._warm: dict[str, Track] = {}                    # 만든 사람이 알려 준 다음 곡
+        self.theirs: Optional[dict] = None                   # 만든 사람의 대기열. 없음: 만든 사람의 앱이나 칼리가 옛것이라 다음 곡 하나만 앎
         self._wait = ""                                      # 마지막으로 화면에 알린 wait
         self._opening: Optional[asyncio.Task] = None
         self._diffs: deque = deque(maxlen=5)
@@ -239,7 +245,7 @@ class Party:
             song = self.song.public()
         nxt = self.next
         return {"role": self.role, "id": self.id, "host": self._face(self.host) if self.host else {}, "song": song, "note": self.note,
-                "members": [self._face(m) for m in self.members], "me_paused": self._me_paused, "wait": self.wait, "next": nxt.public() if nxt else None, "online": self._online,
+                "members": [self._face(m) for m in self.members], "me_paused": self._me_paused, "wait": self.wait, "next": nxt.public() if nxt else None, "list": self.theirs, "online": self._online,
                 "invites": [{**i, "from": self._face(i["from"])} for i in self.invites.values()], "supported": self.supported,
                 "asks": [self._face(p) for p in self.asks.values()], "asked": list(self.asked),
                 "wish": self.core.wishes.can, "wishes": self.core.wishes.public()}
@@ -393,6 +399,8 @@ class Party:
                 self._on_sync()
             elif kind == "party_next":
                 self._on_next(d.get("song") or {})
+            elif kind == "party_list" and self.song:
+                self._on_list(d)
         return True
 
     def _came_went(self) -> None:
@@ -582,6 +590,8 @@ class Party:
         if v is not self._voice:
             await self._tell_song(v)
             return
+        if self._list_new and now - self._list_at >= LIST_GAP_S:
+            await self._tell_list()
         if v.holding:
             if p.paused:
                 p.release(v, None)
@@ -611,8 +621,9 @@ class Party:
 
     async def _tell_song(self, v: Voice) -> None:
         self._voice, self._sent = v, None
-        self._next = (None, 0.0, True)                       # 새 곡을 알리면 받는 쪽의 다음 곡은 지워짐
+        self._next, self._warmed = (None, 0.0, True), None   # 새 곡을 알리면 받는 쪽의 다음 곡은 지워짐: 그 전에 알린 곡이어도 다시 알림
         self._bases.clear()
+        self._listed, self._list_new = None, True            # 받는 쪽은 나온 곡을 스스로 지우니, 맞는지 한 번 더 알림
         t, self.gen = v.track, self.gen + 1
         url = link_of(t)
         self._stale = not await self._send("song", gen=self.gen, start_ms=v.line.start_ms, speed=pack_speed(v.line.speed, v.line.keep_pitch),
@@ -650,6 +661,49 @@ class Party:
                 self._warmed = None
                 self._spawn(self._send("next", song=self._card(cur, link_of(cur))))
 
+    # ---- 내 대기열: 받는 사람들은 보기만 함
+    def queue_moved(self) -> None:
+        self._list_new = True
+
+    async def _tell_list(self) -> None:
+        """대기열이 바뀌었으면 알림. 다음 곡을 여는 동안에는 기다림(아직 앞 곡이 나오는데 다음 곡이 목록에서 먼저 사라지지 않게)."""
+        if "party_list" not in self.core.features or self.core.preparing:
+            return
+        self._list_new, new = False, self._my_list()
+        if new == self._listed:
+            return
+        self._list_at = time.monotonic()
+        if await self._send("list", **new):
+            self._listed = new
+        else:
+            self._list_new = True
+
+    def _my_list(self) -> dict:
+        """앞으로 나올 곡들. 내 PC 파일은 이름을 알리지 않고, 이어진 것끼리 몇 곡인지만."""
+        o = self.core.order
+        up = [o.queue[i] for i in dict.fromkeys(o.upcoming()) if i != o.index]
+        rows, size, more = [], 0, 0
+        for n, t in enumerate(up):
+            if t.kind != "web":
+                if rows and "own" in rows[-1]:
+                    last = rows[-1]
+                    last["own"], last["duration_ms"] = last["own"] + 1, last["duration_ms"] + t.duration_ms if last["duration_ms"] and t.duration_ms else 0
+                    continue
+                row = {"own": 1, "duration_ms": t.duration_ms}
+            else:
+                url = link_of(t)
+                row = {"title": t.title[:120], "artist": t.artist[:80], "duration_ms": t.duration_ms, "url": url}
+                if t.thumb and url and len(t.thumb) <= 500 and not media.video_id(url):     # 유튜브 커버는 링크만으로 앎
+                    row["thumb"] = t.thumb
+                if t.by_id:
+                    row["by"] = t.by_id
+            size += len(json.dumps(row)) + 2
+            if len(rows) == LIST_MAX or size > LIST_BYTES:
+                more = len(up) - n
+                break
+            rows.append(row)
+        return {"songs": rows, "more": more, "repeat": o.repeat}
+
     def _back(self) -> None:
         """끊겼다가 만든 사람으로 돌아옴. 그 사이 바뀐 것이 있으면 다시 알림."""
         self.core.video.back()
@@ -659,6 +713,7 @@ class Party:
         self._sent = None
         self._bases.clear()
         self._warmed, self._next = None, (None, 0.0, True)
+        self._listed, self._list_new = None, True
 
     # ---- 링크로 못 여는 곡: 내 앱이 소리를 만들어 보냄
     def _mind_sound(self, restart: bool = False) -> None:
@@ -820,6 +875,33 @@ class Party:
                 self._spawn(self._get_ready(t))
             self.changed()
 
+    def _on_list(self, d: dict) -> None:
+        me, rows = str(self.core.me.get("user_id") or ""), []
+        for r in [r for r in d.get("songs") or [] if isinstance(r, dict)][:LIST_MAX]:
+            ms = max(0, int(r.get("duration_ms") or 0))
+            if r.get("own"):
+                rows.append({"own": int(r["own"]), "duration_ms": ms})
+                continue
+            url, who = link_in(str(r.get("url") or ""), SITES), r.get("who") or {}      # 칼리도 거르지만 여기서도
+            rows.append({"kind": "web", "title": joined(str(r.get("title") or "제목 없음"))[:200], "artist": joined(str(r.get("artist") or ""))[:200], "duration_ms": ms,
+                         "page_url": url, "thumb": str(r.get("thumb") or ""), "by": str(who.get("name") or "")[:60], "mine": bool(me) and str(who.get("user_id") or "") == me})
+        new = {"songs": rows, "more": max(0, int(d.get("more") or 0)), "repeat": str(d.get("repeat") or "off")}
+        if new != self.theirs:
+            self.theirs = new
+            self.changed()
+
+    def _drop_played(self, t: Track) -> None:
+        """목록 맨 위의 곡이 나오기 시작함: 새 목록이 오기 전에 여기서 먼저 지움."""
+        rows = (self.theirs or {}).get("songs")
+        if not rows:
+            return
+        top = rows[0]
+        if top.get("own", 0) > 1 and t.kind == "stream":
+            rows = [{**top, "own": top["own"] - 1, "duration_ms": max(0, top["duration_ms"] - t.duration_ms)}, *rows[1:]]
+        elif "own" in top and t.kind == "stream" or t.kind == "web" and top.get("page_url") == t.page_url:
+            rows = rows[1:]
+        self.theirs = {**self.theirs, "songs": rows}
+
     @staticmethod
     async def _get_ready(t: Track) -> bool:
         lock = t.__dict__.setdefault("_lock", asyncio.Lock())     # 미리 찾는 중이면 그 답을 기다림(두 번 묻지 않게)
@@ -848,6 +930,7 @@ class Party:
             t.feed = Feed()
         speed, self.out.keep_pitch = unpack_speed(float(d.get("speed") or 1))
         self.song, self._line = t, (int(d.get("start_ms") or 0), speed, t.skips)
+        self._drop_played(t)
         self._diffs.clear()
         if self.out.voice:
             self.out.stop()

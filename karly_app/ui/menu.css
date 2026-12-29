@@ -23,3 +23,5 @@ li.ctx{background:var(--ink05)}.msg.ctx::before{content:"";position:absolute;ins
 .badge.by{color:var(--accent-text);max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#nav-queue.wish{color:var(--accent-text);font-weight:700}
 .room-wish{flex:none;align-self:flex-start;margin:2px 16px 6px;gap:7px}.room-wish[hidden]{display:none}.room-wish svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .more-save:has(#mp3-btn:not([hidden])):has(#watch-btn:not([hidden])){grid-auto-columns:minmax(min-content,1fr)}.more-save:has(#mp3-btn:not([hidden])):has(#watch-btn:not([hidden])) .more-do{padding:11px 0 9px;font-size:11px;letter-spacing:-.08em}
+/* 친구의 대기열: 친구 PC에만 있는 곡 */
+.theirs.pc .sw{background:color-mix(in srgb,var(--strong) 9%,var(--bg))!important;display:grid;place-items:center;color:var(--sub)}.theirs.pc .sw svg{width:55%;height:55%;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.theirs.pc .tl-title{color:var(--sub)}.theirs .badge.by{flex:none}.up-next:not(.list) .theirs .badge.by{display:none}/* 카드는 좁아서 제목이 먼저 */
