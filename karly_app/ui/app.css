@@ -88,7 +88,7 @@ body{display:flex;flex-direction:column}
 /* 커버 색이 은은하게 번지는 배경: 아주 작은 그림을 곡마다 한 번만 그려 늘린 것이라 레코드가 돌아도 다시 그리지 않음 */
 .main{position:relative}
 /* 목록의 끝이 재생바 앞에서 배경으로 스며듦. 맨 아래까지 봤거나, 뒤에 그림이나 빛이 있는 화면에서는 없음 */
-.main-wrap{position:relative;flex:1;min-width:0;display:flex}.list-end{position:absolute;left:0;right:10px;bottom:0;height:52px;background:var(--bg);-webkit-mask-image:linear-gradient(#0000,#000 96%);mask-image:linear-gradient(#0000,#000 96%);pointer-events:none;opacity:0;transition:opacity .16s}.list-end.on{opacity:1}:is(.over-image,.over-sky) .list-end,html[data-motion=off] .list-end:not(.on),.main-wrap:has(.sel-bar:not([hidden])) .list-end,body.vd-dock .list-end{display:none}
+.main-wrap{position:relative;flex:1;min-width:0;display:flex}.list-end{position:absolute;left:0;right:10px;bottom:0;height:52px;background:linear-gradient(transparent,var(--bg) 96%);pointer-events:none;opacity:0;transition:opacity .16s}.list-end.on{opacity:1}:is(.over-image,.over-sky) .list-end,html[data-motion=off] .list-end:not(.on),.main-wrap:has(.sel-bar:not([hidden])) .list-end,body.vd-dock .list-end{display:none}
 /* 커버의 색이 다음 곡 카드와 재생바 윗선에도 옅게 */
 .up-next:not(.line):not(.list) li:not(.none):not(.lift){background:color-mix(in srgb,var(--strong) 6.5%,transparent)}.up-next:not(.line):not(.list) li:not(.none):not(.lift):hover{background:color-mix(in srgb,var(--strong) 11%,transparent)}.up-next .tl-dur{color:var(--muted)}
 .glow{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
