@@ -3,43 +3,18 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  mac:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 14
-    strategy:
-      fail-fast: false
-      matrix: {os: [macos-15-intel, macos-15]}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with: {python-version: "3.13"}
-      - uses: actions/cache/restore@v6
-        with: {path: ff, key: "ffmpeg-${{ matrix.os }}-${{ hashFiles('packaging/build_ffmpeg_mac.sh') }}"}
-      - run: |
-          command -v ffmpeg || [ -d ff ] || brew install ffmpeg
-          export PATH="$PWD/ff:$PATH"
-          python -m pip install -q -r requirements.txt
-          defaults write com.apple.universalaccess reduceMotion -bool false || true
-          python try/ui.py shots 2>&1 | tail -40 || true
-          for f in shots/*.jpg; do echo "@@ $(basename "$f")"; base64 -i "$f" | fold -w 4000; echo "@@ end"; done
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: {name: "shots-${{ matrix.os }}", path: "shots/*.jpg"}
   windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env: {PYTHONUTF8: "1"}
+    strategy: {fail-fast: false, matrix: {part: [0, 1]}}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13"}
-      - shell: pwsh
+      - run: choco install ffmpeg -y --no-progress
+      - shell: bash
         run: |
           python -m pip install -q -r requirements.txt pillow
-          powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }"
-          python try/ui.py shots 2>&1 | Select-Object -Last 40
-      - shell: bash
-        run: for f in shots/*.jpg; do echo "@@ $(basename "$f")"; base64 -w 4000 "$f"; echo "@@ end"; done
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: {name: shots-windows, path: "shots/*.jpg"}
+          all=(edit pace covers login speaker quit look order fade along sound loudness hearts taste speed related plays days years find titles themes moods beside lyrics lyric_tongue fit library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video guest sing presence sturdy links parts wishes tools many theirs resume air; if ($LASTEXITCODE) { exit 1 }); L=(); for i in "${!all[@]}"; do [ $((i % 2)) = ${{ matrix.part }} ] && L+=("${all[$i]}"); done
+          python tests/run.py --again "${L[@]}"
