@@ -161,6 +161,59 @@ def record(w, page: str) -> str:
     return ", ".join(bad)
 
 
+def full(w, core, loop) -> bool:
+    """영상의 전체 화면(full.py): 켜면 화면에 꽉 차고, 끄면 들어가기 전의 자리와 최대화 그대로인지 거듭 봄."""
+    import logging
+    import time
+    log = logging.getLogger("karly")
+    win, good = sys.platform == "win32", True
+
+    def where() -> tuple:
+        if win:
+            import ctypes
+            r, h = (ctypes.c_long * 4)(), ctypes.c_void_p(int(w.native.Handle.ToInt64()))
+            ctypes.windll.user32.GetWindowRect(h, r)
+            return (*r, bool(ctypes.windll.user32.IsZoomed(h)))
+        f = w.native.frame()
+        return tuple(round(v) for v in (f.origin.x, f.origin.y, f.size.width, f.size.height))
+
+    def until(fn, sec: float) -> bool:
+        end = time.time() + sec
+        while time.time() < end:
+            if fn():
+                return True
+            time.sleep(0.05)
+        return False
+    fills = "[innerWidth, innerHeight, screen.width, screen.height, devicePixelRatio].join()"
+
+    def filled() -> bool:
+        a, b, x, y, _ = (float(v) for v in str(w.run_js(fills)).split(","))
+        return a >= x - 2 and b >= y * (0.998 if win else 0.93)
+    turn = lambda on: asyncio.run_coroutine_threadsafe(core.video_full(on), loop).result(15)
+    time.sleep(2.0)
+    for n in range(20 if win else 4):
+        if win and n in (8, 14):                            # 최대화한 채로도, 다시 보통으로도
+            w.maximize() if n == 8 else w.restore()
+            time.sleep(1.0)
+        before = where()
+        got, t = turn(True), time.time()
+        ok = bool(got["real"]) and until(filled, 6.0)
+        took, size = time.time() - t, w.run_js(fills)
+        time.sleep(0.15 if win else 1.5)
+        turn(False)
+        back = until(lambda: all(abs(a - b) <= 2 for a, b in zip(where(), before)), 6.0)
+        if win and n % 5 == 4:                              # 바로 이어 누르기: 끝에는 늘 제자리
+            for on in (True, False, True, True, False, False):
+                turn(on)
+            back = until(lambda: all(abs(a - b) <= 2 for a, b in zip(where(), before)), 6.0) and back
+        if not win:
+            time.sleep(1.5)
+        good = good and ok and back
+        log.info("전체 화면 %d: %s 꽉 참=%s(%.1f초, %s) 돌아옴=%s %s -> %s", n + 1, "GOOD" if ok and back else "BAD", ok, took, size, back, before, where())
+    log.info("전체 화면 결과: %s", "GOOD" if good else "BAD")
+    return good
+
+
 def beside(w, near, name: str, core, loop) -> bool:
     """이름이 name인 프로그램의 창을 디스코드로 치고 옆에 붙었다가, 20초 뒤에 뗌. 움직이고 재는 것은 밖에서(packaging/check_beside.py). 화면이 좁은 모양인지는 여기서."""
     import asyncio

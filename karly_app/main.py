@@ -59,6 +59,7 @@ def main() -> None:
     ap.add_argument("--bar-test", choices=("on", "off"), help=argparse.SUPPRESS)   # 배포 전 검사(Mac): 맨 위 줄이 앱의 색인지(on), 원래대로인지(off). 윈도우는 packaging/check_frame.py가 밖에서 봄
     ap.add_argument("--tray-test", action="store_true", help=argparse.SUPPRESS)    # 배포 전 검사(윈도우): 작업표시줄의 작은 플레이어와 메뉴를 열고 닫아 봄(packaging/check_frame.py가 켬)
     ap.add_argument("--drop-test", metavar="결과.txt", help=argparse.SUPPRESS)      # 배포 전 검사: 도구 화면에 파일을 끌어다 놓음(packaging/check_drop.py가 켬)
+    ap.add_argument("--full-test", action="store_true", help=argparse.SUPPRESS)      # 배포 전 검사: 창의 전체 화면을 거듭 켜고 꺼 봄
     ap.add_argument("--beside-test", metavar="이름", help=argparse.SUPPRESS)       # 배포 전 검사: 디스코드 대신 이 이름의 창 옆에 붙어 봄(packaging/check_beside.py가 켬)
     ap.add_argument("--ready-check", metavar="결과파일", help=argparse.SUPPRESS)   # 업데이트: 바꾸기 전에 새 앱이 도는지 봄(selftest보다 짧음)
     ap.add_argument("--swap", metavar="계획", help=argparse.SUPPRESS)              # 업데이트: 앱이 꺼지면 바꾸는 도우미(swap.py)
@@ -348,6 +349,16 @@ def main() -> None:
             quit_app()
         near_once = threading.Event()
         w.events.loaded += lambda: None if near_once.is_set() else (near_once.set(), threading.Thread(target=beside_test, daemon=True).start()) and None
+
+    if a.full_test:
+        def full_test() -> None:
+            from .selftest import full as look
+            try:
+                holder["code"] = 0 if look(w, core, loop) else 1
+            finally:
+                quit_app()
+        full_once = threading.Event()
+        w.events.loaded += lambda: None if full_once.is_set() else (full_once.set(), threading.Thread(target=full_test, daemon=True).start()) and None
 
     if a.drop_test:
         def drop_test() -> None:

@@ -93,6 +93,12 @@ jobs:
           }
           bar on true --bar-test on; bar off false --bar-test off; bar fail true --bar-test off --bar-fail
           [ -z "$bad" ] || { echo "bad:$bad"; exit 1; }
+      - name: full screen and back
+        timeout-minutes: 3
+        run: |
+          H="$PWD/full-test"; mkdir -p "$H/data"; echo '{"discord_start": false}' > "$H/data/settings.json"; code=0
+          KARLY_HOME="$H" "$(ls -d t/*/"Karly Music Player.app")/Contents/MacOS/Karly Music Player" --full-test || code=$?
+          grep -E "전체 화면|ERROR|Traceback" "$H/logs/karly.log"; grep -q "전체 화면 결과: GOOD" "$H/logs/karly.log" && [ $code = 0 ]; rm -rf "$H"
       - name: drop files on the tools screen, right-click
         timeout-minutes: 7
         run: |
@@ -189,6 +195,7 @@ jobs:
           & $py packaging\check_frame.py $dest "$PWD\screen.png"
           if ($LASTEXITCODE) { exit 1 }
           & $py packaging\check_beside.py "$dest\Karly Music Player.exe"; if ($LASTEXITCODE) { exit 1 }       # 디스코드 옆 좁은 창
+          & $py packaging\check_full.py "$dest\Karly Music Player.exe"; if ($LASTEXITCODE) { exit 1 }       # 영상의 전체 화면, 우리 줄과 원래 줄
           & $py packaging\check_drop.py "$dest\Karly Music Player.exe" "$PWD\screen-"; if ($LASTEXITCODE) { exit 1 }       # 도구에 끌어다 놓기, 우클릭
           # 앱 안의 "모두 지우고 닫기"는 설치 폴더까지 지워야 함
           $app = Start-Process -PassThru "$dest\Karly Music Player.exe" -ArgumentList "--wipe-test"
