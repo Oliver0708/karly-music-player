@@ -4,6 +4,8 @@
 - 혼자 볼 때는 플레이어가 가는 대로 시간표가 따라감. 같이 볼 때는 모두가 칼리 시계로 셈한 시간표를 따라감.
 - 같이 볼 때 시간표와 목록의 주인은 만든 사람의 앱. 손님은 부탁만 하고(party_want), 만든 사람 앱이 정해서 다시 알림.
 - 칼리는 번호와 시각만 전함. 목록은 어디에도 안 적고, 방이 끝나면 사라짐.
+- 같이 볼 때는 모두 첫 장면에서 멈춰 기다렸다가(primed) 만든 사람 앱이 정한 시각(START_S 뒤)에 한꺼번에 시작. 오래 걸리면 먼저 시작하고 늦은 사람은 따라옴.
+- 지금 곡의 영상이 커버 그림만 나오는 음원이면 뮤직비디오를 찾아 봄(mv.py). 다른 영상을 고를 수 있고, 막힌 영상이면 같은 노래의 다른 영상으로.
 - 처음 한 번 묻기 전에는(설정 video_ok) 유튜브에 아무것도 안 감. 로그인, 나이, 지역에 막힌 영상은 돌아가지 않고 못 본다고 말함.
 """
 from __future__ import annotations
@@ -14,20 +16,26 @@ import re
 import time
 from typing import Optional
 
-from . import media
+from . import media, mv
 from .media import Track
 from .titles import joined
 
 log = logging.getLogger("karly.video")
 ID = re.compile(r"[\w-]{11}", re.A)
 LIST_MAX, EACH_MAX = 20, 5          # 다음 영상: 방에, 한 사람이
-BEGIN_S = 10.0                      # 같이 볼 때 내 쪽이 광고 등으로 늦어도 이만큼 뒤에는 모두 시작
+WAIT_S, BEGIN_S = 6.0, 15.0         # 같이 볼 때 모두를 기다리는 시간. 광고가 나오는 사람이 있으면 조금 더
+OLD_S = 3.0                         # 준비를 알리지 않는 옛 앱은 이만큼만 기다림
+START_S = 1.5                       # 모두 준비되면 이만큼 뒤의 시각에 한꺼번에
+FIND_S, CHECK_S = 3.0, 2.5          # 뮤비 찾기: 이 안에 답이 없으면 원래 것, 틀기 전에 퍼가기가 되는지 보는 시간
+FROM_MS = 5000                      # 듣던 자리가 이보다 앞이면 처음부터
 NEXT_S = 5.0                        # 끝나고 다음 영상까지
 END_MS = 2000                       # 알려진 길이를 이만큼 넘기면 끝난 것(내 창이 내려가 있어도 이어지게)
 FAILS = 3                           # 이어서 이만큼 못 열면 멈춤
 LOOK_S = 12.0
 BLOCKED = "이 영상은 여기서 볼 수 없어요."
-GONE = {100: "지워졌거나 비공개인 영상이에요.", 101: "올린 사람이 다른 곳에서 못 보게 막은 영상이에요.", 150: "올린 사람이 다른 곳에서 못 보게 막은 영상이에요."}
+GONE = {100: "지워졌거나 비공개인 영상이에요.", 101: "올린 사람이 다른 곳에서 못 보게 막은 영상이에요.", 150: "올린 사람이 다른 곳에서 못 보게 막은 영상이에요.",
+        -1: "유튜브에 연결되지 않아요. 인터넷을 확인해 주세요.", 5: "플레이어가 이 영상을 못 열었어요. 다시 해 보기를 눌러 주세요.", 153: "유튜브가 이 앱을 알아보지 못했어요. 앱을 껐다 켠 뒤 다시 해 주세요."}
+NOT_NOW = "유튜브가 지금 이 영상을 안 틀어 줘요. 잠시 뒤 다시 해 보세요."
 NOT_ADDED = {"rate": "영상은 1분에 6개까지 넣을 수 있어요.", "bad": "넣을 수 없는 영상이에요."}
 
 
@@ -52,7 +60,8 @@ def look(vid: str) -> dict:
     with yt_dlp.YoutubeDL(opts) as ydl:
         i = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False, process=False) or {}
     return {"id": vid, "title": joined(str(i.get("title") or "")), "artist": joined(str(i.get("channel") or i.get("uploader") or "")), "ms": int((i.get("duration") or 0) * 1000),
-            "embed": i.get("playable_in_embed") is not False, "live": i.get("live_status") in ("is_live", "is_upcoming")}
+            "embed": i.get("playable_in_embed") is not False, "live": i.get("live_status") in ("is_live", "is_upcoming"),
+            "topic": str(i.get("channel") or i.get("uploader") or "").endswith("- Topic")}
 
 
 class Video:
@@ -66,6 +75,9 @@ class Video:
         self.shown = True                   # 창이 보이는지. 안 보이는 채로는 틀지 않음
         self._loop_task: Optional[asyncio.Task] = None
         self._adding: set = set()
+        self.picks = mv.Picks()
+        self._found: dict[str, list] = {}   # 곡마다 찾은 영상들(앱을 켠 동안)
+        self._find = 0
         self._clear()
 
     def _clear(self) -> None:
@@ -89,6 +101,13 @@ class Video:
         self.me_paused = False
         self._told = ""
         self._rest = False                  # 창이 내려가서 멈춘 것(혼자 볼 때)
+        self.primed = self.ad = False       # 같이 시작: 내 플레이어가 첫 장면에서 기다림, 광고가 나오는 중
+        self.live = self._asking = False    # 생방송, 길이를 물어보는 중
+        self.song: Optional[dict] = None    # 어느 노래의 영상인지(뮤비 찾기와 다른 영상)
+        self.kind = ""                      # 그 영상의 종류(뮤직비디오, 라이브 …)
+        self.say: Optional[dict] = None     # 한 줄 안내: from 듣던 자리부터, maybe 뮤비일 수 있는 것, switched 막혀서 바꿈
+        self._tried: list[str] = []
+        self._was = None                    # 영상을 켤 때 나오던 음악
 
     # ---------------------------------------------------------------- 상태
     @property
@@ -112,23 +131,37 @@ class Video:
     def mine(self) -> bool:
         return bool(self.video) and str(self.video.get("by") or "") == self.me
 
-    def pos(self) -> float:
-        now = time.monotonic()
+    def _raw(self) -> float:
+        """시간표의 자리. 한꺼번에 시작하기 전에는 0보다 작음(남은 시간)."""
         if self.guest and self._sync and self.playing:
             at = self.party.clock.to_local(float(self._sync.get("t0") or 0))
         elif self.playing:
             at = self.t0
         else:
             return self.out_ms
-        ms = max(0.0, (now - at) * 1000)
+        ms = (time.monotonic() - at) * 1000
         return min(ms, self.video["ms"]) if self.video and self.video["ms"] else ms
+
+    def pos(self) -> float:
+        return max(0.0, self._raw())
+
+    @property
+    def prime(self) -> bool:
+        """같이 볼 때 첫 장면에서 기다리는 중."""
+        return bool(self.party.role and self.video) and not self.begun and not self.over and not self.live
+
+    @property
+    def homing(self) -> bool:
+        """다음 영상이 없어서 음악으로 돌아가려고 세는 중."""
+        return self.at is not None and not self.party.role and not any(not i["bad"] for i in self.items)
 
     def public(self) -> dict:
         v = self.video
         face = lambda w: self.core._decorate_person(w) if w else {}
         return {"on": self.on, "ok": bool(self.core.settings.get("video_ok")), "supported": "party_video" in self.core.features,
                 "load": self.load, "jump": self.jump, "id": v["id"] if v else "", "song": self.track.public() if self.track else None, "who": face(v.get("who")) if v else {},
-                "playing": self.playing, "begun": self.begun, "pos_ms": round(self.pos()), "follow": bool(self.party.role) and self.begun, "together": bool(self.party.role),
+                "playing": self.playing, "begun": self.begun, "pos_ms": round(self._raw()), "follow": bool(self.party.role) and self.begun and not self.live, "prime": self.prime, "live": self.live,
+                "kind": self.kind, "alts": bool(self.song) and not self.guest, "say": self.say, "homing": self.homing, "together": bool(self.party.role),
                 "hosting": self.party.hosting, "can": self.can, "skip": not self.guest or self.mine, "free": self.free, "me_paused": self.me_paused, "shown": self.shown,
                 "items": [{**{k: i[k] for k in ("n", "id", "title", "ms", "bad")}, "who": face(i.get("who")), "mine": not self.guest or str((i.get("who") or {}).get("user_id") or i.get("by") or "") == self.me} for i in self.items],
                 "in_ms": None if self.at is None else max(0, round((self.at - time.monotonic()) * 1000)), "over": self.over, "note": self.note, "spot": self.spot}
@@ -137,7 +170,7 @@ class Video:
         """맨 아래 재생바와 작은 플레이어가 음악과 같은 모양으로 읽는 것."""
         p = self.core.player.state()
         moving = self.playing and not self.me_paused or bool(self.video) and not self.begun and not self.over and self.spot != "blocked"
-        return {**p, "playing": moving, "paused": not moving, "position_ms": round(self.pos()), "speed": 1.0, "error": "", "fading": False}
+        return {**p, "playing": moving, "paused": not moving, "position_ms": round(self.pos()), "lead_ms": max(0, round(-self._raw())), "speed": 1.0, "error": "", "fading": False}
 
     def changed(self) -> None:
         self.core.emit("video", self.public())
@@ -147,29 +180,168 @@ class Video:
     async def open(self, video: dict) -> dict:
         """영상을 바로 틂. 만든 사람이면 모두에게, 손님이면 목록에 넣는 것이 됨."""
         v = clean(video)
-        if not v:
-            return {"ok": False, "message": "유튜브 영상이 아니라서 볼 수 없어요."}
-        if self.guest:
+        if v and self.guest:
             return await self.add(v)
-        if self.core.together:
-            return {"ok": False, "message": "서버에서 재생하는 중이에요. 먼저 서버 재생을 끝내 주세요."}
-        if self.party.hosting and "party_video" not in self.core.features:
-            return {"ok": False, "message": "칼리 쪽을 새로 넣으면 같이 볼 수 있어요. 지금은 혼자 볼 때만 돼요."}
-        self.fails = 0
-        self._begin({**v, "by": self.me, "who": dict(self.core.me)})
+        why = self._cant(v)
+        if why:
+            return {"ok": False, "message": why}
+        self.fails, self._find = 0, self._find + 1
+        again = self.on and self.video and self.video["id"] == v["id"]      # 다시 해 보기: 어느 노래인지는 그대로
+        self._begin({**v, "by": self.me, "who": dict(self.core.me)}, song=self.song if again else None, kind=self.kind if again else "")
         return {"ok": True}
 
-    def _begin(self, v: dict) -> None:
+    def _cant(self, v: Optional[dict]) -> str:
+        if not v:
+            return "유튜브 영상이 아니라서 볼 수 없어요."
+        if self.core.together:
+            return "서버에서 재생하는 중이에요. 먼저 서버 재생을 끝내 주세요."
+        if self.party.hosting and "party_video" not in self.core.features:
+            return "칼리 쪽을 새로 넣으면 같이 볼 수 있어요. 지금은 혼자 볼 때만 돼요."
+        return ""
+
+    # ---------------------------------------------------------------- 곡에서 영상으로: 뮤비 찾기, 다른 영상, 듣던 자리
+    async def watch(self, song: dict, ok: bool = False) -> dict:
+        """곡 하나를 영상으로 봄. 커버 그림만 나오는 음원이면 뮤비를 찾아 봄. ok: 방금 '영상 보기'를 누름."""
+        v = clean(song)
+        if v and self.guest:
+            return await self.add(v)
+        why = self._cant(v)
+        if why:
+            return {"ok": False, "message": why}
+        song = {k: v[k] for k in ("id", "title", "artist", "ms")}
+        self._find += 1
+        turn = self._find
+        if not ok and not self.core.settings.get("video_ok"):               # 묻기 전에는 유튜브에 아무것도 안 물어봄
+            self.fails = 0
+            self._begin({**v, "by": self.me, "who": dict(self.core.me)}, song=song)
+            return {"ok": True}
+        self.core._busy("영상을 찾는 중…")
+        try:
+            best, kind, say = await self._best(song)
+        finally:
+            if turn == self._find:
+                self.core._busy("")
+        if turn != self._find or self._cant(v) or self.guest:                # 찾는 사이에 다른 것을 눌렀음
+            return {"ok": True}
+        if ok:
+            await self.core.save_settings({"video_ok": True})
+        self.fails = 0
+        self._begin({**best, "by": self.me, "who": dict(self.core.me)}, song=song, kind=kind, say=say)
+        return {"ok": True}
+
+    async def _best(self, song: dict) -> tuple[dict, str, Optional[dict]]:
+        """(틀 영상, 종류, 안내). 자신이 없거나 늦으면 원래 영상."""
+        was = self.picks.get(song)
+        if was:
+            return clean(was) or song, was["kind"], None
+        end = time.monotonic() + FIND_S
+        own = asyncio.ensure_future(asyncio.to_thread(look, song["id"]))
+        own.add_done_callback(lambda t: t.cancelled() or t.exception())
+        try:
+            top, rows = await asyncio.wait_for(self._alts(song), FIND_S)
+        except (Exception, asyncio.TimeoutError) as e:
+            log.info("video not searched: %s", type(e).__name__)
+            return song, "", None
+        mine = next((r["kind"] for r in rows if r["id"] == song["id"]), "")
+        if not mine:
+            try:
+                got = await asyncio.wait_for(asyncio.shield(own), max(0.05, end - time.monotonic()))
+                mine = mv.SOUND if got.get("topic") else mv.kind({"title": got["title"], "channel": got["artist"]})
+            except (Exception, asyncio.TimeoutError):
+                pass
+        others = [r for r in rows if r["id"] != song["id"]]
+        if mine != mv.SOUND or not others or others[0]["kind"] in (mv.SOUND, mv.OTHER) or top < mv.MAYBE:
+            return song, mine, None
+        if top < mv.SURE:
+            return song, mine, {"k": "maybe", "id": others[0]["id"]}
+        for r in [r for r in others if r["kind"] in (mv.MV, mv.PLAIN, mv.LIVE)][:2]:
+            if await self._embeds(r["id"]):
+                return r, r["kind"], None
+        return song, mine, None
+
+    async def _alts(self, song: dict) -> tuple[float, list[dict]]:
+        k = mv.song_key(song)
+        if k not in self._found:
+            self._found[k] = await asyncio.to_thread(mv.find, song)
+            self._found = dict(list(self._found.items())[-50:])
+        return self._found[k]
+
+    async def _embeds(self, vid: str) -> bool:
+        """퍼가기가 되는지. 대답이 늦으면 되는 것으로 보고 플레이어에게 맡김."""
+        try:
+            i = await asyncio.wait_for(asyncio.to_thread(look, vid), CHECK_S)
+            return bool(i["embed"]) and not i["live"]
+        except (Exception, asyncio.TimeoutError):
+            return True
+
+    async def alts(self) -> dict:
+        """'다른 영상'에 보일 것. 원래 영상도 들어 있음."""
+        song, v = self.song, self.video
+        if not song or not v or self.guest:
+            return {"ok": False, "message": "이 영상은 바꿀 수 없어요."}
+        try:
+            _, rows = await asyncio.wait_for(self._alts(song), LOOK_S)
+        except (Exception, asyncio.TimeoutError):
+            return {"ok": False, "message": "유튜브가 지금 대답하지 않아요. 잠시 뒤 다시 해 주세요."}
+        own = next((r for r in rows if r["id"] == song["id"]), {**song, "kind": self.kind if v["id"] == song["id"] else mv.SOUND})
+        rest = [r for r in rows if r["id"] != song["id"]]
+        now = next((r for r in rest if r["id"] == v["id"]), None) or ({**{k: v[k] for k in ("id", "title", "artist", "ms")}, "kind": self.kind} if v["id"] != song["id"] else None)
+        rows = ([now] if now else []) + [r for r in rest if not now or r["id"] != now["id"]]
+        return {"ok": True, "rows": [{**r, "on": r["id"] == v["id"]} for r in [*rows[:mv.SHOWN - 1], own]]}
+
+    async def pick(self, vid: str) -> dict:
+        """다른 영상 고르기. 이 노래는 다음에도 그 영상으로."""
+        got = await self.alts()
+        r = next((r for r in got.get("rows") or [] if r["id"] == vid), None)
+        if not r:
+            return {"ok": False, "message": got.get("message") or "그 영상을 다시 못 찾았어요."}
+        song = self.song
+        self.picks.put(song, r)
+        self.fails = 0
+        self._begin({**(clean(r) or song), "by": self.me, "who": dict(self.core.me)}, song=song, kind=r["kind"])
+        return {"ok": True}
+
+    def _heard_ms(self, vid: str) -> int:
+        """지금 곡이 바로 이 영상이면 듣던 자리. 같이 볼 때는 모두 처음부터."""
+        cur, p = self.core.current, self.core.player
+        if self.party.role or not cur or p.track is not cur or p.at_end or media.video_id(cur.page_url or "") != vid:
+            return 0
+        ms = int(p.position_ms)
+        return ms if ms >= FROM_MS and (not cur.duration_ms or ms < cur.duration_ms - FROM_MS) else 0
+
+    def _begin(self, v: dict, song: Optional[dict] = None, kind: str = "", say: Optional[dict] = None) -> None:
+        at = self._heard_ms(v["id"]) if not self.on or self.video and not self.begun and not self.over else 0      # 막 켤 때만
         self._enter()
         self.load, self.jump = self.load + 1, self.jump + 1
-        self.video, self.playing, self.begun, self.out_ms, self.over, self.at, self.note, self.spot, self._told = v, False, False, 0.0, False, None, "", "", ""
+        self.video, self.playing, self.begun, self.out_ms, self.over, self.at, self.note, self.spot, self._told = v, False, False, float(at), False, None, "", "", ""
+        self.song, self.kind, self.say, self.primed, self.ad, self.live, self._asking = song, kind, say or ({"k": "from", "ms": at} if at else None), False, False, False, False
+        if not say or say["k"] != "switched":
+            self._tried = []
         self.me_paused, self._asked_at, self._sync, self._sent, self._rest = False, time.monotonic(), None, None, False
         self.track = Track(title=v["title"], artist=v.get("artist") or "", duration_ms=v["ms"], kind="web", page_url=f"https://www.youtube.com/watch?v={v['id']}",
                            thumb=f"https://i.ytimg.com/vi/{v['id']}/hqdefault.jpg")
         if self.core.settings.get("video_ok"):
             self._spawn(self._cover(self.track))
+            if not v["ms"]:
+                self._spawn(self._know(v))
         if self.party.hosting:
             self._spawn(self._tell_video())
+        self._report()
+        self.changed()
+
+    async def _know(self, v: dict, dur: float = 0) -> None:
+        """길이를 모르는 영상: 생방송인지 봄. 생방송은 끝이 없고 사람마다 장면이 몇 초 다름."""
+        self._asking = True
+        got = await self._look(v["id"])
+        if self.video is not v:
+            return
+        self._asking = False
+        if got["ok"] and got["video"]["live"]:
+            self.live, self.jump = True, self.jump + 1
+            if self.party.hosting and not self.begun:
+                self._launch(0)
+        elif not v["ms"] and (got["ok"] and got["video"]["ms"] or dur):
+            v["ms"] = self.track.duration_ms = int(got["ok"] and got["video"]["ms"] or dur)
         self.changed()
 
     def _spawn(self, coro) -> asyncio.Task:
@@ -195,6 +367,7 @@ class Video:
         core._busy("")
         if not self.guest:
             pos = p.position_ms if p.track is core.current and not p.at_end else 0
+            self._was = core.current if p.playing and not p.paused else None
             p.stop()
             if core.current:
                 p.park(core.current, pos)
@@ -224,8 +397,21 @@ class Video:
         """화면의 '음악으로 돌아가기'. 손님은 방에서 나가야 끝남."""
         if self.guest:
             return {"ok": False, "message": "만든 사람이 음악으로 바꾸거나, 같이 보기에서 나가면 돼요."}
-        self.leave()
+        self._find += 1
+        await self._home(False)
         return {"ok": True}
+
+    async def _home(self, done: bool) -> None:
+        """음악으로 돌아감. 같은 영상이었으면 보던 자리에서, 다르면 멈췄던 자리에서. 켤 때 나오고 있었으면 바로 나옴. done: 다 봤으니 다음 곡부터."""
+        core, was, v, pos = self.core, self._was, self.video, self.pos()
+        cur, done = core.current, done or self.over
+        same = bool(cur and v) and media.video_id(cur.page_url or "") == v["id"]
+        self.leave()
+        if same and core.player.track is cur and not core.player.playing:
+            core.player.park(cur, 0 if done else int(pos))
+            core._player_changed()
+        if was is not None and was is cur and not core.together and not core.player.playing:
+            await (core._after_local(cur) if done else core.toggle())
 
     def party_over(self, guest: bool) -> None:
         """같이 보기가 끝남: 손님은 음악으로, 만든 사람은 보던 영상을 혼자 이어서 봄."""
@@ -254,6 +440,8 @@ class Video:
     async def play(self, on: bool, ms: Optional[float] = None) -> None:
         if not self.video:
             return
+        if self.live and not self.party.role:                             # 생방송: 자리는 안 셈
+            ms = 0
         if self.guest and (self.me_paused and on or not self.free):       # 나만 멈추고, 다시 누르면 지금 자리로
             self.me_paused = not on
             self.jump += 1
@@ -278,8 +466,9 @@ class Video:
             await self.play(not self.playing)
 
     async def seek(self, ms: float) -> None:
-        if not self.video or not self.can:
+        if not self.video or not self.can or self.live:
             return
+        self.say = None
         if self.guest:
             return await self._want("seek", ms=max(0, round(float(ms))))
         self._line(self.playing or not self.begun or self.over, ms)
@@ -290,6 +479,9 @@ class Video:
             if self.at is None and not self.mine:
                 return {"ok": False, "message": "영상은 만든 사람과 그 영상을 넣은 사람이 넘길 수 있어요."}
             await self._want("skip")
+            return {"ok": True}
+        if self.homing:
+            await self._home(True)
             return {"ok": True}
         if not self._next():
             return {"ok": False, "message": "다음에 볼 영상이 없어요."}
@@ -371,7 +563,7 @@ class Video:
         if got["ok"]:
             i = got["video"]
             if i["live"]:
-                return {"ok": False, "message": "생방송은 끝이 없어서 목록에 못 넣어요. 바로 보기만 돼요."}
+                return {"ok": False, "live": not self.guest, "message": "생방송은 끝이 없어서 목록에 못 넣어요." + ("" if self.guest else " 바로 볼 수는 있어요.")}
             if not i["embed"]:
                 return {"ok": False, "blocked": True, "id": v["id"], "message": GONE[150]}
             v = {**v, "title": i["title"] if i["title"] != "제목 없음" else v["title"], "artist": i["artist"] or v["artist"], "ms": i["ms"] or v["ms"]}
@@ -443,6 +635,8 @@ class Video:
         self.playing, self.begun, self.over, self.out_ms = False, True, True, float(self.video["ms"])
         self.jump += 1
         self._count_down()
+        if self.at is None and not self.party.role and self._was is not None and self._was is self.core.current and self.fails < FAILS:
+            self.at = time.monotonic() + NEXT_S             # 다음 영상이 없으면 음악으로
         self._told_next()
         self._spawn(self._tell_sync())
         self.changed()
@@ -454,16 +648,28 @@ class Video:
             return {"ok": False}
         ms = max(0.0, min(86400_000.0, float(ms)))
         solo = not self.party.role
-        if dur and not v["ms"] and 0 < dur < 86400_000:
-            v["ms"] = self.track.duration_ms = int(dur)
-        if what in ("at", "moving"):                        # 나오는 중. 혼자면 시간표가 플레이어를 따라감
+        if dur and not v["ms"] and not self.live and not self._asking and 0 < dur < 86400_000:
+            self._spawn(self._know(v, dur))
+            self._asking = True
+        if what in ("primed", "ad"):                        # 같이 시작하려고 첫 장면에서 기다림, 그 앞의 광고
+            if self.prime:
+                self.primed, self.ad = what == "primed" or self.primed, what == "ad"
+                self._report()
+                self.changed()
+        elif what in ("at", "moving") and self.prime:
+            pass
+        elif what in ("at", "moving"):                      # 나오는 중. 혼자면 시간표가 플레이어를 따라감
             if self.spot != "ready":
                 self.spot = "ready"
                 self.note, self.fails = "", 0
             if self.guest or not solo and self.begun:
                 self._report()
                 return {"ok": True}
-            if jump == self.jump and (not self.begun or not self.playing or abs(self.pos() - ms) > 400):
+            if self.live:
+                if jump == self.jump and not self.playing:
+                    self.playing, self.begun, self.over, self.t0 = True, True, False, time.monotonic()
+                    self.changed()
+            elif jump == self.jump and (not self.begun or not self.playing or abs(self.pos() - ms) > 400):
                 self.playing, self.begun, self.over, self.t0 = True, True, False, time.monotonic() - ms / 1000
                 self._spawn(self._tell_sync())
                 self.changed()
@@ -507,11 +713,49 @@ class Video:
                 self.note = "영상 세 개를 이어서 열지 못해서 멈췄어요. 인터넷을 확인하고 다시 눌러 주세요."
                 self.fails = 0
             self._told_next()
+        if code in (101, 150) and not (self.guest and self.party.role) and not (self.fails == 0 and self.items):
+            self._spawn(self._instead(self.video))
         self.changed()
+
+    async def _instead(self, v: dict) -> None:
+        """퍼가기가 막혔다고 할 때: 정말 막힌 것이면 같은 노래의 다른 영상으로(두 번까지), 아니면 지금 안 되는 것이라고 말함."""
+        got = await self._look(v["id"])
+        if self.video is not v or self.spot != "blocked":
+            return
+        if got["ok"] and got["video"]["embed"]:             # 영상은 되는데 유튜브가 안 틀어 줌(사람인지 묻는 때 등)
+            self.note = NOT_NOW + (" 5초 뒤 다음 영상으로 넘어가요." if self.at is not None else "")
+            return self.changed()
+        song = self.song
+        if not song or len(self._tried) >= 2:
+            return
+        try:
+            _, rows = await asyncio.wait_for(self._alts(song), LOOK_S)
+        except (Exception, asyncio.TimeoutError):
+            return
+        self._tried.append(v["id"])
+        for r in [r for r in [*rows, {**song, "kind": mv.SOUND}] if r["id"] not in self._tried and r["kind"] != mv.OTHER][:3]:
+            fine = await self._embeds(r["id"])
+            if self.video is not v or self.spot != "blocked":
+                return
+            if fine:
+                self.fails = 0
+                return self._begin({**(clean(r) or song), "by": self.me, "who": dict(self.core.me)}, song=song, kind=r["kind"], say={"k": "switched", "kind": r["kind"], "id": self._tried[0]})
+
+    def _launch(self, lead: float) -> None:
+        """모두 한꺼번에 시작: lead초 뒤가 첫 장면."""
+        self.playing, self.begun, self.over, self.out_ms, self.t0, self.jump = True, True, False, 0.0, time.monotonic() + lead, self.jump + 1
+        self._told_next()
+        self._spawn(self._tell_sync())
+        self.changed()
+
+    def _waiting(self, age: float) -> list[dict]:
+        """아직 첫 장면을 못 연 친구. 준비를 안 알리는 사람은 옛 앱으로 보고 조금만 기다림."""
+        return [m for m in self.party.members if m.get("state") == "in" and str(m.get("user_id")) != self.me and (m.get("report") in ("opening", "catching") or not m.get("report") and age < OLD_S)]
 
     def _report(self) -> None:
         """손님: 내가 잘 따라가고 있는지 만든 사람에게."""
-        s = "paused" if self.me_paused or not self.shown else self.spot if self.spot in ("catching", "blocked") else "ready"
+        s = "paused" if self.me_paused or not self.shown else self.spot if self.spot == "blocked" else ("ready" if self.primed else "catching" if self.ad else "opening") if self.prime \
+            else self.spot if self.spot == "catching" else "ready"
         if self.guest and self.video and s != self._told:
             self._told = s
             self._spawn(self.party._send("state", gen=self.wire, state=s))
@@ -567,9 +811,18 @@ class Video:
             return
         now = time.monotonic()
         if self.at is not None and now >= self.at:
-            self._next()
-        elif self.party.hosting and not self.begun and not self.over and now - self._asked_at > BEGIN_S:
-            self._line(True, 0)                             # 내 쪽이 늦음(광고, 창이 내려가 있음): 먼저 시작하고 나는 뒤에 따라감
+            if self.homing:
+                self.at = None
+                self._spawn(self._home(True))
+            else:
+                self._next()
+        elif self.party.hosting and self.prime:
+            age, late = now - self._asked_at, self._waiting(now - self._asked_at)
+            slow = self.ad or not self.shown or any(m.get("report") == "catching" for m in late)
+            if self.primed and not late:
+                self._launch(START_S if any(m.get("state") == "in" and str(m.get("user_id")) != self.me for m in self.party.members) else .1)
+            elif age > (BEGIN_S if slow or not self.primed else WAIT_S):      # 늦은 사람(나일 수도)은 뒤에 따라옴
+                self._launch(START_S)
         elif self.playing and self.party.hosting:
             if self.video["ms"] and (now - self.t0) * 1000 > self.video["ms"] + END_MS:
                 self._ended()
@@ -640,13 +893,14 @@ class Video:
         self._sync, was = d, (self.playing, self.begun)
         self.playing, self.out_ms = d.get("playing") is True, max(0.0, float(d.get("out_ms") or 0))
         self.begun = self.begun or self.playing or self.out_ms > 0
+        self._report()
         end = self.video["ms"] if self.video else 0
         self.over = not self.playing and bool(end) and self.out_ms >= end
         if self.playing:
             self.over = False
-        if was == (self.playing, self.begun) and self.playing and abs(self.pos() - self._was_pos()) < 200:
+        if was == (self.playing, self.begun) and self.playing and abs(self._raw() - self._was_pos()) < 200:
             return
-        self._mark = (time.monotonic(), self.pos())
+        self._mark = (time.monotonic(), self._raw())
         self.jump += 1
         self.changed()
 

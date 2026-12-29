@@ -665,6 +665,7 @@ class Core:
         self._cover_wait.clear()
         self._cover_miss.clear()
         await asyncio.to_thread(self.images.clear, cur.cover if cur else "")
+        self.video.picks.clear()                            # 곡마다 골라 둔 영상
         for t in self.queue:
             if t.cover and not self.images.path_of(t.cover):
                 t.cover = ""                                # 목록에는 작은 커버가 다시 오고, 큰 커버는 곡이 나올 때 다시 받음
@@ -2733,6 +2734,20 @@ class Core:
     async def video_open(self, video: dict) -> dict:
         self.sing.leave()
         return await self.video.open(video)
+
+    async def video_watch(self, song: dict, ok: bool = False) -> dict:
+        self.sing.leave()
+        return await self.video.watch(song, ok is True)
+
+    async def video_alts(self) -> dict:
+        return await self.video.alts()
+
+    async def video_pick(self, id: str) -> dict:
+        return await self.video.pick(str(id))
+
+    def video_quiet(self) -> dict:
+        self.video.say = None
+        return {"ok": True}
 
     async def video_close(self) -> dict:
         return await self.video.close()
