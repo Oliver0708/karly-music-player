@@ -38,7 +38,7 @@ const MENU = (() => {
     const id = n.dataset.mid, m = roomList().flatMap((r) => r.messages).find((x) => String(x.id) === id) || S.snap.chat?.messages.find((x) => String(x.id) === id); if (!m) return [];
     const acts = [...n.querySelectorAll(".acts button")].map((b) => ({...same(b), k: b.dataset.k, bad: ["drop", "report"].includes(b.dataset.k), ...(b.dataset.k === "report" ? {icon: "flag"} : {})})), pick = (k) => acts.filter((a) => a.k === k);
     const text = m.deleted ? "" : plain(m.text), url = !m.deleted && !m.songs && (m.text || "").match(/https:\/\/[^\s<>"']{4,500}/)?.[0];
-    return [...pick("reply"), ...pick("emo"), text ? {text: "글 복사", icon: "copy", go: async () => { if (await copyText(text)) toast("글을 복사했어요.", "", null, "copy"); }} : null, url ? {text: "링크 복사", icon: "link", go: async () => { if (await copyText(url)) toast("링크를 복사했어요.", "", null, "copy"); }} : null, null, ...pick("drop"), ...pick("report")].filter((x, i, a) => x || i === a.length - pick("drop").length - pick("report").length - 1);
+    return [...pick("reply"), ...pick("emo"), ...pick("edit"), text ? {text: "글 복사", icon: "copy", go: async () => { if (await copyText(text)) toast("글을 복사했어요.", "", null, "copy"); }} : null, url ? {text: "링크 복사", icon: "link", go: async () => { if (await copyText(url)) toast("링크를 복사했어요.", "", null, "copy"); }} : null, null, ...pick("drop"), ...pick("report")].filter((x, i, a) => x || i === a.length - pick("drop").length - pick("report").length - 1);
   }
   function fieldItems(f) {                                    // 글 칸
     const some = f.selectionStart !== f.selectionEnd, does = (c) => () => { f.focus({preventScroll: true}); document.execCommand(c); };

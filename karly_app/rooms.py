@@ -22,7 +22,8 @@ MARK_NO = {                                                  # 이모지, 지우
     "too_fast": "너무 빨라요. 잠깐 뒤에 해 주세요.",
     "too_many": "이 글에는 이모지를 더 남길 수 없어요.",
     "muted": "채팅이 잠시 막혀 있어요.",
-    "not_yours": "내가 쓴 글만 지울 수 있어요.",
+    "not_yours": "내가 쓴 글만 고치거나 지울 수 있어요.",
+    "too_many_edits": "이 글은 여러 번 고쳐서 더는 못 고쳐요.",
 }
 
 
@@ -37,6 +38,7 @@ class Rooms:
         self.core = core
         self.on = False
         self.marks = False                                   # 칼리 쪽이 이모지, 답장, 지우기를 아는지
+        self.edits = False                                   # 내가 쓴 글 고치기를 아는지(0.2.8의 접속구부터)
         self.muted_until: Optional[int] = None
         self.lines = 0
         self.data: dict[str, dict] = {}                      # 서버 번호(또는 party) -> {messages, people, emojis}
@@ -69,7 +71,7 @@ class Rooms:
     def public(self) -> dict:
         ids = [PARTY] if self.core.party.role else []
         ids += [g["id"] for g in self.core.guilds] if self.on else []
-        return {"on": self.on, "marks": self.marks, "muted_until": self.muted_until, "rooms": [self._room(k) for k in ids]}
+        return {"on": self.on, "marks": self.marks, "edits": self.edits, "muted_until": self.muted_until, "rooms": [self._room(k) for k in ids]}
 
     def changed(self) -> None:
         self.core.emit("rooms", self.public())
@@ -90,6 +92,7 @@ class Rooms:
     def online(self) -> None:
         self.on = "rooms" in self.core.features
         self.marks = self.on and "chat_marks" in self.core.features
+        self.edits = self.marks and "chat_edit" in self.core.features
         self.changed()
 
     def sync(self, *keys: str) -> None:
@@ -107,7 +110,7 @@ class Rooms:
                                        "asks": bool(self.core.settings.get("party_asks")), "video": True, **({} if songs is None else {"songs": songs})})
 
     def forget(self) -> None:
-        self.on, self.marks, self.data, self.muted_until = False, False, {}, None
+        self.on, self.marks, self.edits, self.data, self.muted_until = False, False, False, {}, None
         self.changed()
 
     def party_ended(self) -> None:
@@ -146,7 +149,7 @@ class Rooms:
             return False                                     # 옛 접속구: core의 옛 채팅이 받음
         elif kind == "chat":
             self._take(PARTY if d.get("party_id") else str(d.get("guild_id")), d)
-        elif kind in ("chat_marks", "chat_deleted", "chat_state", "chat_mark_no"):
+        elif kind in ("chat_marks", "chat_deleted", "chat_edited", "chat_state", "chat_mark_no"):
             self._changed_msgs(kind, PARTY if d.get("party_id") else str(d.get("guild_id")), d)
         elif kind == "chat_muted" or kind == "chat_denied" and d.get("reason") == "muted":
             self.muted_until = d.get("until")
@@ -179,9 +182,9 @@ class Rooms:
             if was and not m["reply"].get("gone") and not m["reply"].get("text"):      # 칼리는 글을 10분만 기억함: 내가 받아 둔 글로
                 m["reply"]["text"] = short(was["text"])
         self._put_marks(m, d)
-        songs, ask = cards.find(m["text"]), core.settings.get("link_previews")
-        if songs:
-            m["songs"] = [{"url": url, "raw": raw, "title": "", "artist": "", "wait": True} for raw, url in songs]
+        if d.get("edits"):
+            m["edits"] = int(d["edits"])
+        songs, ask = self._songs(m), core.settings.get("link_previews")
         if key == PARTY and core.wishes.got(m):              # 만든 사람이 신청곡에 한 대답: 그 카드가 바뀌고, 글로는 안 보임
             return core.chimer.got(m)
         if songs and not ask:                                # 미리보기를 끔: 아무 데도 안 물음. 신청곡만 글에 적힌 이름으로, 커버 없이
@@ -200,6 +203,13 @@ class Rooms:
             asyncio.ensure_future(self._cards(key, m))
             return
         self._peek(m)
+
+    @staticmethod
+    def _songs(m: dict) -> list:
+        songs = cards.find(m["text"])
+        if songs:
+            m["songs"] = [{"url": url, "raw": raw, "title": "", "artist": "", "wait": True} for raw, url in songs]
+        return songs
 
     def _peek(self, m: dict) -> None:
         """곡이 아닌 링크의 제목 미리보기(전과 같음)."""
@@ -220,8 +230,11 @@ class Rooms:
 
     async def _cards(self, key: str, m: dict) -> None:
         """제목을 물어서 카드를 채움. 못 찾은 곡은 카드를 거두고 전처럼 링크로. 신청곡은 글에 적힌 이름으로라도 남음."""
-        found = await asyncio.gather(*(self.core.cards.look(s["url"]) for s in m["songs"]))
-        if m.get("deleted") or not m.get("songs"):
+        songs = m.get("songs")
+        if not songs:                                        # 묻기도 전에 지웠거나 고침
+            return
+        found = await asyncio.gather(*(self.core.cards.look(s["url"]) for s in songs))
+        if m.get("deleted") or m.get("songs") is not songs:  # 물어보는 사이에 지웠거나 고침
             return
         rows = [{**s, **c, "wait": False} if c else None for s, c in zip(m["songs"], found)]
         if m.get("wish") and rows[0] is None:
@@ -268,11 +281,42 @@ class Rooms:
                 out.append(m)
         return out
 
+    def _rewrite(self, key: str, mid, d: dict) -> list[dict]:
+        """고친 글: 글과 카드, 미리보기를 새로. 그 글에 단 답장 위의 글도. 늦게 온 옛 소식은 버림."""
+        m, n, core = self._find(key, mid), int(d.get("edits") or 0), self.core
+        if not m or m.get("deleted") or n <= m.get("edits", 0):
+            return []
+        m["edits"] = n
+        text = d.get("text")
+        if text is None:                                     # 끊긴 사이에 고쳤는데 칼리도 이제 그 글을 모름(10분만 기억함)
+            m["lost"] = True
+            return [m]
+        for k in ("preview", "songs", "say", "wish", "lost"):      # 신청곡을 고치면 신청은 거둔 것이고, 보통 글이 됨
+            m.pop(k, None)
+        core.wishes.gone([mid])
+        m["text"] = text
+        core._decorate_msg(m)
+        core._cache_msg_emojis(m)
+        if core.settings.get("link_previews"):
+            if self._songs(m):
+                asyncio.ensure_future(self._cards(key, m))
+            else:
+                self._peek(m)
+        self._say(m)
+        rows = [m]
+        for x in self.data[key]["messages"]:
+            if (x.get("reply") or {}).get("id") == mid and not x["reply"].get("gone"):
+                x["reply"] = {**x["reply"], "text": short(text)}
+                rows.append(x)
+        return rows
+
     def _changed_msgs(self, kind: str, key: str, d: dict) -> None:
         if key == PARTY and d.get("party_id") != self.core.party.id:
             return
         if kind == "chat_deleted":
             return self._set(key, self._wipe(key, d.get("id")))
+        if kind == "chat_edited":
+            return self._set(key, self._rewrite(key, d.get("id"), d))
         if kind == "chat_marks":
             m = self._find(key, d.get("id"))
             return self._set(key, [m] if m and self._put_marks(m, d) else [])
@@ -282,6 +326,8 @@ class Rooms:
                 m = self._find(key, x.get("id"))
                 if m and x.get("marks") != [{k: y[k] for k in ("e", "n", "me")} for y in m.get("marks", ())] and self._put_marks(m, x):
                     rows.append(m)
+            for x in d.get("edited") or []:
+                rows += self._rewrite(key, x.get("id"), x)
             for i in d.get("old") or []:
                 m = self._find(key, i)
                 if m and not m.get("old"):
@@ -292,6 +338,10 @@ class Rooms:
         if why == "too_old" and m:                           # 칼리가 이제 모르는 글: 버튼을 없앰
             m["old"] = True
             self._set(key, [m])
+        if d.get("edit"):                                    # 고치던 칸을 다시 쓸 수 있게
+            self.core.emit("edit_no", {"room": key, "id": d.get("id")})
+            if why == "same":
+                return
         if why == "muted":
             self.muted_until = d.get("until")
             self.changed()
@@ -330,6 +380,19 @@ class Rooms:
 
     async def delete(self, room: str, msg_id: int) -> dict:
         return await self._mark(room, {"type": "chat_delete", "id": int(msg_id)})
+
+    async def edit(self, room: str, msg_id: int, text: str) -> dict:
+        """내가 쓴 글 고치기. 화면은 칼리의 대답이 와야 바뀜."""
+        text, m = (text or "").strip(), self._find(str(room), int(msg_id))
+        if not self.edits or not m or not m["mine"] or m.get("deleted") or m.get("old") or m.get("wish"):
+            return {"ok": False, "message": "지금은 이 글을 고칠 수 없어요."}
+        if not text:
+            return {"ok": False, "message": "빈 글로는 고칠 수 없어요. 없애려면 지우기를 눌러 주세요."}
+        if len(text) > 500:
+            return {"ok": False, "message": "500자까지 쓸 수 있어요."}
+        if text == m["text"]:
+            return {"ok": True, "same": True}
+        return await self._mark(room, {"type": "chat_edit", "id": int(msg_id), "text": text})
 
     async def _mark(self, room: str, msg: dict) -> dict:
         where = self._where(str(room))

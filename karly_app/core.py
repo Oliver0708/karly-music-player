@@ -2599,7 +2599,7 @@ class Core:
 
     async def _preview(self, m: dict, link: str) -> None:
         p = await self.previewer.preview(link)
-        if p and not m.get("deleted"):           # 받는 사이에 지운 글이면 버림
+        if p and not m.get("deleted") and link in m["text"]:      # 받는 사이에 지웠거나 링크를 고쳤으면 버림
             m["preview"] = p
             self.emit("chat_preview", {"id": m["id"], "preview": p})
 
@@ -2655,6 +2655,9 @@ class Core:
 
     async def room_react(self, room: str, msg_id: int, emoji: str, on: bool = True) -> dict:
         return await self.rooms.react(str(room), msg_id, emoji, on)
+
+    async def room_edit(self, room: str, msg_id: int, text: str) -> dict:
+        return await self.rooms.edit(str(room), msg_id, text)
 
     async def room_delete(self, room: str, msg_id: int) -> dict:
         return await self.rooms.delete(str(room), msg_id)

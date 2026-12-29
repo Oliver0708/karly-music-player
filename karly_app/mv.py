@@ -18,7 +18,7 @@ ROWS, SHOWN, KEEP = 8, 4, 500
 MV, LIVE, LYRIC, OTHER, SOUND, PLAIN = "뮤직비디오", "라이브", "가사 영상", "다른 판", "음원", "영상"
 IS_MV = re.compile(r"m\s*/?\s*v\b|music\s*video|official\s*video|뮤직\s*비디오|뮤비|オフィシャル", re.I)
 STILL = re.compile(r"lyric|가사|audio|음원|visuali[sz]er|歌詞", re.I)
-SHORT = re.compile(r"teaser|티저|예고|shorts?\b|behind|비하인드|making|메이킹|performance|안무|dance\s*practice|reaction|리액션|cover|커버|노래방|karaoke|직캠|fancam", re.I)
+SHORT = re.compile(r"teaser|티저|예고|shorts?\b|behind|비하인드|making|메이킹|performance|안무|dance\s*practice|reaction|리액션|cover|커버|choreograph|studio\s*choom|be\s*original|엠카운트다운|m\s*countdown|뮤직뱅크|음악중심|인기가요|inkigayo|노래방|karaoke|직캠|fancam", re.I)
 
 
 def kind(e: dict) -> str:
@@ -39,9 +39,11 @@ def score(e: dict, song: dict, rank: int) -> float:
     every, name, who = key(t + " " + w), key(song.get("title") or ""), key(song.get("artist") or "")
     if not name or name not in every:
         return -9.0                                         # 제목이 없으면 다른 노래
-    s = -0.3 * rank + (2.0 if who and who in every else -1.5)
+    names = {who, key(re.sub(r"\([^)]*\)", " ", song.get("artist") or ""))} - {""}      # "(여자)아이들"은 "아이들"로도
+    s = -0.3 * rank + (2.0 if any(n in every for n in names if n == who or len(n) > 1) else -1.5)
     s += {MV: 3.0, PLAIN: 0.0, LIVE: -1.5, LYRIC: -2.5, OTHER: -4.0, SOUND: -6.0}[kind(e)]
-    s += 1.5 if e.get("channel_is_verified") or re.search("official|vevo", w, re.I) else 0.0
+    if e.get("channel_is_verified") or re.search("official|vevo", w, re.I):
+        s += 3.0 if any(len(n) > 1 and n in key(w) for n in names) and kind(e) == PLAIN else 1.5      # 가수가 직접 올린 것은 MV라고 안 적기도 함
     long, own = float(e.get("duration") or 0), (song.get("ms") or 0) / 1000
     if long and own and not 0.75 <= long / own <= 1.8:      # 뮤비는 앞뒤 이야기로 조금 길 수 있음
         s -= 3.0
