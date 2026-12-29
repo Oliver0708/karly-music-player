@@ -21,7 +21,8 @@ PIECE_S, STEP_S = 8.0, 2.0
 SAME_S = 0.13                       # 자리가 이만큼 안에서 같으면 같은 자리
 LEAST = 5                           # 이어진 토막이 이만큼은 같은 자리를 가리켜야 믿음(16초)
 AGREE = 0.75                        # 음원의 토막 가운데 믿을 자리에 놓인 것이 이만큼은 되어야 같은 녹음
-ALIKE = 0.3                         # 닮은 정도의 바닥
+ALIKE = 0.3                         # 닮은 정도의 바닥. 진짜 노래로 재니 다른 노래끼리는 0.12를 넘지 않음
+SAME = 0.6                          # 믿을 자리에 놓인 토막들의 가운데 값. 같은 녹음은 0.9 위(압축이 달라도), 다시 녹음한 것이나 반주는 0.3에서 0.6
 LINES = 0.85                        # 가사 줄 가운데 소리로 확인된 것이 이만큼은 되어야 씀. 나머지는 앞뒤 줄로 짐작하거나 뺌
 MAX_MS = 12 * 60_000                # 이보다 긴 것은 풀지 않음
 READ_S = 90
@@ -165,7 +166,8 @@ def fit(lines: list, song, video) -> Optional[list]:
     if len(heard) < LEAST or not ways or len(ways) > 6:
         return None
     part = min(1.0, len(video) / len(song))                 # 짧게 자른 영상이면 그만큼만 있으면 됨
-    if part < 0.4 or sum(like >= ALIKE and any(abs(at - o) <= SAME_S for o in ways) for _, at, like in heard) < AGREE * part * len(heard):
+    there = sorted(like for _, at, like in heard if like >= ALIKE and any(abs(at - o) <= SAME_S for o in ways))
+    if part < 0.4 or len(there) < AGREE * part * len(heard) or there[len(there) // 2] < SAME:
         return None
     out = [[ms, words, o] for (ms, words), o in zip(lines, seats(lines, ways, song, video))]
     sung, sure = sum(bool(x[1]) for x in out), sum(bool(x[1]) and x[2] is not None for x in out)

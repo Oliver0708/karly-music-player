@@ -1,0 +1,22 @@
+// 곡 메뉴(점 세 개): 첫 단과 두 칸, 닫힌 칸이 말해 주는 것, 화면 파일에 빠진 기능이 없는지
+const assert = require("assert"), D = require("./dom.js")("S,renderMore,soundSum,morePart,openMore,ACTIONS,handle"), {S, node, Node, ctx} = D; let n = 0; const ok = (name, c, d) => { assert(c, `${name} ${JSON.stringify(d)}`); n++; };
+const html = require("./page.js")("index.html"), menu = html.slice(html.indexOf('id="more-panel"'), html.indexOf('id="out-panel"')), first = menu.replace(/<div class="more-body"[\s\S]*?\n  <\/div><\/div>/g, "");
+for (const id of ["fav-btn", "mp3-btn", "stop-btn", "watch-btn", "more-beside", "more-out", "m-related", "m-lyrics", "more-ly-big", "more-ly-find", "more-sync", "m-skip_sponsors", "m-even", "speed", "speed-normal", "m-keep_pitch"]) ok("그대로 있는 기능", menu.includes(`id="${id}"`) && html.split(`id="${id}"`).length === 2, id);
+ok("플레이리스트에 담기", menu.includes('data-act="open_pl"')); ok("첫 단에는 스위치 하나와 막대 없음", (first.match(/type="checkbox"/g) || []).length === 1 && !first.includes('type="range"')); ok("긴 설명은 설정에", !menu.includes("LRCLIB") && html.includes("LRCLIB") && html.includes("SponsorBlock"));
+const heads = ["ly", "so"].map((k) => { const h = new Node("button"); h.dataset.part = k; h.dataset.act = "more_part"; return h; }), real = ctx.document.querySelectorAll; ctx.document.querySelectorAll = (s) => s.startsWith(".more-head") ? heads : real(s); const shown = () => ["ly", "so"].filter((k) => !node(`more-${k}`).hidden).join();
+D.morePart(""); ok("처음엔 다 닫힘", shown() === "", shown()); D.ACTIONS.more_part(heads[0]); ok("가사", shown() === "ly" && heads[0].getAttribute("aria-expanded") === "true"); D.ACTIONS.more_part(heads[1]); ok("한 번에 하나만", shown() === "so" && heads[0].getAttribute("aria-expanded") === "false", shown()); D.ACTIONS.more_part(heads[1]); ok("한 번 더 누르면 닫힘", shown() === "", shown());
+const t = {id: "1", kind: "web", title: "곡", page_url: "https://www.youtube.com/watch?v=abcdefghijk"}, base = () => { S.snap = {settings: {lyrics: true, keep_pitch: true}, app: {}, player: {speed: 1}, queue: [t], index: 0, lyrics: {state: "ok", offset_ms: 0}, playlists: [], favorites: []}; };
+const ly = () => node("more-ly-sum").textContent, so = () => node("more-so-sum").textContent; base(); D.renderMore(); ok("평소에는 조용히", ly() === "" && so() === "", [ly(), so()]);
+S.snap.lyrics.offset_ms = 500; S.snap.player.speed = 1.25; D.renderMore(); ok("바꾼 것은 닫혀 있어도 보임", ly() === "싱크 +0.5초" && so() === "1.25배", [ly(), so()]); S.snap.lyrics.picked = true; Object.assign(S.snap.settings, {even: true, keep_pitch: false, skip_sponsors: true}); D.renderMore(); ok("여럿", ly() === "싱크 +0.5초, 직접 고른 가사" && so() === "1.25배, 음정 따라감, 크기 맞춤, 광고 넘김", [ly(), so()]);
+S.snap.settings.lyrics = false; D.renderMore(); ok("가사를 끔", ly() === "꺼 둠"); base(); S.speedPick = 1.5; D.renderMore(); ok("끄는 동안에도", so() === "1.5배"); S.speedPick = null;
+S.mp3 = {busy: true, text: "40%"}; D.renderMore(); ok("저장하는 동안", node("mp3-t").textContent === "그만두기" && !node("mp3-say").hidden && node("mp3-say").textContent === "40%"); S.mp3 = null; D.renderMore(); ok("끝나면", node("mp3-t").textContent === "MP3" && node("mp3-say").hidden);
+// 소리 크기 맞추기: 켜고 끄는 대로 곡 옆의 글이 바로 따라감. 플레이어가 말하는 지금의 크기(even_db)는 한 박자 늦으므로 그것을 믿지 않음(0.2.3에서 거꾸로 보이던 것)
+const said = () => node("np-badges").textContent;
+t.fmt = "OPUS"; S.snap = {settings: {even: false, lyrics: true}, app: {}, player: {playing: true, paused: false, position_ms: 0, speed: 1}, access: {open: true}, conn: {state: "online"}, video: {}, me: {}, guilds: [], library: {state: "login", karly: {favorites: [], playlists: [], history: [], picks: {items: []}, genres: []}, pc: {favorites: [], playlists: []}, recent: [], mine: {top: [], genres: []}},
+  party: {members: []}, chat: {messages: [], listeners: [], emojis: []}, rooms: [], together: null, version: "0", queue: [t], index: 0, next: [], order: 1, update: {}, presence: "off", lyrics: {}};
+for (const db of [-5.2, 0]) for (const on of [true, false, true, false]) {
+  S.snap.player.even_db = on ? 0 : db; D.handle({kind: "settings", data: {...S.snap.settings, even: on}});                    // 막 눌렀을 때: 크기는 아직 옛것
+  const want = on ? "소리 크기 맞춤" : "원음 그대로 재생 중"; ok(`${on ? "켜면" : "끄면"} 바로 (맞춤 ${db})`, said().includes(want), said());
+  S.snap.player = {...S.snap.player, even_db: on ? db : 0}; D.handle({kind: "player", data: S.snap.player}); ok("그 뒤에도 그대로", said().includes(want), said());
+}
+console.log(`곡 메뉴 시험 ${n}개 통과`);
