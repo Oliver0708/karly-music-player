@@ -400,14 +400,14 @@ wire("wheel", (e) => {
 // ---- 목록의 줄 옮기기. 줄을 새로 그리기 전에 보이던 자리를 적어 두었다가(shot), 새로 그린 줄을 거기에서 제자리로 보냄(land). 보이는 줄만
 const seenRows = (list) => { const m = $("main"), a = list.getBoundingClientRect().top - m.getBoundingClientRect().top; return [-a - 60, -a + m.clientHeight + 60]; };      // 목록 안의 자리로 [위, 아래]
 function shot(list, key) {
-  const old = new Map(); for (const li of list.children) { const k = key(li); if (!k) continue; const [[x, vx], [y, vy]] = moved(li); (old.get(k) || old.set(k, []).get(k)).push({y: li.offsetTop + y, x, vx, vy, li}); }
+  const old = new Map(); for (const li of list.children) { const k = key(li); if (!k) continue; const [[x, vx], [y, vy]] = moved(li); (old.get(k) || old.set(k, []).get(k)).push({y: li.offsetTop + y, x, vx, vy, li, left: li.offsetLeft, wide: li.offsetWidth}); }
   return old;
 }
 function land(list, key, old, o) {
   const [top, bottom] = seenRows(list), mine = [...list.children].filter((li) => old.has(key(li))).map((li) => ({li, y: li.offsetTop}));
   for (const {li, y} of mine) {                                                   // 같은 곡이 두 번 있으면 가까운 것끼리
     const from = old.get(key(li)); if (!from.length) continue; const f = from.reduce((a, b) => Math.abs(b.y - y) < Math.abs(a.y - y) ? b : a); from.splice(from.indexOf(f), 1);
-    const dy = f.y - y; if (Math.abs(dy) < .5 && Math.abs(f.x) < .5 || (y > bottom || y < top) && (f.y > bottom || f.y < top)) continue;
+    const dy = f.y - y; if (Math.abs(dy) < .5 && Math.abs(f.x + (f.left - li.offsetLeft || 0)) < .5 || (y > bottom || y < top) && (f.y > bottom || f.y < top)) continue;
     o(li, dy, f);
   }
 }
@@ -454,9 +454,9 @@ const G = {d: null,
 
 // ---- 곡 빼기, 되돌리기, 섞기: 남은 줄이 새 자리로 미끄러지고, 뺀 줄은 왼쪽으로 빠지고, 돌아온 줄은 왼쪽에서 들어옴
 function slip(list, key, k) {
-  const drops = k.why === "drop", had = new Set(k.old.keys()), base = drops ? {r: .34, z: .9} : {r: .5, z: .86}; let n = 0; const [top, bottom] = seenRows(list), rows = [...list.children].filter((li) => key(li)); for (const li of rows) if (li.offsetTop + li.offsetHeight > top && li.offsetTop < bottom && !had.has(key(li))) { mv(li, "opacity").set(0).to(1, {r: .3, wait: 50}); if (drops) mv(li, "translate").set([-26, 0]).to(0, {r: .36, z: .85, wait: 40}); }
-  land(list, key, k.old, (li, dy, f) => { const far = !drops && (f.y > bottom || f.y < top); if (far) mv(li, "opacity").set(0).to(1, {r: .3}); mv(li, "translate").set([0, far ? clamp(dy, -150, 150) : dy]).to(0, {...base, wait: Math.min(n++, 8) * 9}); });
-  if (!drops) return; for (const left of k.old.values()) for (const f of left) { if (f.y > bottom || f.y < top) continue; const g = f.li; for (const a of ["data-at", "data-song"]) g.removeAttribute(a); still(g); g.className = "bye-row"; g.setAttribute("aria-hidden", "true"); g.style.top = `${f.y}px`; list.append(g); mv(g, "translate").to([-26, 0], {r: .3}); mv(g, "opacity").to(0, {r: .18, done: () => g.remove()}); }
+  const drops = k.why === "drop", cards = list.classList.contains("covers"), had = new Set(k.old.keys()), base = drops ? {r: .34, z: .9} : {r: .5, z: .86}; let n = 0; const [top, bottom] = seenRows(list), rows = [...list.children].filter((li) => key(li)); for (const li of rows) if (li.offsetTop + li.offsetHeight > top && li.offsetTop < bottom && !had.has(key(li))) { mv(li, "opacity").set(0).to(1, {r: .3, wait: 50}); if (drops) mv(li, "translate").set([-26, 0]).to(0, {r: .36, z: .85, wait: 40}); }
+  land(list, key, k.old, (li, dy, f) => { const far = !drops && (f.y > bottom || f.y < top); if (far) mv(li, "opacity").set(0).to(1, {r: .3}); mv(li, "translate").set([cards ? f.left - li.offsetLeft : 0, far ? clamp(dy, -150, 150) : dy]).to(0, {...base, wait: Math.min(n++, 8) * 9}); });
+  if (!drops) return; for (const left of k.old.values()) for (const f of left) { if (f.y > bottom || f.y < top) continue; const g = f.li; for (const a of ["data-at", "data-song"]) g.removeAttribute(a); still(g); g.className = cards ? "song bye-row" : "bye-row"; g.setAttribute("aria-hidden", "true"); g.style.top = `${f.y}px`; if (cards) { g.style.left = `${f.left}px`; g.style.width = `${f.wide}px`; g.style.right = "auto"; } list.append(g); mv(g, "translate").to([-26, 0], {r: .3}); mv(g, "opacity").to(0, {r: .18, done: () => g.remove()}); }
 }
 const songKey = (li) => li.dataset?.song || "", L = {                              // 음악 고르기의 목록들. 뺐거나 되돌린 바로 뒤에만
   shot(box) { if (Date.now() - (API.gone || 0) > 3000 || !on("drop")) return null; return [...box.querySelectorAll(".track-list")].map((l) => shot(l, songKey)); },
@@ -512,18 +512,18 @@ function turnOff() { const t = turner; if (!t) return; if (t.matches?.(":active"
 fix.fold = () => { paneStop(); for (const n of moves()) if (n) still(n); if (S.snap) applyPanels(true); };
 
 // ---- 카드와 목록을 바꿀 때: 곡마다 커버가 옛 자리에서 새 자리로 가며 크기가 맞춰지고, 글은 따라가며 나타남. 화면에 보이는 줄만. 도중에 또 누르면 보이던 자리에서 이어짐
-const songOfRow = (li) => li.dataset.id || li.dataset.sel || li.dataset.song, rowsIn = (box) => { const o = box.getBoundingClientRect(), m = $("main").getBoundingClientRect(), t = Math.max(m.top, box.id === "up-list" ? o.top : m.top), b = Math.min(m.bottom, box.id === "up-list" ? o.bottom : m.bottom), out = [];
+const songOfRow = (li) => li.dataset.id || li.dataset.sel || li.dataset.group || li.dataset.song, rowsIn = (box) => { const o = box.getBoundingClientRect(), m = $("main").getBoundingClientRect(), t = Math.max(m.top, box.id === "up-list" ? o.top : m.top), b = Math.min(m.bottom, box.id === "up-list" ? o.bottom : m.bottom), out = [];
   for (const li of box.querySelectorAll("li")) { if (!songOfRow(li) || !li.offsetParent) continue; const r = li.getBoundingClientRect(); if (r.top > b) break; if (r.bottom > t) out.push(li); if (out.length >= 40) break; } return out; };
 const center = (n) => { const r = n.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width]; };
 function shapes(box) { let was = null; if (on("shape")) guard("shape", () => { was = new Map(); for (const li of rowsIn(box)) { const sw = li.querySelector(".sw"), t = li.querySelector(".tl-main"); if (sw && t) { const k = songOfRow(li), r = t.getBoundingClientRect(); (was.get(k) || was.set(k, []).get(k)).push([center(sw), [r.left, r.top]]); } } }); return was; }
 function shaped(box, was) {
   if (!was) return; play("shape", () => { hush(600); rowsIn(box).forEach((li, i) => {
     still(li); const sw = li.querySelector(".sw"), t = li.querySelector(".tl-main"), old = was.get(songOfRow(li))?.shift(), o = {r: .36, z: .9, wait: Math.min(i, 12) * 8}; if (!sw || !t) return;
-    const rest = [t, li.querySelector(".tl-dur"), li.querySelector(".ago")].filter((n) => n?.offsetParent); for (const n of rest) mv(n, "opacity").set(0).to(1, {r: .3, wait: 90 + o.wait}); if (!old) { mv(sw, "opacity").set(0).to(1, {r: .3, wait: 60 + o.wait}); return; }
+    const rest = [t, li.querySelector(".tl-dur"), li.querySelector(".ago"), li.querySelector(".rank"), li.querySelector(".row-acts")].filter((n) => n?.offsetParent); for (const n of rest) mv(n, "opacity").set(0).to(1, {r: .3, wait: 90 + o.wait}); if (!old) { mv(sw, "opacity").set(0).to(1, {r: .3, wait: 60 + o.wait}); return; }
     const a = center(sw), r = t.getBoundingClientRect(); mv(sw, "translate").set([old[0][0] - a[0], old[0][1] - a[1]]).to(0, o); if (a[2]) mv(sw, "scale").set(old[0][2] / a[2]).to(1, o); mv(t, "translate").set([(old[1][0] - r.left) * .6, (old[1][1] - r.top) * .6]).to(0, o);
   }); });
 }
-fix.shape = () => { for (const n of document.querySelectorAll("#up-list :is(.sw,.tl-main,.tl-dur), #pick-body :is(.sw,.tl-main,.tl-dur,.ago)")) still(n); };
+fix.shape = () => { for (const n of document.querySelectorAll("#up-list :is(.sw,.tl-main,.tl-dur), #pick-body :is(.sw,.tl-main,.tl-dur,.ago,.rank,.row-acts)")) still(n); };
 // 맨 위로 올라가기: 멀면 거의 다 가서 미끄러짐. 휠을 굴리거나 누르면 그 자리에서 멈춤
 let going = null; const halt = () => { if (going) { const a = going; going = null; end(a, false); } };
 function glideTop(m, to) { halt(); const H = m.clientHeight || 600, d = m.scrollTop - to; if (Math.abs(d) < 2) { m.scrollTop = to; return; } const from = to + clamp(d, -H * 1.2, H * 1.2); m.scrollTop = from; going = tween([from, 0], to, .5, 1, (y) => { m.scrollTop = y; }, () => { going = null; }); }

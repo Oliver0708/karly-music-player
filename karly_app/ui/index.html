@@ -174,14 +174,14 @@
     <!-- 음악 고르기: 즐겨찾기, 플레이리스트, 최근, 추천곡, 장르 -->
     <section class="view" id="view-pick" hidden>
       <div class="view-head"><h2>음악 고르기</h2>
-        <div class="view-pick" id="recent-look" hidden><button class="btn ghost small" id="sel-btn" aria-pressed="false" title="여러 곡 고르기 (Ctrl+A로 모두)">선택</button><span class="up-look" role="group" aria-label="보는 모양"><button type="button" data-look="covers" aria-label="카드로 보기" title="카드로 보기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="o"><rect x="3.8" y="5" width="7" height="6" rx="1.5"/><rect x="13.2" y="5" width="7" height="6" rx="1.5"/><rect x="3.8" y="13.4" width="7" height="6" rx="1.5"/><rect x="13.2" y="13.4" width="7" height="6" rx="1.5"/></g></svg></button><button type="button" data-look="list" aria-label="목록으로 보기" title="목록으로 보기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="M9 6.5h11M9 12h11M9 17.5h11"/></g><g class="k"><circle cx="4.8" cy="6.5" r="1.4"/><circle cx="4.8" cy="12" r="1.4"/><circle cx="4.8" cy="17.5" r="1.4"/></g></svg></button></span></div></div>
+        <div class="view-pick" id="pick-look"><button class="btn ghost small" id="sel-btn" aria-pressed="false" title="여러 곡 고르기 (Ctrl+A로 모두)">선택</button><span class="up-look" role="group" aria-label="보는 모양"><button type="button" data-look="covers" aria-label="카드로 보기" title="카드로 보기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="o"><rect x="3.8" y="5" width="7" height="6" rx="1.5"/><rect x="13.2" y="5" width="7" height="6" rx="1.5"/><rect x="3.8" y="13.4" width="7" height="6" rx="1.5"/><rect x="13.2" y="13.4" width="7" height="6" rx="1.5"/></g></svg></button><button type="button" data-look="list" aria-label="목록으로 보기" title="목록으로 보기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="M9 6.5h11M9 12h11M9 17.5h11"/></g><g class="k"><circle cx="4.8" cy="6.5" r="1.4"/><circle cx="4.8" cy="12" r="1.4"/><circle cx="4.8" cy="17.5" r="1.4"/></g></svg></button></span></div></div>
       <div class="seg pick-tabs" id="pick-tabs" role="group" aria-label="목록 고르기">
         <button data-pick="fav">즐겨찾기</button><button data-pick="pl">플레이리스트</button><button data-pick="recent">최근</button><button data-pick="today">추천곡</button><button data-pick="genre">장르</button><button data-pick="chart">인기차트</button>
       </div>
       <p class="muted small" id="pick-note"></p>
       <div id="pick-body"></div>
       <div class="sel-bar" id="sel-bar" role="toolbar" aria-label="고른 곡에 할 일" hidden><b id="sel-n" role="status"></b><button class="btn ghost small" data-sel="all"></button><button class="btn ghost small" data-sel="end">취소</button><span class="sel-gap"></span>
-        <button class="btn ghost small" data-sel="fav">즐겨찾기</button><button class="btn ghost small" data-sel="pl">플레이리스트에 추가</button><button class="btn danger-ghost small" data-sel="remove">제거</button></div>
+        <button class="btn ghost small" data-sel="queue">대기열에 추가</button><button class="btn ghost small" data-sel="fav">즐겨찾기</button><button class="btn ghost small" data-sel="pl" title="플레이리스트에 추가">플레이리스트</button><button class="btn danger-ghost small" data-sel="remove" title="Delete 키로도 돼요">제거</button></div>
     </section>
 
     <!-- 대기열 -->
@@ -197,7 +197,7 @@
       <ol class="track-list wish-list" id="queue-wish" aria-label="신청곡" hidden></ol>
       <ol class="track-list" id="queue-list"></ol>
       <div class="sel-bar" id="q-sel-bar" role="toolbar" aria-label="고른 곡에 할 일" hidden><b id="q-sel-n" role="status"></b><button class="btn ghost small" data-sel="all"></button><button class="btn ghost small" data-sel="end">취소</button><span class="sel-gap"></span>
-        <button class="btn ghost small" data-sel="next">다음에 듣기</button><button class="btn ghost small" data-sel="pl">플레이리스트에 추가</button><button class="btn danger-ghost small" data-sel="remove">빼기</button></div>
+        <button class="btn ghost small" data-sel="next">다음에 듣기</button><button class="btn ghost small" data-sel="pl">플레이리스트에 추가</button><button class="btn danger-ghost small" data-sel="remove" title="Delete 키로도 돼요">빼기</button></div>
     </section>
 
     <!-- 내 기록: 최근 7일, 30일, 올해에 들은 시간, 곡, 가수 -->

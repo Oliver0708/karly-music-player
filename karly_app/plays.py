@@ -261,6 +261,36 @@ class Plays:
         self._book = None
         return False
 
+    def take_out(self, op: str, urls: list[str]) -> Optional[dict[str, int]]:
+        """여러 곡을 remove처럼 뺌. 저장은 한 번. 되돌릴 때 쓸 {곡: 그때까지의 횟수}. 저장이 안 되면 그대로 두고 None."""
+        gone = {}
+        for i in map(song_id, urls):
+            r = self.rows.get(i)
+            if r and i not in gone and (r["n"] if op == "top_remove" else not r["out"]):
+                gone[i] = r["n"]
+                r.update({"n": 0} if op == "top_remove" else {"out": True})
+        if not gone or self.save():
+            return gone
+        self._give_back(op, gone)
+        return None
+
+    def _give_back(self, op: str, gone: dict[str, int]) -> None:
+        for i, n in gone.items():
+            if i in self.rows:                              # 그사이 또 들었으면 그 횟수에 더함
+                self.rows[i].update({"n": self.rows[i]["n"] + n} if op == "top_remove" else {"out": False})
+        self._book = None
+
+    def put_back(self, op: str, gone: dict[str, int]) -> bool:
+        """take_out으로 뺀 곡을 되돌림."""
+        old = {i: dict(self.rows[i]) for i in gone if i in self.rows}
+        self._give_back(op, gone)
+        if self.save():
+            return True
+        for i, r in old.items():
+            self.rows[i].update(r)
+        self._book = None
+        return False
+
     # ---- 장르
     def unknown(self) -> Optional[dict]:
         """장르를 물어볼 곡 하나: 많이 들은 것부터."""

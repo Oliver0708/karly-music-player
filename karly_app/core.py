@@ -86,6 +86,7 @@ GENRE_REST_S, GENRE_REST_MAX_S = 600, 6 * 3600        # 장르 서비스가 안 
 FIND_JOBS, FIND_KEEP, FIND_KEEP_S = 2, 20, 600        # 검색 화면: 한 번에 묻는 수, 방금 찾은 검색어를 기억하는 수와 시간
 BULK_GAP_S = .5              # 여러 곡을 칼리의 목록에 담을 때 한 곡마다 쉬는 시간(칼리는 10초에 30번까지 받고, 한 목록은 20곡까지)
 LIB_BULK = 200               # 한 번에 고르는 곡 수
+GO_OUT = ("recent_remove", "top_remove", "genre_remove", "fav_remove", "pl_remove")      # 여러 곡 빼기. 앞의 셋은 이 PC에서 바로 끝남
 LIB_SONGS = 500              # 한 번에 대기열에 넣는 곡 수
 LIB_COVERS = 60              # 그 가운데 큰 커버를 미리 받는 곡. 나머지는 보일 때 작은 것을, 나올 때 큰 것을 받음
 NEXT_WAIT_S = 0.6            # 대기열을 잇달아 바꾸는 동안에는 마지막 것만 알림
@@ -93,13 +94,14 @@ OPEN_FAILS = 3               # 잇달아 이만큼 못 열면 멈춤
 AGAIN_MS = 30_000            # 끊긴 곡을 새 주소로 다시 연 뒤 이만큼은 더 나와야 또 다시 열어 봄(끝없이 되풀이하지 않게)
 COVER_JOBS, COVER_ASK, COVER_WAIT = 3, 60, 200     # 목록 커버: 한 번에 받는 수, 화면이 한 번에 묻는 수, 기다리는 줄
 COVER_REST_S = 600           # 커버가 없던 곡은 이만큼 다시 찾지 않음
-LOOK_KEYS = ("bg_mode", "bg_color", "bg_blur", "sky", "sky_clock", "side_open", "aside_open", "ticker", "rooms_open", "room_order", "up_split", "up_look",
+LOOK_KEYS = ("bg_mode", "bg_color", "bg_blur", "sky", "sky_clock", "side_open", "aside_open", "ticker", "rooms_open", "room_order", "up_split", "up_look", "recent_view", "pick_cards",
              "accent", "now_shape", "motion", "title_size", "lyric_size", "app_icon", "chat_tip", "own_bar", "share_way", "menu", "tabs", "parts_off", "chat_side", "fine", "motion_off", "moods")    # 화면 모양만 바꾸는 설정
-LOOK_CHOICES = {"now_shape": ("record", "square", "cover"), "up_look": ("cards", "list"), "motion": ("off", "normal", "more"),
+LOOK_CHOICES = {"now_shape": ("record", "square", "cover"), "up_look": ("cards", "list"), "recent_view": ("list", "covers"), "motion": ("off", "normal", "more"),
                 "title_size": ("s", "m", "l", "xl"), "lyric_size": ("s", "m", "l", "xl"), "app_icon": ("violet", "pink", "bright"),
                 "share_way": ("link", "room", "pick"), "chat_side": ("right", "left", "off"), "moods": (True, False),
                 "sky": ("dawn", "haze", "noon", "late", "blue", "lights", "night", "midnight", "small", "before"), "sky_clock": (True, False)}      # sky: ui/sky.js의 이름들
-MENUS = {"menu": ("now", "find", "pick", "queue", "mine", "library", "tools"), "tabs": ("fav", "pl", "recent", "today", "genre", "chart"), "parts_off": ("next", "today")}      # 옮기고 숨길 수 있는 것의 이름. ui/app.js의 MENUS와 같음
+MENUS = {"menu": ("now", "find", "pick", "queue", "mine", "library", "tools"), "tabs": ("fav", "pl", "recent", "today", "genre", "chart"), "parts_off": ("next", "today"),
+         "pick_cards": ("fav", "pl", "pl_in", "today", "genre", "genre_in", "chart")}      # 옮기고 숨길 수 있는 것, 카드로 볼 수 있는 자리의 이름. ui/app.js의 MENUS와 같음
 # 세밀하게(설정 fine)의 이름과 범위. 화면(ui/app.js의 FINE, FINE_PICK)과 같음. 처음 값과 다른 것만 적어서, 나중에 처음 값이 좋아지면 안 건드린 사람도 따라감
 FINE = {"r": (0, 200, 100), "row": (40, 64, 48), "bw": (0, 2.5, 1), "glow": (0, 150, 100), "speed": (0.5, 2, 1), "spring": (0, 150, None), "turn": (4, 30, 9)}
 FINE_PICK = {"vinyl": ("accent", "cover"), "groove": ("fine", "wide", "smooth"), "bars": ("round", "dots"), "nb": ("4", "5")}
@@ -158,7 +160,9 @@ class Core:
         self._readying: Optional[Track] = None     # 겹치려고 미리 주소를 찾는 중인 다음 곡
         self._early: Optional[Track] = None        # 앞 곡이 시작되자마자 주소를 찾아 둔 연관 곡
         self._not_ready: Optional[Track] = None    # 미리 찾지 못한 곡(겹치지 않고 보통대로 넘어감)
-        self._bulk = False                         # 여러 곡을 목록에 담는 중
+        self._bulk = False                         # 여러 곡을 목록에 담거나 빼는 중
+        self._gone: Optional[tuple] = None         # 목록에서 마지막에 뺀 것: (번호, 되돌리는 일)
+        self._gone_no = 0
         self._favs: list[dict] = []                # 하트를 누르고 칼리의 대답을 기다리는 곡
         self.recent = related.Recent()             # 내가 들은 링크 곡(연관 재생이 최근 곡을 빼려고)
         self.plays = Plays(self.recent.rows)       # 들은 횟수와 장르
@@ -1795,24 +1799,117 @@ class Core:
         artist, title = song["artist"], song["title"]
         return {"url": song["url"], "title": (f"{artist} - {title}" if artist and artist.casefold() not in title.casefold() and op.endswith("_add") else title)[:100]}
 
-    async def lib_undo(self) -> dict:
-        """최근 목록에서 마지막에 뺀 곡을 되돌림."""
-        ok = self.recent.undo()
+    async def lib_undo(self, no: int = 0) -> dict:
+        """목록에서 마지막에 뺀 곡을 되돌림. no: 뺄 때 받은 번호(그 뒤에 또 뺐으면 엉뚱한 곡을 되돌리지 않음). 없으면 최근 목록의 것."""
+        if no and (not self._gone or self._gone[0] != no):
+            return {"ok": False, "message": "그 뒤에 다른 곡을 빼서, 이제는 되돌리지 못해요."}
+        if no and self._bulk:
+            return {"ok": False, "message": "아직 담는 중이에요. 끝난 뒤에 다시 해 주세요."}
+        back, self._gone = self._gone if no else None, None
+        try:
+            left, why, end = await back[1]() if back else (0 if self.recent.undo() else -1, "", False)
+        except ValueError as e:                             # 그사이 플레이리스트를 지움
+            left, why, end = -1, str(e), False
+        except OSError:
+            self.pc_lists = PCLists()
+            left, why, end = -1, "저장하지 못했어요. 디스크 공간을 확인해 주세요.", False
         self._lib_changed()
-        return {"ok": ok, "message": "되돌렸어요." if ok else "되돌리지 못했어요."}
+        if left:
+            return {"ok": False, "message": f"{left}곡은 되돌리지 못했어요. {why}".strip() if left > 0 else f"되돌리지 못했어요. {why}".strip()}
+        return {"ok": True, "message": "되돌렸어요. 뺐던 곡은 목록 맨 끝에 있어요." if end else "되돌렸어요."}
+
+    async def _take_out(self, op: str, songs: list, where: str, pl: str) -> dict:
+        """여러 곡을 목록에서 뺌. 되돌릴 일을 적어 두고 그 번호(undo)를 돌려줌. n: 뺀 수, left: 못 뺀 수와 그 까닭(why)."""
+        bad = "저장하지 못했어요. 디스크 공간을 확인해 주세요."
+        urls, n, left, why = [s["url"] for s in songs if "url" in s], len(songs), 0, ""
+        if op == "recent_remove":
+            n = len(self.recent.rows)
+            if not self.recent.remove(*urls):
+                return {"ok": False, "message": bad}
+            n -= len(self.recent.rows)
+
+            async def back():
+                return 0 if self.recent.undo() else -1, "", False
+        elif op in ("top_remove", "genre_remove"):
+            gone = self.plays.take_out(op, urls)
+            if gone is None:
+                return {"ok": False, "message": bad}
+            n = len(gone)
+
+            async def back():
+                return (0, "", False) if self.plays.put_back(op, gone) else (-1, bad, False)
+        else:
+            here, there, rest = [], [], []
+            both, data = op == "fav_remove" and not where, self.remote.data
+            try:
+                if both or where == "pc":
+                    here = self.pc_lists.take_out(songs, pl)
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            except OSError:
+                self.pc_lists = PCLists()                   # 저장이 안 됐으면 저장돼 있던 모습으로
+                return {"ok": False, "message": bad}
+            if both or where == "karly":
+                have = data["favorites"] if op == "fav_remove" else next((p.get("songs") or [] for p in data["playlists"] if str(p.get("id")) == pl), [])
+                todo = [y for y in (clean_song(x) for i, x in enumerate(have) if any(same(x, s) for s in songs) and not any(same(x, z) for z in have[:i])) if y]
+                for i, s in enumerate(todo):                # 칼리는 한 번에 한 곡씩만 받음
+                    if i:
+                        await asyncio.sleep(BULK_GAP_S)
+                    res = await self._to_karly(op, s, pl)
+                    if not res.get("ok"):
+                        rest, left, why = todo[i:], len(todo) - i, res.get("message") or ""
+                        break
+                    there.append(s)
+                    self.emit("bulk", {"done": len(there), "total": len(todo), "out": True})
+            n = sum(any(same(x, s) for x in [g for _, g in here] + there) and not any(same(x, s) for x in rest) for s in songs)
+            if not here and not there and left:
+                return {"ok": False, "message": why or "칼리가 대답하지 않아요. 잠시 뒤 다시 해 주세요."}
+
+            async def back():
+                lost = self.pc_lists.put_back(here, pl) if here else 0
+                if not there:
+                    return lost, "자리가 없어요.", False
+                self._bulk = True
+                try:
+                    _, _, no, reason = await self._bulk_karly(op.replace("remove", "add"), there, pl)
+                finally:
+                    self._bulk = False
+                return lost + no, reason, True
+        if not n and not left:                              # 이미 없던 곡: 앞에 뺀 것을 되돌릴 수 있게 둠
+            return {"ok": True, "undo": 0, "n": 0, "left": 0, "why": ""}
+        self._gone_no += 1
+        self._gone = self._gone_no, back
+        return {"ok": True, "undo": self._gone_no, "n": n, "left": left, "why": why}
+
+    async def _to_karly(self, op: str, song: dict, pl: str) -> dict:
+        """칼리의 목록에 한 곡을 담거나 뺌. 다른 창에서도 고치는 중이면 조금 쉬었다 한 번 더."""
+        if self.lib_state != "ok":
+            return {"ok": False, "reason": "offline", "message": "칼리에 연결되어 있지 않아요."}
+        ask = {**self._for_karly(song, op), **({"pl": pl} if op.startswith("pl_") else {})}
+        res = await self._ask_karly(op, **ask)
+        if res.get("reason") == "too_fast":
+            await asyncio.sleep(BULK_GAP_S * 8)
+            res = await self._ask_karly(op, **ask)
+        if res.get("ok"):
+            self.remote.take(res)
+        return res
 
     async def lib_bulk(self, op: str, songs: list, where: str = "", pl: str = "") -> dict:
-        """고른 여러 곡을 한 번에. op: fav_add | pl_add | recent_remove. 못 담은 곡이 있으면 몇 곡인지 알려 줌."""
-        over = max(0, len(songs or []) - LIB_BULK)
-        songs = [s for s in (clean_song(x) for x in list(songs or [])[:LIB_BULK]) if s]
-        if op not in ("fav_add", "pl_add", "recent_remove") or not songs:
+        """고른 여러 곡을 한 번에. op: fav_add | pl_add, 빼기는 GO_OUT(lib_undo로 되돌림). 못 담은 곡이 있으면 몇 곡인지 알려 줌."""
+        most = LIB_BULK if op not in GO_OUT else LIB_SONGS * 2
+        over = max(0, len(songs or []) - most)
+        songs = [s for s in (clean_song(x) for x in list(songs or [])[:most]) if s]
+        if op not in ("fav_add", "pl_add", *GO_OUT) or not songs:
             return {"ok": False, "message": "할 수 없는 일이에요."}
-        if op == "recent_remove":
-            ok = self.recent.remove(*(s.get("url", "") for s in songs))
-            self._lib_changed()
-            return {"ok": ok, "undo": ok, "message": f"{len(songs)}곡을 최근 목록에서 뺐어요." if ok else "저장하지 못했어요. 디스크 공간을 확인해 주세요."}
-        if self._bulk:
+        if self._bulk and op not in GO_OUT[:3]:
             return {"ok": False, "message": "아직 담는 중이에요. 끝난 뒤에 다시 해 주세요."}
+        if op in GO_OUT:
+            slow, self._bulk = self._bulk, True
+            try:
+                return await self._take_out(op, songs, where, str(pl))
+            finally:
+                self._bulk = slow
+                self._lib_changed()
         hearts = op == "fav_add" and not where
         where = where or ("pc" if self.lib_state in ("login", "old") else "karly")
         self._bulk = True
@@ -2896,7 +2993,7 @@ class Core:
         for k, names in MENUS.items():
             if k in ch:                                     # 아는 이름만, 한 번씩. 새 버전에서 생긴 이름은 버림(화면이 빠진 이름을 제자리에 넣음)
                 rows = str(ch[k])[:400].split(",")
-                ch[k] = ",".join(x for i, x in enumerate(rows) if x.lstrip("-") in names and x.count("-") <= (k != "parts_off") and x.lstrip("-") not in [y.lstrip("-") for y in rows[:i]])
+                ch[k] = ",".join(x for i, x in enumerate(rows) if x.lstrip("-") in names and x.count("-") <= (k in ("menu", "tabs")) and x.lstrip("-") not in [y.lstrip("-") for y in rows[:i]])
         if "fine" in ch:
             ch["fine"] = fine_ok(ch["fine"])
         if "motion_off" in ch:                              # 끈 움직임의 이름만. 새 버전에서 생기는 움직임은 켜진 채로 나옴
