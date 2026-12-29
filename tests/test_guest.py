@@ -9,7 +9,9 @@ os.environ["KARLY_HOME"] = H = tempfile.mkdtemp(); os.environ["KARLY_TOKEN_FILE"
 class Out:
     def __init__(s, **k): s.rate, s.latency = k["samplerate"], .02
     def start(s): s.t = time.monotonic()
-    def write(s, a): s.t = max(s.t, time.monotonic() - .1) + len(a) / s.rate; time.sleep(max(0, s.t - time.monotonic()))
+    def write(s, a):
+        s.t = max(s.t, time.monotonic() - .1) + len(a) / s.rate
+        while (left := s.t - time.monotonic()) > 0: time.sleep(min(left, .004))      # 조금씩 잠: test_along과 같음
     def stop(s): pass
     abort = close = stop
 

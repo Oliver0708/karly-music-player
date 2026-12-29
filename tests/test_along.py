@@ -11,7 +11,9 @@ class Out:
     """가짜 스피커: 실제 빠르기로 받음."""
     def __init__(s, **k): s.rate, s.latency = k["samplerate"], .02
     def start(s): s.t = time.monotonic()
-    def write(s, a): s.t = max(s.t, time.monotonic() - .1) + len(a) / s.rate; time.sleep(max(0, s.t - time.monotonic()))
+    def write(s, a):
+        s.t = max(s.t, time.monotonic() - .1) + len(a) / s.rate
+        while (left := s.t - time.monotonic()) > 0: time.sleep(min(left, .004))      # 조금씩 잠: 한가한 시험 맥은 한 번에 자면 0.15초까지 늦게 깨움(진짜 스피커에는 없는 일)
     def stop(s): pass
     abort = close = stop
 
