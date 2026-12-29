@@ -33,7 +33,7 @@ def right(x, y, left=False):
         u = ctypes.windll.user32; ctypes.windll.shcore.SetProcessDpiAwareness(2); u.SetCursorPos(x, y); u.mouse_event(1, 0, 0, 0, 0); time.sleep(.3); u.mouse_event(2 if left else 8, 0, 0, 0, 0); u.mouse_event(4 if left else 16, 0, 0, 0, 0)
     else:
         import Quartz as Q
-        for kind in ((5, 1, 2) if left else (5, 3, 4)): Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateMouseEvent(None, kind, (x, y), 0 if left else 1)); time.sleep(.2)
+        for kind in ((5, 1, 2) if left else (5, 3, 4)): e = Q.CGEventCreateMouseEvent(None, kind, (x, y), 0 if left else 1); Q.CGEventSetIntegerValueField(e, Q.kCGMouseEventClickState, kind != 5); Q.CGEventPost(Q.kCGHIDEventTap, e); time.sleep(.2)
 
 
 if WIN:                                             # 시험용 윈도우는 움직임이 꺼져 있음(앱은 그 설정을 따름): 켜고 봄
