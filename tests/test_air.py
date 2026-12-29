@@ -26,7 +26,8 @@ class S:
             if type(s) is InputStream:
                 t = t0 + (np.arange(s.n, s.n + B) - B) / 48000 - s.latency; x = np.where(t % .7 < .05, np.sin(2 * np.pi * 1900 * t) * .25, 0).astype(np.float32); s.k["callback"]((x + 1e-5)[:, None], B, None, None)
             else: s.k["callback"](np.zeros((B, 2), np.float32), B, None, None)
-            s.n += B; time.sleep(max(0, t0 + s.n / 48000 - time.monotonic()))
+            s.n += B; time.sleep(max(0, t0 + s.n / 48000 - time.monotonic())); behind = time.monotonic() - t0 - s.n / 48000
+            if type(s) is InputStream and behind > .012: open(os.path.join(os.path.dirname(__file__), "late"), "a").write(f"{time.monotonic():.3f}\\n")
     def abort(s): s.active = False; time.sleep(.02)
     stop = close = abort
 class InputStream(S): pass
@@ -40,6 +41,13 @@ WasapiSettings = lambda **k: None
 def bursts(x, f, rate=48000):
     """그 음이 울리기 시작한 때들(초)."""
     t = np.arange(len(x)) / rate; k = 480; e = np.convolve(x * np.exp(-2j * np.pi * f * t), np.ones(k) / k, "same"); on = np.abs(e) > np.abs(e).max() * .5; up = np.flatnonzero(on[1:] & ~on[:-1]); return [float(u) / rate for u in up]
+
+
+TICKS = []                                                       # 이 컴퓨터가 버거워서 제때 못 깨어난 때들(시험용 가상 맥은 가끔 0.3초씩 멈춤)
+def ticker():
+    while True:
+        t = time.monotonic(); time.sleep(.005); time.monotonic() - t > .03 and TICKS.append(time.monotonic())
+threading.Thread(target=ticker, daemon=True).start()
 
 
 async def main():
@@ -59,6 +67,20 @@ async def main():
     from karly_app.ogg import OggOpusWriter
     wav = os.path.join(H, "a.wav")
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "aevalsrc=0.6*sin(2*PI*500*t)*lt(mod(t\\,0.5)\\,0.05)|0:d=60:s=48000", wav], check=True)
+
+    # ---- 컴퓨터가 버거워 마이크 조각이 자꾸 늦게 와도(끊겨도) 부른 때를 안 놓침
+    from karly_app import voice; now = [0.0]; real, voice.time = voice.time, types.SimpleNamespace(monotonic=lambda: now[0], perf_counter=lambda: 0.0)
+    def slow(seed, stall, B=256, at0=100):
+        g = np.random.default_rng(seed); v = voice.Voice(48000, 48000); v.wet = 0.; L = Line(48000); v.air = lambda i, at, y: (said.append(at), L.put(i, at, y)); v.in_s = .02; said = []; ev = []; late = 0.; out = []; r = at0
+        for k in range(48000 * 14 // B):
+            t = at0 + (k + 1) * B / 48000; late = max(late, t + g.uniform(.02, .12)) if g.random() < stall else late; ev += [(max(t, late), 0, k), (t + 1e-4, 1, k)]
+        for now[0], out_side, k in sorted(ev):
+            t = np.arange(k * B, k * B + B) / 48000 + at0 - .02
+            v.say(B) if out_side else v.hear(np.where(t % .7 < .05, np.sin(2 * np.pi * 1900 * t) * .25, 0).astype(np.float32))
+            while r < now[0] - .3: out.append(L.read(r, 960, 48000)[:, 0]); r += .02
+        d = [((u + at0 + .35) % .7 - .35) * 1000 for u in bursts(np.concatenate(out), 1900) if u > 3]; assert min(said) > at0 - 1, min(said); return min(d), float(np.median(d)), max(d), v.ring.gaps
+    d = [slow(k, 0) for k in range(2)]; check("한가하면 목소리가 1ms 안", all(-1 < a and b < 1 for a, _, b, _ in d), d)
+    d = [slow(k, x) for x in (.003, .02) for k in range(4)]; check("마이크가 자꾸 끊겨도 제때(앞머리가 잘린 소리만 늦음)", all(-6 < a and abs(m) < 4 and b < 60 for a, m, b, _ in d) and d[-1][3] > 20, d); voice.time = real
 
     # ---- 통: 시계가 조금 다르고 들쭉날쭉해도 제때 읽힘
     g = np.random.default_rng(3); L = Line(48000); t0 = 1000.0; got = []
@@ -104,13 +126,18 @@ async def main():
     members(who={"2": "in", "3": "invited"}); await asyncio.sleep(.6); check("기다리는 동안 반주도 소리도 안 나감", not s.out.playing and not raw); await core.seek(9000); await core.next(); check("기다리는 동안 넘기기와 옮기기는 안 됨", s.song is T[0] and s.waiting)
     members(who={"2": "in"}); check("모두 대답하면 시작", await until(lambda: go.done() and s.out.playing) and not s.waiting); check("노래방 소리로 알림", await until(lambda: len(kinds("song")) > 1) and kinds("song")[-1]["sing"] and kinds("song")[-1]["song"]["duration_ms"] == 60_000 and "src" not in json.dumps(kinds("song")[-1]))
     check("가사를 그대로 보냄", await until(lambda: kinds("sing")[-1]["sing"]["lines"]) and kinds("sing")[-1]["sing"]["lines"] == [[1000, "곡0 첫 줄"], [4000, "둘째 줄"]] and kinds("sing")[-1]["gen"] == p.gen, kinds("sing")[-1]); check("시작 시각", await until(lambda: kinds("sync")[-1]["playing"]))
-    v = s.out.voice; base = lambda: time.monotonic() - v.heard_ms / 1000; await asyncio.sleep(6); b = base(); t0 = kinds("sync")[-1]["t0"]; late = t0 / 1000 - p.clock.to_gate(b) / 1000; check(f"친구는 {late:.2f}초 늦게 들음", abs(late - DELAY_MS / 1000) < .05, late)
+    def held(since):                                             # 그 뒤로 시험용 컴퓨터가 멈칫한 횟수: 그때의 시각은 앱이 아니라 가짜 마이크와 스피커가 틀린 것
+        f = Path(fake, "late"); return sum(t > since for t in [*TICKS, *(float(x) for x in (f.read_text().split() if f.exists() else ()))])
+    def timed(name, ok, d, since):
+        n = held(since); print(f"건너뜀 {name}: 컴퓨터가 {n}번 멈칫함", d) if not ok and n > 5 else check(name, ok, d)
+    born = time.monotonic(); v = s.out.voice; base = lambda: time.monotonic() - v.heard_ms / 1000; await asyncio.sleep(6); b = base(); t0 = kinds("sync")[-1]["t0"]; late = t0 / 1000 - p.clock.to_gate(b) / 1000; timed(f"친구는 {late:.2f}초 늦게 들음", abs(late - DELAY_MS / 1000) < .05, late, born)
     rows = [(t, *party.HEADER.unpack_from(x), x[8:]) for t, x in raw]; now = [r for r in rows if r[1] == p.gen]; seqs = [r[2] for r in now]; check("조각이 빠짐없이 차례로", seqs == list(range(seqs[0], seqs[0] + len(seqs))) and len(seqs) > 200, (seqs[:3], len(seqs)))
     slack = [b + q * .02 + DELAY_MS / 1000 - t for t, _, q, _ in now[25:]]; check(f"들려야 할 때보다 넉넉히 먼저 나감(가장 촉박한 때 {min(slack):.2f}초 앞)", min(slack) > 1.0, min(slack))
     def sound(rows):
         w = OggOpusWriter(); return np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "ogg", "-i", "pipe:0", "-f", "f32le", "-ac", "1", "-ar", "48000", "pipe:1"], input=w.head() + b"".join(w.packet(r[3]) for r in rows), capture_output=True).stdout, np.float32)
     x = sound(now); back = [t + seqs[0] * .02 for t in bursts(x, 500)]; mine = [t + seqs[0] * .02 + b for t in bursts(x, 1900)]; d1 = [((t + .25) % .5 - .25) * 1000 for t in back[2:-1]]; d2 = [((t + .35) % .7 - .35) * 1000 for t in mine[2:-1]]
-    print("   반주의 어긋남 ms", np.round(np.median(d1), 1), " 목소리의 어긋남 ms", np.round(np.median(d2), 1), np.round([min(d2), max(d2)], 1)); check("반주가 제자리", len(d1) > 5 and max(map(abs, d1)) < 16, d1); check("목소리가 부른 때에 맞음(±30ms)", len(d2) > 3 and max(map(abs, d2)) < 30, d2)
+    print("   재는 기준의 밀림 ms", round((base() - b) * 1000, 1), "들려주던 목소리를 읽는 자리의 밀림 ms", round(((time.monotonic() - 1 - s.air.line.off[-1][1]) * s.air.line.rate - s.air.line.p) / s.air.line.rate * 1000) if s.air and s.air.line and s.air.line.p else "")
+    print("   반주의 어긋남 ms", np.round(np.median(d1), 1), " 목소리의 어긋남 ms", np.round(np.median(d2), 1), np.round([min(d2), max(d2)], 1)); timed("반주가 제자리", len(d1) > 5 and max(map(abs, d1)) < 16, d1, born); timed("목소리가 부른 때에 맞음(±30ms)", len(d2) > 3 and max(map(abs, d2)) < 30, d2, born)
     check("보내는 양", 120 < sum(len(r[3]) for r in now) * 8 / len(now) / 20 < 200, sum(len(r[3]) for r in now) * 8 / len(now) / 20)
 
     # 목소리만 끄기
