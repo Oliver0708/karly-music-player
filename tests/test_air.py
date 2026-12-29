@@ -122,6 +122,7 @@ async def main():
     def sound(rows):
         w = OggOpusWriter(); return np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "ogg", "-i", "pipe:0", "-f", "f32le", "-ac", "1", "-ar", "48000", "pipe:1"], input=w.head() + b"".join(w.packet(r[3]) for r in rows), capture_output=True).stdout, np.float32)
     x = sound(now); back = [t + seqs[0] * .02 for t in bursts(x, 500)]; mine = [t + seqs[0] * .02 + b for t in bursts(x, 1900)]; d1 = [((t + .25) % .5 - .25) * 1000 for t in back[2:-1]]; d2 = [((t + .35) % .7 - .35) * 1000 for t in mine[2:-1]]
+    print("   재는 기준의 밀림 ms", round((base() - b) * 1000, 1), "들려주던 목소리를 읽는 자리의 밀림 ms", round(((time.monotonic() - 1 - np.median(s.air.line.off)) * s.air.line.rate - s.air.line.p) / s.air.line.rate * 1000) if s.air and s.air.line and s.air.line.p else "")
     print("   반주의 어긋남 ms", np.round(np.median(d1), 1), " 목소리의 어긋남 ms", np.round(np.median(d2), 1), np.round([min(d2), max(d2)], 1)); timed("반주가 제자리", len(d1) > 5 and max(map(abs, d1)) < 16, d1, born); timed("목소리가 부른 때에 맞음(±30ms)", len(d2) > 3 and max(map(abs, d2)) < 30, d2, born)
     check("보내는 양", 120 < sum(len(r[3]) for r in now) * 8 / len(now) / 20 < 200, sum(len(r[3]) for r in now) * 8 / len(now) / 20)
 

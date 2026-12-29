@@ -19,6 +19,7 @@ import re
 import sys
 import threading
 import time
+from collections import deque
 
 import numpy as np
 
@@ -222,10 +223,13 @@ class Voice:
         self.mute = False
         self.air = None                                             # 친구에게 들려주기: (나간 자리, 마이크에 들어온 시각, 소리)를 받는 곳. 없으면 아무 데도 안 줌
         self.came, self.in_s = (0.0, 0), 0.0                        # 마지막 조각이 들어온 시각과 그때 통의 끝, 마이크가 말한 늦음(초)
+        self.starts: deque = deque(maxlen=100)                      # 0번 샘플이 들어온 시각을 조각마다 셈한 것
 
     def hear(self, x) -> None:
         self.ring.put(x)
-        self.came = (time.monotonic(), self.ring.w)
+        w = self.ring.w
+        self.starts.append(time.monotonic() - w / self.ring.ri)     # 컴퓨터가 버거우면 조각이 늦게 올 수는 있어도 일찍 오지는 않으므로 가장 이른 것을 믿음
+        self.came = (min(self.starts) + w / self.ring.ri, w)
         self.mic = max(float(np.abs(x).max()) if len(x) else 0.0, self.mic * 0.85)
 
     def say(self, n: int):

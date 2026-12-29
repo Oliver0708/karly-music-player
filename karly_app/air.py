@@ -40,7 +40,7 @@ class Line:
         self.np, self.rate, self.size = np, rate, rate * KEEP_S
         self.b = np.zeros((self.size, 2), np.float32)
         self.end = self.first = -1                           # 넣은 끝, 처음 번호
-        self.off: deque = deque(maxlen=41)                   # 0번 샘플이 마이크에 들어온 시각
+        self.off: deque = deque(maxlen=15)                   # 0번 샘플이 마이크에 들어온 시각. 섞는 자리(0.3초 전)의 앞뒤만
         self.p: Optional[float] = None                       # 읽던 자리
 
     def put(self, i: int, at: float, a) -> None:
