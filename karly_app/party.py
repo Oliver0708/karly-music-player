@@ -47,6 +47,9 @@ SMALL_MS, BIG_MS = 60, 700      # 이보다 어긋나면 조금씩 맞춤, 다�
 REOPEN_S = 45.0                 # 다시 연 곡이 이 안에 또 끊기면 그 곡은 그만둠
 CANT_OPEN = "이 곡은 내 앱에서 열 수 없어요. 다음 곡부터 다시 같이 들어요."
 AGAIN_S = 8.0                   # 다시 맞춰 트는 건 이만큼에 한 번
+PACED = {"song", "video", "sync", "next", "state", "list", "sing"}      # 마지막 모습만 전해지면 되는 말
+FREE = {"list", "sing"}         # 칼리가 따로 세는 것(스스로 천천히 보냄). 앞의 말이 밀려 있을 때만 그 뒤에 섬
+PACE_S, PACE_FREE, PACE_MAX, PACE_GAP_S = 11.0, 36, 54, 0.45      # 이 시간에 이만큼까지는 바로, 그 뒤로는 이 간격으로, 아무리 많아도 이만큼
 STOP_S = 1.5                    # 내 소리가 이만큼 멈춰 있으면 상대도 멈춤(곡과 곡 사이는 빼고)
 OFFLINE_S = 60                  # 칼리와 이만큼 끊겨 있으면 끝난 것으로 봄
 SILENCE = b"\xf8\xff\xfe"
@@ -164,6 +167,9 @@ class Party:
         self._lost_at = 0.0
         self._waits: dict[str, asyncio.Future] = {}
         self._starting, self._early = "", []                 # 막 시작돼서 내가 아직 만든 사람이 되기 전에 온 말들
+        self._told: deque = deque()                          # 칼리에 알린 때들
+        self._held: dict[str, tuple] = {}                    # 보낼 차례를 기다리는 말: 종류 -> (말, 다 보냈는지)
+        self._pacer: Optional[asyncio.Task] = None
         self._tasks: set[asyncio.Task] = set()
         self._beat: Optional[asyncio.Task] = None
         self._loop_task: Optional[asyncio.Task] = None
@@ -273,7 +279,54 @@ class Party:
         return t
 
     async def _send(self, kind: str, **d) -> bool:
-        return await self.core.gate.send({"type": f"party_{kind}", "party_id": self.id, **d})
+        d = {"type": f"party_{kind}", "party_id": self.id, **d}
+        if kind in PACED and self.role and (self._held or kind not in FREE and self._many() >= PACE_FREE):
+            return await self._hold(kind, d)
+        if kind in PACED and kind not in FREE:
+            self._told.append(time.monotonic())
+        return await self.core.gate.send(d)
+
+    # ---- 칼리는 10초에 60번까지만 받고 넘친 것은 버림. 버튼을 마구 누르면 마지막에 누른 것이 버려져서 친구들이 옛 곡에 남으므로,
+    # 많이 보냈으면 모아 두고 종류마다 가장 새것만 천천히 보냄
+    def _many(self) -> int:
+        while self._told and time.monotonic() - self._told[0] > PACE_S:
+            self._told.popleft()
+        return len(self._told)
+
+    async def _hold(self, kind: str, d: dict) -> bool:
+        """보낼 차례를 기다림. 그 사이 더 새것이 오면 이것은 안 보내고 끝남(보낸 셈)."""
+        mine, held = asyncio.get_running_loop().create_future(), self._held
+        first = kind in ("song", "video")                    # 곡이 바뀌면 앞 곡의 자리와 가사는 쓸모없고, 새 곡이 먼저 가야 함
+        for k in ("song", "video", "sync", "sing", "state") if first else (kind,):
+            if k in held:
+                old = held.pop(k)[1]
+                old.done() or old.set_result(True)
+        self._held = {kind: (d, mine), **held} if first else {**held, kind: (d, mine)}
+        if self._pacer is None or self._pacer.done():
+            self._pacer = self._spawn(self._pace())
+        return await mine
+
+    async def _pace(self) -> None:
+        while self._held:
+            if self._many() >= PACE_MAX:
+                await asyncio.sleep(0.1)
+                continue
+            kind = next(iter(self._held))
+            d, fut = self._held.pop(kind)
+            ok = self.role is not None and d["party_id"] == self.id and self._online
+            if ok:
+                if kind not in FREE:
+                    self._told.append(time.monotonic())
+                ok = await self.core.gate.send(d)
+            fut.done() or fut.set_result(ok)
+            if not ok:                                       # 끊겼거나 끝남: 돌아오면 어차피 다시 알림
+                return self._let_go()
+            await asyncio.sleep(PACE_GAP_S)
+
+    def _let_go(self) -> None:
+        held, self._held = self._held, {}
+        for _, fut in held.values():
+            fut.done() or fut.set_result(False)
 
     @property
     def singing(self) -> bool:
@@ -289,6 +342,7 @@ class Party:
     def online(self) -> None:
         """칼리와 이어짐(로그인까지). 듣던 중이었으면 이어서."""
         self._online = self.supported
+        self._told.clear()
         self.clock.reset()
         self.invites.clear()                                 # 살아 있는 초대와 나에게 온 요청은 칼리가 다시 보내 줌
         self.asks.clear()
@@ -304,6 +358,7 @@ class Party:
     def offline(self) -> None:
         if self._online:
             self._online, self._lost_at = False, time.monotonic()
+            self._let_go()
             self.invites.clear()
             self.asks.clear()
             self.asked.clear()
@@ -552,6 +607,7 @@ class Party:
         role, host = self.role, self.host.get("name") or "만든 사람"
         if not role:
             return
+        self._let_go()
         for t in (self._loop_task, self._sound, self._opening):
             if t:
                 t.cancel()
