@@ -23,6 +23,7 @@ jobs:
           H="$PWD/h"; mkdir -p "$H/data"; echo '{"discord_start": false}' > "$H/data/settings.json"
           KARLY_HOME="$H" python -m karly_app --full-test || true; grep -E "전체 화면|ERROR|Traceback|제목 줄" -A6 "$H/logs/karly.log" || cat "$H/logs/karly.log"
           python try/ui.py shots 2>&1 | tail -40 || true
+          for f in shots/*.jpg; do echo "@@ $(basename "$f")"; base64 -i "$f" | fold -w 4000; echo "@@ end"; done
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: "shots-${{ matrix.os }}", path: "shots/*.jpg"}
@@ -45,6 +46,8 @@ jobs:
             "== 우리 줄 $own"; Get-Content "$env:KARLY_HOME\logs\karly.log" -Encoding UTF8 | Select-String "전체 화면|ERROR|Traceback|제목 줄" -Context 0,6 | Out-String -Width 400 }
           Remove-Item Env:KARLY_HOME
           python try/ui.py shots 2>&1 | Select-Object -Last 40
+      - shell: bash
+        run: for f in shots/*.jpg; do echo "@@ $(basename "$f")"; base64 -w 4000 "$f"; echo "@@ end"; done
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: shots-windows, path: "shots/*.jpg"}

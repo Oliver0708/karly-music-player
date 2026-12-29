@@ -11,6 +11,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if sys.platform == "win32":
+    import ctypes
+    print("움직임 켬", ctypes.windll.user32.SystemParametersInfoW(0x1043, 0, ctypes.c_void_p(1), 3), flush=True)
 sys.path.insert(0, str(ROOT / "packaging"))
 sys.path.insert(0, str(ROOT))
 out = Path(sys.argv[1]).absolute()
@@ -128,7 +131,7 @@ def go():
         time.sleep(3)
         access("ok")
         run(core.video_watch({"id": "aaaaaaaaaa1", "title": "골목 끝 작은 공연", "artist": "달빛세탁소", "ms": 268000}))
-        time.sleep(4)
+        time.sleep(6)
         shot("v1")
         ask("빛", "[document.body.className, getComputedStyle(document.getElementById('vd-amb')||document.body).backdropFilter, navigator.userAgent, S.snap.video.spot, S.snap.video.begun]")
         ask("빛 켬", beat)
