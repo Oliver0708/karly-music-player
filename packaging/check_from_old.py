@@ -243,7 +243,7 @@ def main() -> int:
         few = "바뀐 부분만 받아요" in text()
         print(f"  받은 것 {sum(sent):,}글자, {len(sent)}번 ({'바뀐 부분만' if few else '통째로'}, zip은 {zip_.stat().st_size:,})", flush=True)
         if "--few" in sys.argv:
-            check("바뀐 부분만 받음", few and "통째로 받아요" not in text() and sum(sent) < zip_.stat().st_size / 3, sent)
+            check("바뀐 부분만 받음", few and "통째로 받아요" not in text() and sum(sent) < zip_.stat().st_size * 0.7, sent)      # 맥에서 FFmpeg가 바뀐 버전은 반 넘게 받음(0.2.6: 63MB 가운데 38MB)
         check(f"받아서 바꾸고 새 앱이 켜짐({took}초)", bool(done) and len(pids()) >= 1, f"끝난 값 {old.poll()}, 켜진 앱 {pids()}, 남은 것 {left()}, 물은 곳 {asked}")
         time.sleep(4)
         kept = json.loads(text(data / "settings.json") or "{}")
