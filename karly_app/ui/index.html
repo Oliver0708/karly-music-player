@@ -308,7 +308,7 @@
           <div class="si set-group" data-words="애니메이션 효과"><div class="set-label">움직임</div><div class="seg" role="group" aria-label="움직임"><button data-act="taste" data-set="motion" data-v="off">끄기</button><button data-act="taste" data-set="motion" data-v="normal">보통</button><button data-act="taste" data-set="motion" data-v="more">많이</button></div><p class="muted small">끄기를 고르면 레코드도 멈춰요.</p></div>
         </div>
         <div class="card sect"><h4>내 테마</h4>
-          <div class="si" data-words="테마 코드 저장 공유"><ul class="themes" id="themes"></ul><div class="row"><button class="btn ghost" id="theme-copy" data-act="theme_copy">지금 모습 코드 복사</button><button class="btn ghost" data-act="theme_get">코드로 받기</button></div><p class="muted small">지금 모습을 짧은 코드로 친구와 나눠요. <button type="button" class="why" aria-expanded="false">자세히</button></p><p class="muted small why-t" hidden>배경, 포인트 색, 재생 화면 모양, 앱 아이콘과 세밀하게에서 고른 모습을 함께 저장해요. 글자 크기와 움직임은 안 바뀌어요. 사진은 코드에 들어가지 않아요.</p></div>
+          <div class="si" data-words="테마 코드 파일 저장 공유 나누기 사진"><ul class="themes" id="themes"></ul><div class="row"><button class="btn ghost" id="theme-copy" data-act="theme_copy">지금 모습 나누기</button><button class="btn ghost" data-act="theme_get">테마 받기</button></div><p class="muted small">지금 모습을 코드나 파일로 친구와 나눠요. <button type="button" class="why" aria-expanded="false">자세히</button></p><p class="muted small why-t" hidden>배경, 포인트 색, 재생 화면 모양, 앱 아이콘과 세밀하게에서 고른 모습을 함께 저장해요. 글자 크기와 움직임은 안 바뀌어요. 사진 배경이면 파일로 저장해야 사진까지 함께 가요.</p></div>
           <div class="si"><label class="check sw-row" for="s-moods"><span class="ck"><b id="n-moods">플레이리스트의 분위기 쓰기</b><small>목록마다 배경과 포인트 색을 따로 정해요 <button type="button" class="why" aria-expanded="false">자세히</button></small></span><input type="checkbox" id="s-moods" aria-labelledby="n-moods"></label><p class="muted small why-t" hidden>플레이리스트를 열고 분위기를 누르면 정할 수 있어요.</p></div>
         </div>
         <div class="card sect"><h4>더 바꾸기</h4>
@@ -710,21 +710,34 @@
     <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">취소</button><button class="btn ghost" id="stop-all"></button><button class="btn" id="stop-one">이 곡만</button></div>
   </div>
 </div>
-<!-- 내 테마: 이름 붙이기와 코드로 받기 -->
+<!-- 내 테마: 이름 붙이기, 나누기, 받기 -->
 <div class="modal" id="tm-modal" hidden role="dialog" aria-labelledby="tm-h">
   <div class="dialog small">
     <h2 id="tm-h"></h2><div id="tm-see"></div><p class="muted small" id="tm-what"></p>
     <form id="tm-form"><label>이름<input type="text" id="tm-name" maxlength="24" autocomplete="off"></label></form>
     <p class="muted small" id="tm-note" role="status"></p>
-    <div class="row"><button class="btn ghost" id="tm-code" data-act="theme_code">코드 복사</button><button class="btn danger" id="tm-drop" data-act="theme_drop">지우기</button></div>
+    <div class="row"><button class="btn ghost" id="tm-code" data-act="theme_code">나누기</button><button class="btn danger" id="tm-drop" data-act="theme_drop">지우기</button></div>
     <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">취소</button><button class="btn" id="tm-ok" form="tm-form">저장</button></div>
   </div>
 </div>
-<div class="modal" id="tg-modal" hidden role="dialog" aria-label="코드로 받기">
-  <div class="dialog small">
-    <h2>코드로 받기</h2>
-    <form id="tg-form"><label>테마 코드<input type="text" id="tg-code" placeholder="THEME1-…" autocomplete="off" spellcheck="false"></label></form>
-    <div id="tg-see"></div><b id="tg-name"></b><p class="muted small" id="tg-what" role="status"></p>
+<div class="modal" id="ts-modal" hidden role="dialog" aria-labelledby="ts-h">
+  <div class="dialog small tm-wide">
+    <h2 id="ts-h">테마 나누기</h2>
+    <div id="ts-see"></div>
+    <div class="tm-names"><b id="ts-name"></b><p class="muted small" id="ts-what"></p></div>
+    <form id="ts-form"><label>이름<input type="text" id="ts-in" maxlength="24" autocomplete="off"></label></form>
+    <div class="tm-photo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.600"/><path d="m4.500 17.500 5-4.500 3.500 3 2.500-2 4 3.500"/></svg><div><b>이 사진도 파일에 담겨요</b><small>받은 사람이 볼 수 있으니 보내도 되는 사진인지 봐 주세요.</small></div></div>
+    <p class="muted small" id="ts-note" role="status"></p>
+    <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">취소</button><button class="btn ghost" data-act="theme_only_code">코드만 복사</button><button class="btn" id="ts-go" form="ts-form">파일로 저장</button></div>
+  </div>
+</div>
+<div class="modal" id="tg-modal" hidden role="dialog" aria-labelledby="tg-h">
+  <div class="dialog small tm-wide">
+    <h2 id="tg-h">테마 받기</h2>
+    <div class="tg-put" id="tg-put"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10.500M7.500 10.500 12 15l4.500-4.500M5 19.500h14"/></svg><div><b id="tg-put-h"></b><small id="tg-why" role="status"></small></div><button type="button" class="btn" data-act="theme_pick">파일 고르기</button><input type="file" id="tg-file" hidden></div>
+    <form id="tg-form"><label>코드로 받았다면<input type="text" id="tg-code" placeholder="THEME1-…" autocomplete="off" spellcheck="false"></label></form>
+    <div id="tg-see"></div>
+    <div class="tm-names" id="tg-names"><b id="tg-name"></b><p class="muted small" id="tg-what" role="status"></p></div>
     <div class="dialog-actions"><button class="btn ghost" data-act="close_modal">취소</button><button class="btn ghost" id="tg-save" data-act="theme_keep_got">저장만</button><button class="btn" id="tg-use" form="tg-form">저장하고 쓰기</button></div>
   </div>
 </div>

@@ -221,10 +221,11 @@ const TOOLS = (() => {
   // ---- 끌어다 놓기. 파일의 자리는 창(pywebview)이 알려 줌. 도구 화면이 아닌 곳에 놓은 파일은 아무 일도 안 함(그냥 두면 웹 화면이 그 파일로 넘어가 버림)
   const has = (e) => [...(e.dataTransfer?.types || [])].includes("Files"), takes = () => S.view === "tools" && S.snap?.tools && !locked() && D().job?.state !== "run" && !document.querySelector(".modal:not([hidden])");
   let over = null, overT; const cover_ = (n) => { if (n === null) { clearTimeout(overT); over?.remove(); over = null; return; } if (!over) { over = el("div", {id: "tk-over"}, el("div", {}, ic("put"), el("b", {text: "여기에 놓으세요"}), el("small", {text: n ? `파일 ${n}개` : "음악 파일"}))); $("main-wrap").append(over); } clearTimeout(overT); overT = setTimeout(() => cover_(null), 700); };
-  window.addEventListener("dragover", (e) => { if (!has(e)) return; e.preventDefault(); const ok = takes(); e.dataTransfer.dropEffect = ok ? "copy" : "none"; if (ok) cover_(e.dataTransfer.items?.length || 0); });
+  const drop_ = () => typeof THEMES === "undefined" ? null : THEMES.drop;      // 테마 파일은 어느 화면에 놓아도 themes.js가 받음
+  window.addEventListener("dragover", (e) => { if (!has(e)) return; e.preventDefault(); const ok = takes(), kinds = [...(e.dataTransfer.items || [])], theme = !ok && drop_() && kinds.length < 2 && !kinds.some((x) => /^(audio|video)\//.test(x.type)); if (theme) drop_().over(); if (theme && !document.querySelector(".modal:not([hidden]):not(#tg-modal)")) { e.dataTransfer.dropEffect = "copy"; return; } e.dataTransfer.dropEffect = ok ? "copy" : "none"; if (ok) cover_(e.dataTransfer.items?.length || 0); });
   window.addEventListener("dragleave", (e) => { if (!e.relatedTarget) cover_(null); });
   window.addEventListener("drop", async (e) => {
-    if (!has(e)) return; e.preventDefault(); cover_(null); const l = e.dataTransfer.files, n = l.length; if (!takes() || !n) return;
+    if (!has(e)) return; e.preventDefault(); cover_(null); const l = e.dataTransfer.files, n = l.length; if (drop_()?.got(l) || !takes() || !n) return;
     try { window.chrome?.webview?.postMessageWithAdditionalObjects?.("FilesDropped", l); } catch { /* 아래에서 받지 못했다고 말함 */ }
     const r = await go("dropped", {n}); if (!r.ok) return; const art_ = r.paths.filter((p) => PICS.includes(p.split(".").pop().toLowerCase())), f = one();
     if (T.at === "tag" && f && art_.length === r.paths.length) return useArt(f, art_[0]); add(r.paths);

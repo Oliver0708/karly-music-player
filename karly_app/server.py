@@ -9,12 +9,13 @@ import json
 import logging
 import os
 import secrets
+import time
 import urllib.parse
 from typing import Callable, Optional
 
 from aiohttp import WSMsgType, web
 
-from . import cleanup, paths
+from . import cleanup, native, paths, themes
 from .core import Core
 from .moods import home_ok
 from .names import NAME, SLOGAN, fit
@@ -36,7 +37,7 @@ METHODS = {
 
 # 칼리가 확인하기 전이나 쓸 수 없는 사람에게도 되는 것: 로그인, 설정, 새 버전, 지우기. 나머지는 모두 거절
 LOCKED_OK = {
-    "snapshot", "login", "pair", "logout", "recheck", "check_gate", "connect_undo", "save_settings", "set_look", "theme_save", "theme_use", "theme_undo", "theme_edit", "theme_drop", "theme_undrop", "theme_code", "theme_read", "theme_add", "window_bar", "mini", "beside", "clear_background", "image_name",
+    "snapshot", "login", "pair", "logout", "recheck", "check_gate", "connect_undo", "save_settings", "set_look", "theme_save", "theme_use", "theme_undo", "theme_edit", "theme_drop", "theme_undrop", "theme_code", "theme_read", "theme_add", "theme_file", "theme_file_show", "window_bar", "mini", "beside", "clear_background", "image_name",
     "cache_info", "clear_cache", "open_download", "update_now", "close_app", "wipe", "paste_text", *FIRST_OK,
 }
 
@@ -49,6 +50,7 @@ class UIServer:
         self._picking = False
         self.save_as = save_as              # 저장할 자리 고르기 창: 파일 이름 → 고른 경로(그만두면 빈 글)
         self.on_wipe = on_wipe
+        self.saved = ("", 0.0)              # 마지막에 저장한 테마 파일과 그 폴더를 연 때
         self.key = secrets.token_urlsafe(24)
         self.port = 0
         self.runner: Optional[web.AppRunner] = None
@@ -71,6 +73,8 @@ class UIServer:
         app.router.add_get("/background", self.background)
         app.router.add_post("/background", self.set_background)
         app.router.add_get("/theme/{id}", self.theme_pic)
+        app.router.add_post("/theme-read", self.theme_open)
+        app.router.add_post("/theme-add", self.theme_take)
         app.router.add_get("/mood", self.mood_pic)
         app.router.add_post("/mood", self.set_mood)
         app.router.add_post("/card", self.save_card)
@@ -153,6 +157,59 @@ class UIServer:
         if not p or not p.exists():
             raise web.HTTPNotFound()
         return web.FileResponse(p)
+
+    async def theme_open(self, request: web.Request) -> web.Response:
+        """테마 파일을 읽어 미리 보임. 파일은 화면에 놓거나 고른 것이 그대로 옴(자리는 모름)."""
+        data = bytearray()
+        async for part in request.content.iter_chunked(64 * 1024):       # 사진 2MB에 머리글이 더 붙어서 위의 한도를 조금 넘을 수 있음
+            data += part
+            if len(data) > themes.FILE_MAX:
+                return web.json_response({"ok": False, "message": themes.NOT_ONE})
+        return web.json_response(await asyncio.to_thread(self.core.theme_open, bytes(data)))
+
+    async def theme_take(self, request: web.Request) -> web.Response:
+        """미리 본 테마를 저장. 사진은 화면이 다시 그린 것."""
+        data, q = await request.read(), request.query
+        try:
+            shade = float(q.get("shade", 0.7))
+        except ValueError:
+            shade = 0.7
+        return web.json_response(self.core.theme_take(q.get("t", ""), data, shade if shade == shade else 0.7, q.get("use") == "1"))
+
+    async def theme_file(self, id: str = "", name: str = "") -> dict:
+        """사진까지 담은 테마 파일을 쓰는 사람이 고른 자리에 저장. 보내거나 올리는 길은 없음."""
+        if not self.save_as:
+            return {"ok": False, "message": "이 창에서는 저장할 자리를 고를 수 없어요."}
+        if self._picking:
+            return {"ok": False, "stopped": True}
+        self._picking = True                                  # 사진을 읽는 동안에도: 연달아 눌러도 창은 하나
+        try:
+            name, data = await asyncio.to_thread(self.core.theme_pack, str(id), str(name))
+            path = await asyncio.get_running_loop().run_in_executor(None, self.save_as, name)
+        except themes.Bad as e:
+            return {"ok": False, "message": str(e)}
+        except OSError:
+            return {"ok": False, "message": "배경 사진을 읽지 못했어요. 사진을 다시 골라 주세요."}
+        finally:
+            self._picking = False
+        if not path:
+            return {"ok": False, "stopped": True}
+        path = path if path.lower().endswith(themes.EXT) else path + themes.EXT
+        try:
+            await asyncio.to_thread(self._write, path, data)
+        except OSError as e:
+            log.info("theme file not saved: %s", type(e).__name__)
+            return {"ok": False, "message": "저장하지 못했어요. 디스크 공간과 고른 폴더를 확인해 주세요."}
+        self.saved = (path, 0.0)
+        return {"ok": True}
+
+    async def theme_file_show(self) -> dict:
+        """방금 저장한 파일을 골라서 폴더를 엶. 우다다 눌러도 창은 하나만."""
+        path, at = self.saved
+        if not path or time.monotonic() < at:
+            return {"ok": bool(path)}
+        self.saved = (path, time.monotonic() + 1.5)
+        return {"ok": native.reveal(path)}
 
     async def mood_pic(self, request: web.Request) -> web.StreamResponse:
         home = home_ok(request.query.get("home"))
@@ -255,6 +312,8 @@ class UIServer:
                 return web.json_response({"ok": ok, "message": msg})
             if method == "wipe":
                 return web.json_response({"ok": True, "removed": await self.wipe()})
+            if method in ("theme_file", "theme_file_show"):
+                return web.json_response(await getattr(self, method)(**args))
             if method not in METHODS:
                 raise web.HTTPNotFound()
             fn = getattr(self.core, method)

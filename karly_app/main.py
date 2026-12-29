@@ -132,7 +132,7 @@ def main() -> None:
         if w is None:
             return ""
         import webview
-        res = w.create_file_dialog(webview.FileDialog.SAVE, save_filename=name, file_types=("PNG 그림 (*.png)",))
+        res = w.create_file_dialog(webview.FileDialog.SAVE, save_filename=name, file_types=("테마 파일 (*.marutheme)",) if name.endswith(".marutheme") else ("PNG 그림 (*.png)",))
         return str(res if isinstance(res, str) else (res or [""])[0])
 
     def quit_all() -> None:

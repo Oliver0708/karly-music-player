@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -72,6 +73,18 @@ def mac_paste() -> bool:
     if not AppKit.NSPasteboard.generalPasteboard().availableTypeFromArray_([AppKit.NSPasteboardTypeString]):
         return False
     AppHelper.callAfter(lambda: AppKit.NSApplication.sharedApplication().sendAction_to_from_("paste:", None, None))
+    return True
+
+
+def reveal(path: str) -> bool:
+    """파일을 골라서 그 폴더를 열어 보임."""
+    try:
+        if WIN:
+            subprocess.Popen(f'explorer /select,"{path}"')
+        else:
+            subprocess.Popen(["open", "-R", path] if sys.platform == "darwin" else ["xdg-open", os.path.dirname(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return False
     return True
 
 

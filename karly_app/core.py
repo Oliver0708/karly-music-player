@@ -5,15 +5,18 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import os
 import random
 import re
+import secrets
 import sys
 import threading
 import time
 import webbrowser
 from collections import Counter, deque
+from pathlib import Path
 from typing import Awaitable, Callable, Optional
 
 import aiohttp
@@ -195,6 +198,7 @@ class Core:
         self.lyric_store = LyricStore()
         self.themes = Themes(fine_ok)
         self.moods = Moods()
+        self._opened: Optional[tuple] = None       # 받아서 미리 보는 테마 파일 하나
         self._worn: Optional[tuple] = None         # 테마를 쓰기 전의 화면(되돌리기 한 번)
         self.charts = Charts()
         self._charting = asyncio.Lock()            # 차트에 한 번에 하나씩만 물음
@@ -3214,6 +3218,50 @@ class Core:
         got = self._theme(lambda: self.themes.add(got["name"], got["look"], None, True))
         if got["ok"] and use:
             self.theme_use(got["id"])
+        return got
+
+    # 테마 파일. 저장할 자리를 묻고 적는 일은 server.py, 여기는 내용만
+    def theme_pack(self, id: str = "", name: str = "") -> tuple[str, bytes]:
+        """테마(id가 없으면 지금 모습) → (파일 이름, 내용)."""
+        row = self.themes.get(id)
+        if id and not row:
+            raise themes.Bad("이 테마는 이제 없어요.")
+        name, look = (row["name"], row["look"]) if row else (themes.name_ok(name, "내 테마"), themes.look_of(self.settings))
+        src = self.themes.pic(id) if row else self.background_path()
+        if look["bg"] != "image" or not src:
+            raise themes.Bad("사진 배경이 아닌 테마는 코드로 나눠 주세요.")
+        return themes.file_name(name), themes.make_file(name, look, Path(src).read_bytes())
+
+    def theme_open(self, data: bytes) -> dict:
+        """받은 파일을 읽어 미리 보일 것만 줌. 저장하기 전까지는 메모리에만, 마지막 하나만."""
+        self._opened = None
+        if self.tools:
+            tools.dropped(clear=True)                       # Mac의 창은 놓은 파일의 자리를 늘 받아 둠: 다음에 도구에 놓은 음악과 섞이지 않게
+        try:
+            name, look, pic = themes.open_file(data)
+        except themes.Bad as e:
+            return {"ok": False, "message": str(e)}
+        t = secrets.token_hex(8)
+        self._opened = (t, name, look)
+        return {"ok": True, "t": t, "name": name, "look": look, "pic": "data:image/jpeg;base64," + base64.b64encode(pic).decode()}
+
+    def theme_take(self, t: str, pic: bytes, shade: float, use: bool) -> dict:
+        """미리 본 파일을 저장. pic은 화면이 다시 그린 사진(파일 속의 것을 그대로 쓰지 않음)."""
+        if not self._opened or self._opened[0] != t:
+            return {"ok": False, "message": "파일을 다시 열어 주세요."}
+        _, name, look = self._opened
+        try:
+            pic = themes.clean_jpg(pic)
+        except ValueError:
+            return {"ok": False, "message": "이 사진은 배경으로 쓸 수 없어요."}
+        look = {**look, "shade": round(max(0.35, min(0.8, shade)), 2), "pic": str(time.time_ns())}
+        got = self._theme(lambda: self.themes.add(name, look, pic, True))
+        if got["ok"]:
+            self._opened = None
+            if use:
+                worn = self.theme_use(got["id"])
+                if not worn["ok"]:                          # 저장은 됐고 쓰지만 못함(자리가 모자람)
+                    return {**worn, "saved": True}
         return got
 
     def background_path(self) -> Optional[str]:

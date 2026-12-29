@@ -2174,6 +2174,12 @@ function renderSkies(s) {
   for (const b of S.skies) { const me = !s.sky_clock && b.dataset.sky === SKY.get(s.sky).id; b.classList.toggle("on", me); b.setAttribute("aria-pressed", String(me)); }
   $("sky-note").hidden = !s.sky_clock;
 }
+// 사진이 얼마나 밝은지(밝은 쪽 5%의 자리): 글씨가 읽히게 어둡게 덮을 만큼을 정함(shadeFor)
+function brightOf(im) {
+  const c = el("canvas", {width: 32, height: 32}), g = c.getContext("2d"), br = []; g.fillStyle = "#0e0e12"; g.fillRect(0, 0, 32, 32); g.drawImage(im, 0, 0, 32, 32); const px = g.getImageData(0, 0, 32, 32).data;
+  for (let i = 0; i < px.length; i += 4) br.push(0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]);
+  return br.sort((a, b) => a - b)[Math.floor(br.length * 0.95)];
+}
 async function useImage(file) {
   if (!file) return;
   try {
@@ -2182,9 +2188,7 @@ async function useImage(file) {
     const k = Math.min(1, 1920 / Math.max(im.naturalWidth, im.naturalHeight));
     const draw = (w, h) => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
       const g = c.getContext("2d"); g.fillStyle = "#0e0e12"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); return [c, g]; };
-    const [, g] = draw(32, 32), px = g.getImageData(0, 0, 32, 32).data, br = [];
-    for (let i = 0; i < px.length; i += 4) br.push(0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]);
-    const bright = br.sort((a, b) => a - b)[Math.floor(br.length * 0.95)];
+    const bright = brightOf(im);
     const [c] = draw(im.naturalWidth * k, im.naturalHeight * k);
     let blob = null;
     for (const q of [0.86, 0.7, 0.5, 0.3]) { blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", q)); if (blob && blob.size < 1900000) break; }

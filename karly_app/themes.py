@@ -3,9 +3,11 @@
 설정 폴더의 themes.json 하나에 12개까지. 사진 배경이면 그 사진을 theme-번호.jpg로 한 장 더 둠. 앱을 지울 때 폴더째 없어짐.
 글자 크기, 줄 간격, 움직임, 메뉴 순서는 안 들어감: 그 사람의 눈과 손에 맞춘 것이라 테마가 바꾸면 안 됨.
 코드(THEME1-…)는 남이 만든 글이므로 정해진 칸의 숫자만 읽고, 하나라도 이상하면 통째로 버림. 사진은 코드에 안 들어감.
+사진까지 나누려면 테마 파일(.marutheme): 같은 코드와 사진 한 장을 담은 것. 이것도 남이 만든 것으로 보고 읽음(open_file).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -181,6 +183,95 @@ def read(text: object) -> tuple[str, dict]:
     return nm, look
 
 
+# -------------------------------------------------------------------- 파일: 표시, 형식 번호, 흐림, 코드의 길이, 사진의 길이, 코드, 사진, 앞의 것 모두의 sha256
+# 앱 이름을 안에 안 적음(코드와 같음). 표시의 끝은 PNG처럼: 글로 잘못 옮겨져 줄바꿈이 바뀐 파일을 알아봄
+EXT, MARK = ".marutheme", b"\x89THEMEFILE\r\n\x1a\n"
+PIC_MAX, SIDE = 2 * 1024 * 1024, 1920                                    # 사진의 크기와 긴 쪽. 화면이 늘 이 안으로 줄여서 만듦(app.js의 useImage)
+FILE_MAX = PIC_MAX + 1024
+NOT_ONE = "테마 파일이 아니에요. 이름이 .marutheme로 끝나는 파일을 골라 주세요."
+
+
+def clean_jpg(data: bytes) -> bytes:
+    """JPG 한 장의 틀을 처음부터 끝까지 보고, 그리는 데 필요한 토막만 남김. 찍은 곳과 때, 덧붙은 글이나 파일은 빠짐. 풀어 보지는 않음(그 일은 화면이 함)."""
+    if len(data) > PIC_MAX or data[:2] != b"\xff\xd8":
+        raise ValueError
+    out, at, size, scans = [b"\xff\xd8"], 2, None, 0
+    while True:
+        if data[at:at + 1] != b"\xff" or at + 2 > len(data):
+            raise ValueError
+        kind = data[at + 1]
+        if kind == 0xD9:                                                 # 끝. 그 뒤에 무엇이 더 있으면 안 됨
+            if at + 2 != len(data) or not size or not scans:
+                raise ValueError
+            return b"".join(out) + b"\xff\xd9"
+        n = int.from_bytes(data[at + 2:at + 4], "big")
+        part = data[at:at + 2 + n]
+        if n < 2 or len(part) != 2 + n:
+            raise ValueError
+        at += 2 + n
+        if kind in (0xC0, 0xC1, 0xC2):
+            h, w = int.from_bytes(part[5:7], "big"), int.from_bytes(part[7:9], "big")
+            if size or n < 11 or part[4] != 8 or not 1 <= w <= SIDE or not 1 <= h <= SIDE or part[9] not in (1, 3) or n != 8 + 3 * part[9]:
+                raise ValueError
+            size = (w, h)
+        elif kind == 0xDA:
+            scans += 1
+            end = _NEXT.search(data, at)
+            if not size or scans > 20 or not end:
+                raise ValueError
+            part, at = part + data[at:end.start()], end.start()
+        elif kind == 0xFE or 0xE0 <= kind <= 0xEF:                       # 덧붙은 글과 정보
+            continue
+        elif kind not in (0xC4, 0xDB, 0xDD):
+            raise ValueError
+        out.append(part)
+
+
+_NEXT = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]", re.S)                    # 그림 속이 끝나고 다음 토막이 시작하는 자리
+
+
+def make_file(name: str, look: dict, pic: bytes) -> bytes:
+    """사진 배경 테마 → 파일."""
+    if look["bg"] != "image":
+        raise Bad("사진 배경이 아닌 테마는 코드로 나눠 주세요.")
+    try:
+        pic = clean_jpg(pic)
+    except ValueError:
+        raise Bad("이 사진은 파일에 담지 못했어요. 배경 사진을 다시 골라 주세요.") from None
+    code = make(name, look).encode()
+    body = MARK + bytes([1, bool(look["blur"]), len(code)]) + len(pic).to_bytes(4, "big") + code + pic
+    return body + hashlib.sha256(body).digest()
+
+
+def open_file(data: bytes) -> tuple[str, dict, bytes]:
+    """파일 → (이름, 모습, 사진). 하나라도 어긋나면 통째로 거절. 사진은 화면이 다시 그린 뒤에만 저장함."""
+    if not data.startswith(MARK):
+        raise Bad(NOT_ONE)
+    if data[len(MARK):len(MARK) + 1] != b"\x01":
+        raise Bad("이 앱보다 새 버전에서 만든 파일이에요. 앱을 업데이트한 뒤 다시 열어 주세요.")
+    cut = Bad("파일이 깨졌거나 덜 받아졌어요. 친구에게 다시 받아 주세요.")
+    at = len(MARK) + 7
+    if len(data) > FILE_MAX or len(data) < at + 32 or hashlib.sha256(data[:-32]).digest() != data[-32:]:
+        raise cut
+    blur, n, m = data[at - 6], data[at - 5], int.from_bytes(data[at - 4:at], "big")
+    if blur > 1 or at + n + m + 32 != len(data):
+        raise cut
+    try:
+        name, look = read(data[at:at + n].decode("ascii"))
+        look = {"bg": "image", **{i: x for i, x in look.items() if i not in ("bg", "color", "sky", "clock")}, "shade": 0.7, "blur": bool(blur), "pic": ""}
+        if make_file(name, look, data[at + n:-32]) != data:              # 코드와 같음: 다시 만들어 한 글자까지 똑같아야 함. 덧붙은 것이 있는 사진도 여기서 걸림
+            raise ValueError
+    except ValueError:                                                   # Bad도 ValueError
+        raise Bad("파일에 모르는 값이 있어서 쓰지 않았어요.") from None
+    return name, look, data[at + n:-32]
+
+
+def file_name(name: str) -> str:
+    """저장할 때의 이름. 디스코드가 파일 이름에서 한글을 빼도 이름이 비지 않게 앞에 영어를 둠."""
+    s = re.sub(r'[\\/:*?"<>|]+', " ", name_ok(name))
+    return "theme-" + re.sub(r"\s+", "-", s.strip(" .")).strip("-") + EXT
+
+
 # -------------------------------------------------------------------- 저장
 class Themes:
     def __init__(self, fine_ok) -> None:
@@ -225,7 +316,7 @@ class Themes:
             out, n = f"{name[:24 - len(str(n)) - 1].rstrip()} {n}", n + 1
         return out
 
-    def add(self, name: str, look: dict, pic: str | None = None, given: bool = False) -> dict:
+    def add(self, name: str, look: dict, pic: str | bytes | None = None, given: bool = False) -> dict:
         if len(self.rows) >= KEEP:
             raise Bad(f"테마는 {KEEP}개까지 둘 수 있어요. 안 쓰는 것을 지우고 다시 해 주세요.")
         row = {"id": secrets.token_hex(4), "name": self._free(name_ok(name)), "look": look, "given": given}
@@ -272,10 +363,13 @@ class Themes:
 
 
 def copy_file(src, dst: Path) -> None:
-    """옆에 다 적은 뒤 이름을 바꿈: 도중에 끊기거나 자리가 없어도 전의 것이 남음."""
+    """옆에 다 적은 뒤 이름을 바꿈: 도중에 끊기거나 자리가 없어도 전의 것이 남음. src는 파일의 자리나 내용."""
     tmp = dst.with_suffix(".part")
     try:
-        shutil.copyfile(src, tmp)
+        if isinstance(src, bytes):
+            tmp.write_bytes(src)
+        else:
+            shutil.copyfile(src, tmp)
         os.replace(tmp, dst)
     finally:
         tmp.unlink(missing_ok=True)
