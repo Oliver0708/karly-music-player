@@ -178,10 +178,10 @@ button.ly-line:not(:disabled)::after{content:attr(data-at);position:absolute;rig
 /* 하트: 딱지 줄에 같이 둠. 딱지보다 커도 줄이 안 두꺼워지게 위아래로 겹침 */
 .heart{position:relative;flex:none;width:32px;height:32px;margin:-6px -2px -6px -6px;padding:0;border:0;border-radius:50%;background:none;display:grid;place-items:center;color:var(--sub);align-self:flex-start}.heart[hidden]{display:none}.heart svg{width:21px;height:21px;overflow:visible}.heart .f{fill:#FF5C7A;stroke:none;transform-origin:12px 12.5px;scale:0}.heart[aria-pressed=true]{color:#FF5C7A}.heart[aria-pressed=true] .f{scale:1}.heart:hover{background:var(--hover)}.heart:focus-visible{outline:2px solid var(--accent-text);outline-offset:1px}
 .pl-left{display:flex;align-items:center;gap:2px;min-width:0;max-width:100%;justify-self:start}.pl-left .heart{margin:0;width:34px;height:34px;align-self:center}body:has(#view-now:not([hidden])) #bar-heart{visibility:hidden}      /* 재생 화면에는 하트가 이미 있음 */
-.row-heart{margin:0 -4px;align-self:center;opacity:0}.row-heart svg{width:18px;height:18px}:is(li:hover,li.open)>.row-heart,.row-heart:focus-visible,.row-heart[aria-pressed=true]{opacity:1}.selecting .row-heart{display:none}
+.row-heart{margin:0 -4px;align-self:center;opacity:0}.row-heart svg{width:18px;height:18px}li:hover>.row-heart,.row-heart:focus-visible,.row-heart[aria-pressed=true]{opacity:1}li.has-heart>.row-heart{visibility:hidden}.selecting .row-heart{display:none}
 .covers li.song{position:relative}.covers .row-heart{position:absolute;top:12px;right:12px;margin:0;background:rgb(12 12 17/.62);color:#fff}.covers .row-heart[aria-pressed=true]{color:#FF5C7A}
 .heart-i{display:inline-block;vertical-align:-3px;margin-right:6px}.heart-i svg{width:16px;height:16px;display:block}.heart-i .f{fill:none;stroke:none}.heart-i.on{color:#FF5C7A}.heart-i.on .f{fill:#FF5C7A}
-.heart .bit,.heart .ring{position:absolute;left:50%;top:50%;pointer-events:none}.heart .bit{width:5px;height:5px;margin:-2.5px;border-radius:50%;background:var(--c)}.heart .bit.h{width:11px;height:11px;margin:-5.5px;background:none}.heart .bit.h svg{width:11px;height:11px;fill:var(--c);stroke:none}.heart .ring{width:36px;height:36px;margin:-18px;border-radius:50%;border:2px solid #FF5C7A}
+:is(.heart,.heart-i) :is(.bit,.ring){position:absolute;left:50%;top:50%;pointer-events:none}:is(.heart,.heart-i) .bit{width:5px;height:5px;margin:-2.5px;border-radius:50%;background:var(--c)}:is(.heart,.heart-i) .bit.h{width:11px;height:11px;margin:-5.5px;background:none}:is(.heart,.heart-i) .bit.h svg{width:11px;height:11px;fill:var(--c);stroke:none}:is(.heart,.heart-i) .ring{width:36px;height:36px;margin:-18px;border-radius:50%;border:2px solid #FF5C7A}
 .badge{font-size:calc(12px*var(--kc));border-radius:4px;padding:2px 7px;background:var(--btn);color:var(--sub)}
 .badge.later{visibility:hidden}.badge.hires{background:var(--warn);color:#1A1406;font-weight:700}.badge.fmt{background:var(--tag);color:var(--tag-ink)}
 /* 막대: 어느 컴퓨터에서나 같은 모양. 채운 길이는 --p(0~1, app.js의 dye) */
@@ -249,7 +249,7 @@ input:focus,select:focus{outline:2px solid var(--pt-focus,#5b4b99);outline-offse
 .tl-main{flex:1;min-width:0;display:flex;flex-direction:column;cursor:pointer}
 .tl-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tl-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tl-dur{font-size:12px;color:var(--dim)}
+.tl-dur{font-size:12px;color:var(--dim)}:is(.track-list,#up-list):not(:has(.tl-dur:not(:empty))) .tl-dur{display:none}      /* 길이를 아는 곡이 하나도 없는 목록(인기차트)에는 길이 칸이 없음. 하나라도 있으면 칸을 두어 줄마다 버튼이 같은 자리 */
 .main.narrow .track-list li{--rh:min(52px,var(--row))}.sw{width:var(--sw,40px);height:var(--sw,40px);border-radius:calc(6px*var(--r));flex:none;overflow:hidden}.sw img{width:100%;height:100%;object-fit:cover;display:block}
 .card{background:var(--card);border:var(--bw) solid var(--line2);border-radius:calc(12px*var(--r));padding:16px;margin-bottom:14px;display:flex;flex-direction:column;gap:10px;max-width:720px}
 .card h3{margin:0;font-size:15px}
@@ -390,7 +390,7 @@ input:focus,select:focus{outline:2px solid var(--pt-focus,#5b4b99);outline-offse
 .main.narrow .song-acts .worded{width:34px;padding:0;justify-content:center}.main.narrow .song-acts .worded svg{display:block}.main.narrow .song-acts .worded span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .track-list li.song.open,.covers>.song-acts{container-type:inline-size}@container (min-width:400px){.main.narrow .song-acts:not(.many)>.worded{width:auto;padding:0 12px}.main.narrow .song-acts:not(.many)>.worded svg{display:none}.main.narrow .song-acts:not(.many)>.worded span{position:static;width:auto;height:auto;clip-path:none}}
 .song-acts .worded{padding:0 12px}.song-acts .btn.ghost{border:var(--bw) solid var(--line2)}
-.plays{font-size:13px;color:var(--accent-text);font-variant-numeric:tabular-nums;white-space:nowrap}
+.plays{font-size:13px;color:var(--accent-text);font-variant-numeric:tabular-nums;white-space:nowrap}.track-list:not(.covers) .plays{min-width:32px;text-align:right}
 #find-body[aria-busy=true]{opacity:.5}#find-note{min-height:18px}
 /* 내 기록: 1위 곡은 커버에서 레코드가 나와 있고, 아래 한 줄에 시간과 막대 */
 .m-tabs{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 14px;margin-bottom:22px}.m-tabs .pick-tabs{margin:0!important}#mine-side{display:flex;align-items:center;gap:8px;min-height:32px}#mine-side:empty{display:none}#mine-side b{min-width:52px;text-align:center}#mine-side .chip-btn{font-size:16px}

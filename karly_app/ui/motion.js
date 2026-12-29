@@ -319,7 +319,7 @@ function heart(b, add) {
     run(e, fr, {duration: T * 1000, done: () => e.remove()});
   }
 }
-fix.heart = () => { for (const e of document.querySelectorAll(".heart :is(.bit,.ring)")) e.remove(); };
+fix.heart = () => { for (const e of document.querySelectorAll(":is(.heart,.heart-i) :is(.bit,.ring)")) e.remove(); };
 
 // ---- 재생 화면의 가사 세 줄: 다음 줄이 올라오며 커지고, 지나간 줄은 위로 물러남. 글은 이미 바뀌어 있음. was: 맨 위에 있던 줄
 function lyric(was) {

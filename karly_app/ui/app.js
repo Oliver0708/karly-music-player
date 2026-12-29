@@ -323,10 +323,10 @@ async function copySong(song) {
   if (await copyText(r.text)) { toast(r.has_link ? "링크를 복사했어요." : "곡 이름을 복사했어요.", "", null, "copy"); return true; }
   $("copied-text").textContent = r.text; $("copied-note").textContent = r.note || "디스코드 채팅창에 붙여넣으면 돼요."; show("copied-modal"); saidCopied(false); return false;
 }
-// 목록이 새로 온 뒤: 줄의 하트를 맞추고, 방금 누른 것만 움직임. 줄이 새로 그려졌어도 누른 곡으로 찾음
+// 목록이 새로 온 뒤: 줄의 하트를 맞추고, 방금 누른 것만 움직임. 줄이 새로 그려졌어도 누른 곡으로 찾음. 펼친 줄은 아래 버튼에 하트가 있어서(has-heart) 그것이 움직임
 function paintHearts() {
   const at = S.heartAt; let hit = false;
-  for (const b of document.querySelectorAll(".row-heart")) { const fav = favWhere(b.song).length > 0; setHeart(b, fav); if (at && !hit && at.was !== fav && coverKey(b.song) === at.key && b.offsetWidth) { hit = true; MO.play("heart", () => MO.heart(b, fav)); } }
+  for (const b of document.querySelectorAll(".row-heart")) { const fav = favWhere(b.song).length > 0; setHeart(b, fav); if (at && !hit && at.was !== fav && coverKey(b.song) === at.key && b.offsetWidth) { hit = true; const row = S.openRow, h = row?.li.contains(b) && row.li.classList.contains("has-heart") && row.acts?.querySelector(".heart-i") || b; MO.play("heart", () => MO.heart(h, fav)); } }
   if (hit) S.heartAt = null;
 }
 function heartText(fav, text) { const i = el("span", {class: "heart-i" + (fav ? " on" : ""), "aria-hidden": "true"}); i.innerHTML = HEART; return [i, el("span", {text})]; }
@@ -477,7 +477,7 @@ function songActs(row) {
     ytId(song.url) ? b("watch", watching() ? "다음 영상에 넣기" : "영상으로 보기", "ghost beta", () => { openSong(null); watchSong(song); }, {"aria-label": `${watching() ? "다음 영상에 넣기" : "영상으로 보기"} (베타)`, title: `${watching() ? "다음 영상에 넣기" : "영상으로 보기"} (베타)`}) : null,
     b("pl", "플레이리스트에 추가", "ghost", () => openPlModal(song)), b("link", song.path ? "곡 이름 복사" : "링크 복사", "ghost", () => copySong(song)), song.path && S.snap.app?.tools ? b("tool", "도구로 열기", "ghost", () => { openSong(null); TOOLS.openWith([song.path]); }) : null, opts.move ? b("move", "장르 옮기기", "ghost", opts.move) : null, opts.stop && song.url ? b("stop", "이런 곡은 그만", "ghost", opts.stop) : null, opts.shift ? b("shift", opts.shift.text, "ghost", opts.shift.go) : null, opts.remove ? b("remove", "제거", "danger-ghost", opts.remove) : null);
 }
-function showActs(row, on) { row.li.classList.toggle("open", on); row.main.setAttribute("aria-expanded", String(on)); row.acts?.remove(); row.acts = on ? songActs(row) : null; if (on && row.opts.card) row.li.after(row.acts); else if (on) row.li.append(row.acts); }      // 커버로 볼 때는 그 줄 아래에 넓게
+function showActs(row, on) { row.li.classList.toggle("open", on); row.li.classList.toggle("has-heart", on && row.opts.fav !== false); row.main.setAttribute("aria-expanded", String(on)); row.acts?.remove(); row.acts = on ? songActs(row) : null; if (on && row.opts.card) row.li.after(row.acts); else if (on) row.li.append(row.acts); }      // 커버로 볼 때는 그 줄 아래에 넓게
 function openSong(row) {
   const was = S.openRow; S.openRow = row; S.openSong = row ? row.key : null;
   if (was) { const held = was.acts?.contains(document.activeElement); showActs(was, false); if (held) was.main.focus({preventScroll: true}); }
@@ -486,7 +486,7 @@ function openSong(row) {
 function songRow(s, key, opts) {
   const {title, artist = "", duration_ms = 0, url, path, thumb, chart} = s, song = chart ? s : {title, artist, duration_ms, ...(path ? {path} : {url})};
   const badges = [opts.plays && s.n ? el("span", {class: "plays", text: `${s.n}번`, title: `${s.n}번 들었어요`}) : null, opts.where === "pc" ? el("span", {class: "badge", text: "이 PC에서만"}) : null].filter(Boolean);
-  const li = trackRow({...song, thumb, ...(chart ? {url: ""} : {})}, 0, false, () => {}, badges.length ? el("span", {class: "row-acts"}, ...badges) : null), row = {li, main: li.querySelector(".tl-main"), key, song, opts};
+  const li = trackRow({...song, thumb, ...(chart ? {url: "", duration_ms: 0} : {})}, 0, false, () => {}, badges.length ? el("span", {class: "row-acts"}, ...badges) : null), row = {li, main: li.querySelector(".tl-main"), key, song, opts};
   li.classList.add("song"); li.row = row; li.querySelector(".tl-main").after(...[rowLink(song), rowHeart(song)].filter(Boolean)); if (chart) { li.dataset.song = coverKey(song); li.prepend(el("span", {class: "rank", text: String(opts.rank)})); }
   const flip = () => { if (opts.sel && S.sel) return togglePick(li); openSong(S.openRow === row ? null : row); };
   if (opts.sel) { li.dataset.sel = key; li.selSong = song; li.prepend(el("span", {class: "sel-tick", "aria-hidden": "true"})); }
