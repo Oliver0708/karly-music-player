@@ -1673,7 +1673,7 @@ function startEdit(room, id) {
 function endEdit(c) { if (!c.edit) return; c.input.value = c.edit.was; c.edit = null; c.send.textContent = "보내기"; c.draw(); }
 async function sendEdit(id, c) {
   const e = c.edit; if (Date.now() - e.sent < EDIT_WAIT) return; const text = expandEmojis(c.input.value, roomOf(id)?.emojis); if (text.length > 500) return toast("너무 길어요. 서버 이모지는 하나가 30자쯤으로 세어져요.");
-  e.sent = Date.now(); const r = await call("room_edit", {room: id, msg_id: e.id, text}); if (c.edit !== e) return;
+  e.n = roomOf(id)?.messages.find((x) => x.id === e.id)?.edits || 0; e.sent = Date.now(); const r = await call("room_edit", {room: id, msg_id: e.id, text}); if (c.edit !== e) return;
   if (!r.ok) { e.sent = 0; if (r.message) toast(r.message); } else if (r.same) { endEdit(c); c.answer(); EMO.close(); }
 }
 function drawReply(c, r) {                                                       // 입력 칸 위의 '누구에게 답장', '내 글 고치는 중'. 답하던 글이 지워지면 그렇다고
