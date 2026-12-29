@@ -294,7 +294,7 @@ class Core:
     def snapshot(self) -> dict:
         return {
             "first": self.first.public() if self.first else None,
-            "app": {"name": NAME, "wipe": "folder" if winapp.remover() else "trash" if agree.can_trash() else "", "version": APP_VERSION, "news": news.current(), "mp3": mp3 is not None, "tools": tools is not None, "autostart": self._autostart_public(), "bar": self.bar, "outputs": speaker.system is not None, "stay": self.stay, "mini": self.mini_on, "beside": self.beside_on, "paste": native.WIN},
+            "app": {"name": NAME, "wipe": "folder" if winapp.remover() else "trash" if agree.can_trash() else "", "version": APP_VERSION, "news": news.current(), "mp3": mp3 is not None, "tools": tools is not None, "autostart": self._autostart_public(), "bar": self.bar, "outputs": speaker.system is not None, "stay": self.stay, "mini": self.mini_on, "beside": self.beside_on, "paste": native.WIN or native.MAC},
             "access": self.access.public(), "conn": self.conn, "me": self.me, "guilds": self.guilds, "features": self.features,
             **self._queue_public(),
             "player": self._player_state(), "together": self._together_public(), "share": self.share_state,
@@ -2536,7 +2536,9 @@ class Core:
         return await self.wishes.answer(list(ids or []), bool(ok))
 
     def paste_text(self) -> dict:
-        """글 칸의 우클릭 메뉴에서 '붙여넣기'를 골랐을 때만 부름(윈도우). 읽은 글은 그 칸에만 들어가고 어디에도 남기지 않음."""
+        """글 칸의 우클릭 메뉴에서 '붙여넣기'를 골랐을 때만 부름. 읽은 글은 그 칸에만 들어가고 어디에도 남기지 않음. Mac은 창이 바로 붙여넣음(done)."""
+        if native.MAC:
+            return {"ok": True, "text": "", "done": bool(native.mac_paste())}
         return {"ok": True, "text": native.clip_text()}
 
     async def party_leave(self) -> dict:

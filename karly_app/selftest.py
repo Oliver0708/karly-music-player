@@ -242,6 +242,15 @@ def drops(w, out: str, core, loop) -> bool:
         say(f"{name} " + json.dumps(spot(sel)))
         time.sleep(7)
         say(f"MENU {name} " + json.dumps(js("[document.querySelectorAll('.ctx-menu').length,[].slice.call(document.querySelectorAll('.ctx-menu button')).map(function(b){return b.textContent})]"), ensure_ascii=False))
+    # 우클릭의 붙여넣기: 복사해 둔 글이 그 칸에 들어가는지
+    js("(MENU.close(),setView('find'),document.getElementById('find-input').value='',0)")
+    time.sleep(1)
+    say("PASTE " + json.dumps(spot("#find-input")))
+    time.sleep(3)
+    b = js("(function(){var b=[].slice.call(document.querySelectorAll('.ctx-menu button')).filter(function(x){return x.textContent==='붙여넣기'})[0];if(b)b.id='paste-it';return !!b})()")
+    say("CLICK " + json.dumps(spot("#paste-it") if b else None))
+    time.sleep(4)
+    say("PASTED " + json.dumps(js("document.getElementById('find-input').value"), ensure_ascii=False))
     # 채팅을 꺼내고 넣기: 이 컴퓨터의 웹 화면에서도 오른쪽 밖에서 시작하고, 우다다 눌러도 끝이 깨끗한지
     js("(MENU.close(),setView('now'),document.documentElement.dataset.motion='normal',window.PG={level:MO.level()},0)")
     w.run_js("(function(){var a=document.querySelector('.aside'),s=document.getElementById('shell');function seen(){return S.peek==='aside'||S.panels.aside}if(seen()){togglePanel('aside')}"

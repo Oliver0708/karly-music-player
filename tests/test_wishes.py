@@ -71,7 +71,7 @@ async def main():
     # 목록의 곡을 다음에, 곡마다 링크 복사, 붙여넣기
     p.role = ""; p.id = ""; core.queue = [Track(title="지금"), Track(title="뒤")]; core.order.index = 0; r = await core.lib_play([{"title": "새 곡", "url": Y(41)}], "next"); await tick(); check("다음에 재생", r["ok"] and [t.title for t in core.queue] == ["지금", "새 곡", "뒤"], [t.title for t in core.queue])
     r = core.share_link({"title": "새 곡", "artist": "가수", "url": Y(41)}); check("그 곡의 링크", r["ok"] and Y(41) in r["text"] and r["has_link"], r); r = core.share_link({"title": "내 녹음", "path": H + "/a.mp3"}); check("내 PC의 곡은 이름만, 폴더는 안 샘", r["ok"] and "내 녹음" in r["text"] and H not in r["text"] and not r["has_link"], r); check("이상한 것", not core.share_link({"x": 1})["ok"])
-    if not native.WIN: check("붙여넣기는 윈도우에서만 읽음", core.paste_text() == {"ok": True, "text": ""})
+    if not native.WIN: r = core.paste_text(); check("붙여넣기: 글은 윈도우에서만 읽음(Mac은 창이 붙여넣음)", r["ok"] and r["text"] == "" and ("done" in r) == native.MAC, r)
     else:
         import subprocess; subprocess.run(["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value ([string][char]0xAC00 + 'b1')"], check=True, timeout=60); check("윈도우: 복사해 둔 글을 읽음", core.paste_text()["text"].strip() == "가b1", core.paste_text())
     await core.shutdown(); print("모두 통과"); sys.stdout.flush(); os._exit(0)

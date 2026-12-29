@@ -32,7 +32,7 @@ def soft(fn):
     return run
 
 
-# -------------------------------------------------------------------- 붙여넣기 (윈도우의 글 칸 우클릭. Mac은 Mac의 메뉴를 씀)
+# -------------------------------------------------------------------- 붙여넣기 (글 칸의 우클릭. 창(pywebview)이 컴퓨터의 메뉴를 비워 두어서 앱의 메뉴로 함)
 @soft
 def _clip() -> str:
     import ctypes
@@ -62,6 +62,17 @@ def _clip() -> str:
 def clip_text() -> str:
     """복사해 둔 글. 글이 아니거나 못 읽으면 빈 글."""
     return (_clip() or "") if WIN else ""
+
+
+@soft
+def mac_paste() -> bool:
+    """Mac: '편집 > 붙여넣기'와 같은 일을 창에게 시킴. 글은 창이 바로 받고 앱은 읽지 않음. 붙여넣을 글이 없으면 False."""
+    import AppKit
+    from PyObjCTools import AppHelper
+    if not AppKit.NSPasteboard.generalPasteboard().availableTypeFromArray_([AppKit.NSPasteboardTypeString]):
+        return False
+    AppHelper.callAfter(lambda: AppKit.NSApplication.sharedApplication().sendAction_to_from_("paste:", None, None))
+    return True
 
 
 # -------------------------------------------------------------------- 두 번 켜지지 않게 (윈도우. Mac은 Mac이 막아 줌)

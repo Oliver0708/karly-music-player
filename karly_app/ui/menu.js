@@ -40,10 +40,10 @@ const MENU = (() => {
     const text = m.deleted ? "" : plain(m.text), url = !m.deleted && !m.songs && (m.text || "").match(/https:\/\/[^\s<>"']{4,500}/)?.[0];
     return [...pick("reply"), ...pick("emo"), text ? {text: "글 복사", icon: "copy", go: async () => { if (await copyText(text)) toast("글을 복사했어요.", "", null, "copy"); }} : null, url ? {text: "링크 복사", icon: "link", go: async () => { if (await copyText(url)) toast("링크를 복사했어요.", "", null, "copy"); }} : null, null, ...pick("drop"), ...pick("report")].filter((x, i, a) => x || i === a.length - pick("drop").length - pick("report").length - 1);
   }
-  function fieldItems(f) {                                    // 윈도우의 글 칸
+  function fieldItems(f) {                                    // 글 칸
     const some = f.selectionStart !== f.selectionEnd, does = (c) => () => { f.focus({preventScroll: true}); document.execCommand(c); };
     return [some ? {text: "잘라내기", icon: "cut", keep: true, go: does("cut")} : null, some ? {text: "복사", icon: "copy", keep: true, go: does("copy")} : null,
-      {text: "붙여넣기", icon: "paste", keep: true, go: async () => { const r = await call("paste_text"); if (!r.text) return toast("붙여넣을 글이 없어요."); f.focus({preventScroll: true}); const v = f.tagName === "TEXTAREA" ? r.text : r.text.replace(/\s*[\r\n]+\s*/g, " ").trim(); if (!document.execCommand("insertText", false, v)) { f.setRangeText(v, f.selectionStart, f.selectionEnd, "end"); f.dispatchEvent(new Event("input", {bubbles: true})); } }},
+      {text: "붙여넣기", icon: "paste", keep: true, go: async () => { f.focus({preventScroll: true}); const r = await call("paste_text"); if (r.done) return; if (!r.text) return toast("붙여넣을 글이 없어요."); f.focus({preventScroll: true}); const v = f.tagName === "TEXTAREA" ? r.text : r.text.replace(/\s*[\r\n]+\s*/g, " ").trim(); if (!document.execCommand("insertText", false, v)) { f.setRangeText(v, f.selectionStart, f.selectionEnd, "end"); f.dispatchEvent(new Event("input", {bubbles: true})); } }},
       f.value ? {text: "모두 선택", icon: "all", keep: true, go: () => { f.focus({preventScroll: true}); f.select(); }} : null].filter(Boolean);
   }
   const NOW = "#cover, #np-info, #pl-song-btn, #queue-now li, #lyrics";
@@ -62,7 +62,7 @@ const MENU = (() => {
   const typed = (t) => t.closest?.("textarea, input:not([type=range], [type=checkbox], [type=radio], [type=file], [type=color])");
   document.addEventListener("contextmenu", (e) => {
     if (e.defaultPrevented) return; const f = typed(e.target);
-    if (f && !S.snap?.app?.paste) return close();             // Mac: 컴퓨터의 메뉴 그대로
+    if (f && !S.snap?.app?.paste) return close();             // 붙여넣기를 못 하는 컴퓨터: 있던 메뉴 그대로
     e.preventDefault(); if (f) { f.focus({preventScroll: true}); return void open(fieldItems(f), e.clientX, e.clientY, null, !e.button); }
     if (!S.snap || e.target.closest?.(".modal, #first-page")) return close();
     const [items, spot] = look(e.target), byKey = e.button !== 2, r = byKey && (spot || e.target).getBoundingClientRect(); if (!open(items, byKey ? r.left + 24 : e.clientX, byKey ? r.top + Math.min(r.height, 40) : e.clientY, spot, byKey)) close();
