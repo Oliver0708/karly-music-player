@@ -1,0 +1,60 @@
+name: mac-name
+on: {push: {branches: [mac-name]}}
+permissions: {contents: read}
+jobs:
+  make:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    env: {HOMEBREW_NO_AUTO_UPDATE: "1", PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - uses: actions/cache/restore@v6
+        with: {path: ff, key: "ffmpeg-macos-15-intel-${{ hashFiles('packaging/build_ffmpeg_mac.sh') }}", fail-on-cache-miss: true}
+      - run: python -m pip install -q -r requirements.txt && python tests/run.py autostart names access native
+      - run: python packaging/set_release.py "$GITHUB_REPOSITORY" && bash packaging/build_mac.sh --ffmpeg "$PWD/ff"
+      - uses: actions/upload-artifact@v7
+        with: {name: new, path: "packaging/dist/Karly-Music-Player-mac-*.*", if-no-files-found: error}
+  see:
+    needs: make
+    strategy:
+      fail-fast: false
+      matrix: {os: [macos-15-intel, macos-26-intel], what: [real, auto]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 16
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: new, path: a}
+      - run: mkdir t u && ditto -x -k a/*.zip t && ditto t/*/"Karly Music Player.app" u/"Karly Music Player.app"
+      - if: matrix.what == 'auto'
+        run: |
+          time /usr/bin/python3 -u packaging/check_autostart.py u/"Karly Music Player.app"
+          /usr/bin/python3 -u packaging/check_first_mac.py t/*/"Karly Music Player.app"
+      - if: matrix.what == 'real'
+        run: |
+          curl -fsSLO "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.2.5/Karly-Music-Player-mac-intel.zip"
+          mkdir o w && ditto -x -k Karly-Music-Player-mac-intel.zip o && ditto o/*/"Karly Music Player.app" w/"Karly Music Player.app"
+          swiftc -O probe/ax.swift -o /tmp/ax && /usr/bin/python3 -u probe/real.py /tmp/ax "$PWD/u/Karly Music Player.app" "$PWD/w/Karly Music Player.app"
+  old:       # 이미 나간 앱들의 업데이트 버튼으로
+    needs: make
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: new, path: a}
+      - run: |
+          bad=""
+          for v in 0.2.5 0.2.4 0.2.3 0.2.2 0.2.1 0.2.0 0.1.10 0.1.9 0.1.8; do
+            echo "===== $v"; rm -rf t u o.zip; mkdir t u
+            curl -fsSL -o o.zip "https://github.com/$GITHUB_REPOSITORY/releases/download/v$v/Karly-Music-Player-mac-intel.zip"
+            ditto -x -k o.zip t; ditto t/*/"Karly Music Player.app" u/"Karly Music Player.app"
+            /usr/bin/python3 -u packaging/check_from_old.py u/"Karly Music Player.app" a/*.zip "v$(sed -n 's/^APP_VERSION = "\(.*\)"$/\1/p' karly_app/__init__.py)" > r.txt 2>&1 || bad="$bad $v"
+            grep -E "^실패|감시|RESULT|옛 앱:" r.txt || tail -30 r.txt; pkill -9 -f "Karly Music Player.app/Contents/MacOS" || true
+            bash uninstall/uninstall_mac.sh --yes > /dev/null; ls ~/Library/LaunchAgents ~/Library/"Application Support" | grep -i karly && bad="$bad left-$v" || true
+          done
+          echo "bad:$bad"; [ -z "$bad" ]
