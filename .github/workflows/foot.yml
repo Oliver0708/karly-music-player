@@ -1,0 +1,17 @@
+name: foot-check
+on: {push: {branches: [foot-check]}}
+permissions: {contents: read}
+jobs:
+  mac:
+    strategy: {fail-fast: false, matrix: {os: [macos-26-intel], ref: [foot-check]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - run: cp packaging/foot_mac.py /tmp/; [ ${{ matrix.ref }} = foot-check ] || { git checkout -q ${{ matrix.ref }}; cp /tmp/foot_mac.py packaging/; }
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - {uses: actions/cache/restore@v6, with: {path: ff, key: "ffmpeg-macos-15-intel-${{ hashFiles('packaging/build_ffmpeg_mac.sh') }}"}}
+      - run: ls ff; true
+      - run: export PATH="$PWD/ff:$PATH"; python -m pip install -q -r requirements.txt && python packaging/foot_mac.py
