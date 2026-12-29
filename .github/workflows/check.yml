@@ -1,33 +1,13 @@
-name: lyrics-length      # 고친 가사 찾기의 시험을 윈도우와 맥에서. 앱 파일은 만들지 않음
+name: lyrics-length      # 달라진 한 곡 보기. 앱 파일은 만들지 않음
 on: {push: {branches: [lyrics-length]}}
 permissions: {contents: read}
 jobs:
-  tests:
-    strategy: {fail-fast: false, matrix: {os: [windows-latest, macos-15, macos-15-intel]}}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    env: {PYTHONUTF8: "1", HOMEBREW_NO_AUTO_UPDATE: "1"}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with: {python-version: "3.13"}
-      - run: pip install -q -r requirements.txt
-      - if: runner.os == 'macOS'
-        run: command -v ffmpeg || brew install -q ffmpeg
-      - if: runner.os == 'Windows'
-        run: command -v ffmpeg || choco install -y --no-progress ffmpeg | tail -1
-        shell: bash
-      - run: python tests/run.py --again fit lyrics lyric_tongue titles
-      - run: node tests/test_lyric_screen.js
-  ears:
-    strategy: {fail-fast: false, matrix: {n: [0, 1]}}
+  one:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     env: {PYTHONUTF8: "1"}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13"}
-      - run: pip install -q aiohttp yt-dlp numpy && (command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg > /dev/null)) && python ears.py ${{ matrix.n }} 2
-      - if: matrix.n == 0
-        run: python lilac.py
+      - run: pip install -q aiohttp yt-dlp numpy && python lilac.py
