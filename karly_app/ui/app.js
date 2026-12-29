@@ -436,6 +436,7 @@ function onEnter(node, label, fk, fn) {
 // 어디에 담을지는 앱이 정함(core.py _add_fav): 칼리에 자리가 있으면 칼리, 아니면 이 PC. 하트는 담긴 것을 보고 나서 참
 const HEARTS = new Set(), FAV_MAX = 20;
 async function toggleFav(song) {
+  if (mashed("fav", 350)) return;                                                  // 뺀 줄이 없어지면 다음 곡의 하트가 그 자리로 옴: 우다다 눌러서 줄줄이 빠지지 않게
   const key = coverKey(song); if (HEARTS.has(key)) return; HEARTS.add(key);      // 대답이 오기 전에 또 누른 것
   const on = favWhere(song), say = (text, label, fn) => toast(text, label, fn, "fav"), add = async (more) => { const r = await call("lib_act", {op: "fav_add", song, ...more}); if (r.busy) return; say(!r.ok ? r.message : r.full ? `칼리에는 ${FAV_MAX}곡까지라, 이제부터는 이 PC에 담아요.` : r.where === "karly" ? "즐겨찾기에 담았어요. 디스코드에서도 보여요." : "즐겨찾기에 담았어요."); };
   S.heartAt = {key, was: on.length > 0};
