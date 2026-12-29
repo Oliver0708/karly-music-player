@@ -1,4 +1,5 @@
-"""노래방: 마이크 소리에 울림을 넣어 바로 들려줌. 목소리는 메모리에만 있고 저장하거나 보내지 않음.
+"""노래방: 마이크 소리에 울림을 넣어 바로 들려줌. 목소리는 메모리에만 있고 저장하지 않음.
+친구에게 들려주기를 켠 동안에만(air) 앱에 목소리를 넘기고, 앱이 반주와 섞어 고른 친구에게 보냄(air.py). 끄면 이 프로그램 밖으로 안 나감.
 
 앱이 바쁘면 목소리가 끊겨서, 이 파일은 따로 뗀 프로그램(같은 앱을 --voice로 켠 것)에서 돎. 앱(sing.py)과는 글 한 줄씩(JSON) 주고받고,
 마이크는 open과 close 사이에만 열림. 앱이 꺼지면 받는 줄이 닫혀서 이 프로그램도 바로 끝나고 마이크도 닫힘.
@@ -9,6 +10,7 @@
 """
 from __future__ import annotations
 
+import base64
 import json
 import math
 import os
@@ -218,9 +220,12 @@ class Voice:
         self.mic, self.took, self.worst, self.calls = 0.0, 0.0, 0.0, 0
         self.click: list = []                                       # (나갈 자리, 소리): 잴 때만
         self.mute = False
+        self.air = None                                             # 친구에게 들려주기: (나간 자리, 마이크에 들어온 시각, 소리)를 받는 곳. 없으면 아무 데도 안 줌
+        self.came, self.in_s = (0.0, 0), 0.0                        # 마지막 조각이 들어온 시각과 그때 통의 끝, 마이크가 말한 늦음(초)
 
     def hear(self, x) -> None:
         self.ring.put(x)
+        self.came = (time.monotonic(), self.ring.w)
         self.mic = max(float(np.abs(x).max()) if len(x) else 0.0, self.mic * 0.85)
 
     def say(self, n: int):
@@ -228,6 +233,7 @@ class Voice:
         r = self.ring
         first = r.out
         x = r.get(n)
+        start = r.pos - n * r.base * (1 + r.eps)                    # 이 조각의 첫 샘플이 통의 어디였는지
         if getattr(r, "tail", None) is not None and len(r.tail) == n:
             x, r.tail = x * np.linspace(0, 1, n, dtype=F) + r.tail, None
         if self.speaker:
@@ -240,6 +246,10 @@ class Voice:
         x = x * np.linspace(self.now, g, n, dtype=F)
         self.now = g
         a, b = self.room.run(x)
+        air = self.air
+        if air:                                                     # 친구에게는 '에코만'으로 부르는 중에도 바로 소리까지
+            at, w = self.came
+            air(first, at - (w - start) / r.ri - self.in_s, np.stack((0.95 * x + self.wet * a, 0.95 * x + self.wet * b), 1))
         y = np.empty((n, 2), F)
         y[:, 0], y[:, 1] = self.dry * x + self.wet * a, self.dry * x + self.wet * b
         for at, c in self.click:
@@ -371,6 +381,7 @@ class Live:
         except Exception:
             self.close()
             raise
+        self.v.in_s = min(0.3, max(0.0, float(self.i.latency or 0)))
         return self
 
     def __exit__(self, *a):
@@ -433,7 +444,8 @@ class Desk:
 
     def __init__(self, tell, sd=None):
         self.tell, self.sd, self.live = tell, sd, None
-        self.want = {"mic": 72, "echo": 48, "room": "noraebang", "dry": True, "guard": True, "speaker": False}
+        self.want = {"mic": 72, "echo": 48, "room": "noraebang", "dry": True, "guard": True, "speaker": False, "air": False}
+        self.out: queue.Queue = queue.Queue(200)          # 친구에게 갈 목소리: 소리를 내는 곳이 안 기다리게 여기 담고 따로 내보냄
         self.room, self.stop, self.told = "", False, 0.0
         self.since, self.heard = 0.0, False
 
@@ -477,7 +489,7 @@ class Desk:
             self.live = None
             return self.tell(kind="failed", why=f"{type(e).__name__}: {e}"[:300])
         self.since, self.heard = time.monotonic(), False
-        self.tell(kind="open", rate=self.live.ri)
+        self.tell(kind="open", rate=self.live.ri, says_ms=round((float(self.live.i.latency or 0) + float(self.live.o.latency or 0)) * 1000, 1))
 
     def set(self, d: dict) -> None:
         w = self.want
@@ -487,9 +499,33 @@ class Desk:
             return
         v.dry, v.wet, v.level = 0.95 if w["dry"] else 0.0, (w["echo"] / 100) ** 1.3 * 1.15, (w["mic"] / 72) ** 2
         v.speaker = bool(w["speaker"] and w["guard"])
+        v.air = self._air if w["air"] else None
         if self.room != w["room"] and w["room"] in ROOMS:
             self.room = w["room"]
             v.room.set(*ROOMS[self.room])
+
+    def _air(self, i: int, at: float, y) -> None:
+        try:
+            self.out.put_nowait((i, at, y, self.live.ro if self.live else 0))
+        except (queue.Full, AttributeError):
+            pass
+
+    def carry(self) -> None:
+        """따로 도는 스레드: 담긴 목소리를 40ms쯤씩 모아 앱으로."""
+        while not self.stop:
+            try:
+                rows = [self.out.get(timeout=0.2)]
+            except queue.Empty:
+                continue
+            time.sleep(0.03)
+            while not self.out.empty():
+                rows.append(self.out.get_nowait())
+            rows = [r for r in rows if r[3] and r[3] == rows[-1][3]]
+            cuts = [0] + [k for k in range(1, len(rows)) if rows[k][0] != rows[k - 1][0] + len(rows[k - 1][2])] + [len(rows)]
+            for a, b in zip(cuts, cuts[1:]):                    # 이어지지 않는 데서 나눔
+                if a < b and self.want["air"]:
+                    y = np.concatenate([r[2] for r in rows[a:b]])
+                    self.tell(kind="air", i=rows[a][0], at=round(rows[a][1], 5), rate=rows[a][3], b=base64.b64encode((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes()).decode())
 
     def measure(self, d: dict) -> None:
         if self.live:
@@ -585,6 +621,7 @@ def main() -> int:
         time.sleep(2.0)                                 # 장치가 안 닫혀도 마이크를 쥔 채 남지 않게
         os._exit(0)
     threading.Thread(target=listen, daemon=True).start()
+    threading.Thread(target=desk.carry, daemon=True).start()
     tell(kind="hi")
     desk.run(q)
     os._exit(0)

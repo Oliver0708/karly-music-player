@@ -145,6 +145,7 @@ class LocalPlayer:
         self.volume = volume
         self.meter, self.loud, self._loud_at = False, None, 0.0      # 소리 크기를 셀지(core가 정함), 마지막 크기, 센 시각
         self.speed = 1.0
+        self.tap = None                 # 노래방을 친구에게 들려줄 때(air.py): 스피커에 넘기는 소리를 (Voice, 처음 샘플, 소리)로도 줌
         self.tone: list[str] = []       # 노래방(sing.py)이 거는 거르개: 목소리 줄이기와 키. 다음에 여는 곡부터
         self.level: Callable[[Track], float] = lambda track: 0.0      # 소리 크기 맞추기: 이 곡에 걸 크기(dB). core가 정함(loudness.py)
         self._quick = 0.0               # 켜거나 끈 뒤 이때까지는 빨리 옮김
@@ -487,6 +488,9 @@ class LocalPlayer:
                 dip = bool(v.leap or v._dim)
                 if out is None:                      # 무음 출력: 재생 속도로 시간만 흐름
                     dip and v.dip(None)
+                    if self.tap:
+                        import numpy as np
+                        self.tap(v, v.frames, np.frombuffer(raw[:n * bytes_per_frame], dtype=np.float32).reshape(-1, CHANNELS))
                     now = time.monotonic()           # 조금씩 늦게 깨어나도 밀리지 않게, 다음에 깰 시각을 이어서 셈
                     due = max(due or now, now - 1.0) + (v.shift(None, n)[1] if v.nudge else n) / v.rate
                     time.sleep(max(0.0, due - now))
@@ -505,6 +509,8 @@ class LocalPlayer:
                     aim = self.level(v.track)
                     if aim or v.db:
                         a = a * v.even(len(a), aim, QUICK if time.monotonic() < self._quick else GLIDE)
+                    if self.tap:
+                        self.tap(v, v.frames, np.asarray(a, dtype=np.float32))
                     try:
                         out.write((a * (self.volume ** 2)).astype(np.float32))   # 귀에 자연스럽게 제곱 곡선
                     except Exception as e:

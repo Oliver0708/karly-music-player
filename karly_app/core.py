@@ -1299,6 +1299,12 @@ class Core:
             if self.lyrics["state"] != "off":
                 self._show_lyrics(None, "off")
             return
+        sung = self.party.sing if self.party.guest and t is self.party.song else None
+        if sung:                                            # 친구의 노래방: 부르는 사람이 보는 가사를 그대로
+            self._lyric_track = t
+            self._show_lyrics(t, sung["state"], sung["lines"], 0, sung["plain"], bool(sung.get("instrumental")))
+            self.lyrics.update(offset_ms=0, fit="")
+            return self.emit("lyrics", self.lyrics)
         if self._lyric_track is t:
             return
         self._lyric_track = t
@@ -1362,6 +1368,7 @@ class Core:
                        "offset_ms": self.lyric_store.offset(t, cut_ms) if t else 0, "plain": plain or [], "instrumental": instrumental,
                        "picked": bool(t) and song_key(t) in self.lyric_store.picks, "bent": bool(lines) and bent(lines),
                        "fit": self.lyric_store.fit_state(t) if t and state in ("ok", "none") else ""}
+        self.party.sing_new = True
         self.emit("lyrics", self.lyrics)
 
     # ---- 가사 직접 찾기: 곡 이름과 가수를 적어 찾고 하나를 고름. 그 곡은 다음에도 고른 가사로
@@ -1409,6 +1416,7 @@ class Core:
             self.lyrics["offset_ms"] = self.lyric_store.set_offset(t, ms, self._lyric_cut)
         except OSError:
             return {"ok": False, "message": "맞춘 값을 저장하지 못했어요."}
+        self.party.sing_new = True
         self.emit("lyrics", self.lyrics)
         return {"ok": True}
 
@@ -2709,6 +2717,15 @@ class Core:
     def sing_unalign(self) -> dict:
         return self.sing.unalign()
 
+    def sing_go(self) -> dict:
+        return self.sing.go()
+
+    async def sing_more(self, users: list) -> dict:
+        return await self.sing.call_more([str(u) for u in users or []][:8])
+
+    async def sing_react(self, e: int, n: int = 1) -> dict:
+        return await self.party.react(e, n)
+
     async def sing_measure(self) -> dict:
         return await self.sing.measure()
 
@@ -2748,7 +2765,7 @@ class Core:
         return await self.video.move(int(n), int(to))
 
     async def video_react(self, e: int, n: int = 1) -> dict:
-        return await self.video.react(e, n)
+        return await self.party.react(e, n)
 
     def video_shown(self, on: bool) -> dict:
         self.video.show(on is True)

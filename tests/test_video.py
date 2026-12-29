@@ -100,7 +100,7 @@ async def together():
     # 반응
     got = []; 
     async def hear(m): m["kind"] == "react" and got.append(m["data"])
-    h.subscribers.add(hear); await w.react(1, 3); check("반응", await until(lambda: got) and got[0] == {"e": 1, "n": 3, "name": "사람2", "id": "2"}, got); check("이상한 반응은 안 보냄", not (await w.react(9))["ok"] and not (await w.react("0"))["ok"]); w.on_msg("party_react", {"e": 99}); w.on_msg("party_react", {})
+    h.subscribers.add(hear); await w.party.react(1, 3); check("반응", await until(lambda: got) and got[0] == {"e": 1, "n": 3, "name": "사람2", "id": "2"}, got); check("이상한 반응은 안 보냄", not (await w.party.react(9))["ok"] and not (await w.party.react("0"))["ok"]); [w.party.on_msg({"type": "party_react", "party_id": w.party.id, **x}) for x in ({"e": 99}, {}, {"e": 6})]
     # 끊겼다 돌아옴, 음악으로, 끝
     n = len(h.sent); h.party._back(); await asyncio.sleep(.05); check("돌아오면 시각과 목록을 다시", {"party_next", "party_sync"} <= {m["type"] for m in h.sent[n:]} and "party_video" not in {m["type"] for m in h.sent[n:]}); v._stale = True; h.party._back(); await asyncio.sleep(.05); check("못 알린 것이 있으면 영상부터", last(h, "party_video")["gen"] == v.wire)
     k = len(v.items); await v.close(); check("음악으로: 목록은 방이 끝날 때까지 남음", await until(lambda: not w.on) and g.party.guest and k and len(v.items) == k and "고르는 중" in g.party.note); await v.open(V(A)); await until(lambda: w.on); check("다시 영상으로", w.video["id"] == A and len(w.items) == k)

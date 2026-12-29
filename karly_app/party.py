@@ -26,8 +26,12 @@ from .ogg import OggOpusWriter
 from .player import LocalPlayer, Voice
 from .timeline import Timeline, pack_speed, unpack_speed
 from .titles import joined
+from .air import DELAY_MS
 
 log = logging.getLogger("karly.party")
+REACTS = 8                      # 반응의 가짓수: 0부터 넷까지는 영상에서도, 다섯부터(박수, 반함, 불)는 노래방에서만
+SING_GAP_S = 0.8                # 노래방 화면에 보일 것은 아무리 빨리 바꿔도 이만큼에 한 번만
+SING_LINES, SING_BYTES = 200, 40_000                        # 한 번에 보내는 가사 줄 수와 크기
 SITES = ("youtube.com", "youtu.be", "soundcloud.com")       # 받는 앱이 직접 여는 링크(칼리 접속구와 같은 목록)
 HEADER = struct.Struct(">II")                               # 곡 번호, 조각 순번
 FRAME_MS = 20
@@ -180,6 +184,8 @@ class Party:
         self._sound: Optional[asyncio.Task] = None
         self._listed: Optional[dict] = None                  # 마지막으로 알린 대기열
         self._list_new, self._list_at = True, 0.0            # 그 뒤로 바뀌었을 수 있음, 마지막으로 알린 때
+        self._sung: Optional[dict] = None                    # 마지막으로 알린 노래방 화면(가사와 맞춘 값)
+        self.sing_new, self._sing_at = True, 0.0             # 그 뒤로 바뀌었을 수 있음, 마지막으로 알린 때
 
     def _reset_guest(self) -> None:
         self.out: Optional[LocalPlayer] = getattr(self, "out", None)
@@ -191,6 +197,7 @@ class Party:
         self._me_paused = False
         self._warm: dict[str, Track] = {}                    # 만든 사람이 알려 준 다음 곡
         self.theirs: Optional[dict] = None                   # 만든 사람의 대기열. 없음: 만든 사람의 앱이나 칼리가 옛것이라 다음 곡 하나만 앎
+        self.sing: Optional[dict] = None                     # 만든 사람이 노래방에서 부르는 중: 보여 줄 가사와 맞춘 값
         self._wait = ""                                      # 마지막으로 화면에 알린 wait
         self._opening: Optional[asyncio.Task] = None
         self._diffs: deque = deque(maxlen=5)
@@ -245,7 +252,7 @@ class Party:
             song = self.song.public()
         nxt = self.next
         return {"role": self.role, "id": self.id, "host": self._face(self.host) if self.host else {}, "song": song, "note": self.note,
-                "members": [self._face(m) for m in self.members], "me_paused": self._me_paused, "wait": self.wait, "next": nxt.public() if nxt else None, "list": self.theirs, "online": self._online,
+                "members": [self._face(m) for m in self.members], "me_paused": self._me_paused, "wait": self.wait, "next": nxt.public() if nxt else None, "list": self.theirs, "sing": {k: v for k, v in self.sing.items() if k not in ("lines", "plain")} if self.guest and self.sing else None, "online": self._online,
                 "invites": [{**i, "from": self._face(i["from"])} for i in self.invites.values()], "supported": self.supported,
                 "asks": [self._face(p) for p in self.asks.values()], "asked": list(self.asked),
                 "wish": self.core.wishes.can, "wishes": self.core.wishes.public()}
@@ -267,6 +274,16 @@ class Party:
 
     async def _send(self, kind: str, **d) -> bool:
         return await self.core.gate.send({"type": f"party_{kind}", "party_id": self.id, **d})
+
+    @property
+    def singing(self) -> bool:
+        """이 듣기에서 노래방을 부르는 중(내가 부르거나 듣거나)."""
+        return self.core.sing.airing if self.hosting else self.guest and self.sing is not None
+
+    async def react(self, e: int, n: int = 1) -> dict:
+        if not (self.core.video.on and self.role or self.singing) or type(e) is not int or not 0 <= e < (5 if self.core.video.on else REACTS):
+            return {"ok": False}
+        return {"ok": await self._send("react", e=e, n=max(1, min(9, int(n))))}
 
     # ---------------------------------------------------------------- 연결
     def online(self) -> None:
@@ -389,6 +406,10 @@ class Party:
             self.core.emit("toast", {"text": f"{name}님이 초대를 받지 않았어요." if d.get("reason") == "declined" else f"{name}님이 대답하지 않아요."})
         elif kind == "party_end":
             self._finish(str(d.get("reason")))
+        elif kind == "party_react":
+            who, e = d.get("who") or {}, d.get("e")
+            if type(e) is int and 0 <= e < (5 if self.core.video.on else REACTS) and (self.core.video.on or self.singing):
+                self.core.emit("react", {"e": e, "n": max(1, min(9, int(d.get("n") or 1))), "name": str(who.get("name") or "")[:40], "id": str(who.get("user_id") or "")})
         elif self.core.video.on_msg(kind, d):
             pass
         elif self.guest:
@@ -401,6 +422,8 @@ class Party:
                 self._on_next(d.get("song") or {})
             elif kind == "party_list" and self.song:
                 self._on_list(d)
+            elif kind == "party_sing" and self.sing is not None and int(d.get("gen") or 0) == self.gen:
+                self._on_sing(d.get("sing"))
         return True
 
     def _came_went(self) -> None:
@@ -462,9 +485,10 @@ class Party:
         bad = {NOT_INVITED.get(r, "부르지 못했어요") for r in results.values() if r not in ("ok", "joined")}     # joined: 그 사람도 요청해 둬서 바로 들어옴
         return ". ".join(sorted(bad)) + "." if bad else ""
 
-    async def start(self, users: list, asked: bool = False) -> dict:
-        """asked: 같이 듣고 싶다고 요청한 사람을 받아 줌. 그 사이 거둔 사람을 새로 부르지는 않음."""
-        self.core.sing.leave()
+    async def start(self, users: list, asked: bool = False, sing: bool = False) -> dict:
+        """asked: 같이 듣고 싶다고 요청한 사람을 받아 줌. 그 사이 거둔 사람을 새로 부르지는 않음. sing: 내 노래방을 들려주려고."""
+        if not sing:
+            self.core.sing.leave()
         users = [str(u) for u in users or []][:16]
         t, video = self.core.now_track, self.core.video.on and self.core.video.video is not None
         if not self.supported:
@@ -483,7 +507,7 @@ class Party:
             return {"ok": False, "message": "같이 볼 사람을 골라 주세요." if video else "같이 들을 사람을 골라 주세요."}
         if "start" in self._waits:
             return {"ok": False, "message": "부르는 중이에요."}
-        d = await self._ask("start", "start", users=users, **({"asked": True} if asked else {"title": t.title[:200]}), **({"video": True} if video else {}))
+        d = await self._ask("start", "start", users=users, **({"asked": True} if asked else {"title": t.title[:200]}), **({"video": True} if video else {}), **({"sing": True} if sing else {}))
         if d.get("type") != "party_ok":
             why = {"offline": "칼리에 연결되어 있지 않아요.", "timeout": "칼리가 대답하지 않아요.", "already": "이미 같이 듣는 중이에요."}
             return {"ok": False, "message": why.get(d.get("reason")) or self._why(d.get("results") or {}) or "부르지 못했어요."}
@@ -510,7 +534,7 @@ class Party:
         if not self.hosting:
             return {"ok": False, "message": "같이 듣는 중이 아니에요."}
         t = self.core.now_track
-        d = await self._ask("invite", "invite", users=[str(u) for u in users or []][:16], title=t.title[:200] if t else "", **({"video": True} if self.core.video.on else {}))
+        d = await self._ask("invite", "invite", users=[str(u) for u in users or []][:16], title=t.title[:200] if t else "", **({"video": True} if self.core.video.on else {}), **({"sing": True} if self.core.sing.airing else {}))
         ok = bool({"ok", "joined"} & set((d.get("results") or {}).values()))
         return {"ok": ok, "message": self._why(d.get("results") or {}) or ("" if ok else "부르지 못했어요.")}
 
@@ -532,7 +556,10 @@ class Party:
             if t:
                 t.cancel()
         self.role = None
+        sang = self.core.sing.party_over() if role == "host" else False
         text = ENDED.get(reason, "").format(host=host)
+        if sang and reason:
+            text = "듣는 친구가 없어서 이제 혼자 불러요." if reason == "empty" else "들려주기가 끝나서 이제 혼자 불러요."
         if self.core.video.on:
             text = text.replace("같이 듣기", "같이 보기").replace("같이 듣는", "같이 보는")
         self.core.video.party_over(role == "guest")
@@ -578,12 +605,20 @@ class Party:
         if self.core.video.on:                               # 영상을 보는 동안에는 video.py가 알림. 음악으로 돌아오면 그 곡부터 새로
             self._voice = self._none_at = self._sent = None
             return
-        p, now = self.core.player, time.monotonic()
+        sing, now = self.core.sing, time.monotonic()
+        p, late = (sing.out, DELAY_MS) if sing.airing else (self.core.player, 0)      # 노래방은 목소리를 섞을 시간만큼 늦게 들려줌
         v = p.voice
+        if sing.waiting and sing.airing and self._sung is None:      # 부른 친구들이 들어오는 동안: 무엇을 부를지만 먼저 보여 줌
+            self._voice, self._none_at, self._sent, self.gen = None, None, None, self.gen + 1
+            await self._send("song", gen=self.gen, start_ms=0, speed=pack_speed(1.0, True), skips=[], song=self._card(sing.song, ""), sing=True)
+            await self._tell_sing()
+            return await self._tell_sync(False, 0)
+        if sing.airing and self.sing_new and now - self._sing_at > SING_GAP_S and self._voice is not None and self._voice.track is sing.back:
+            await self._tell_sing()
         if v is None:
             if self._voice is not None and self._none_at is None:
                 self._none_at = now
-            if self._none_at and now - self._none_at > STOP_S and self._sent and self._sent[0]:
+            if self._none_at and now - self._none_at > STOP_S + late / 1000 and self._sent and self._sent[0]:
                 await self._tell_sync(False, self._voice.heard_ms if self._voice else 0)
             return
         self._none_at = None
@@ -609,11 +644,11 @@ class Party:
         if self._sent and not self._sent[0]:                 # 멈췄다가 다시 재생: 바로 알리고, 조금 뒤 고른 값으로 한 번 더
             self._bases.clear()
             at, frames = v.mark
-            await self._tell_sync(True, self.clock.to_gate(at) - frames * 1000 / v.rate)
+            await self._tell_sync(True, self.clock.to_gate(at) - frames * 1000 / v.rate + late)
             return
         if now < v.mark[0] + 0.7:                            # 막 나오기 시작했을 때는 스피커가 채워지느라 셈이 흔들림
             return
-        self._bases.append(self._base(v))
+        self._bases.append(self._base(v) + late)
         if len(self._bases) == self._bases.maxlen:
             t0 = middle(self._bases)
             if not self._sent or abs(t0 - self._sent[1]) > 40 or now - self._sent_at > 5:
@@ -624,16 +659,34 @@ class Party:
         self._next, self._warmed = (None, 0.0, True), None   # 새 곡을 알리면 받는 쪽의 다음 곡은 지워짐: 그 전에 알린 곡이어도 다시 알림
         self._bases.clear()
         self._listed, self._list_new = None, True            # 받는 쪽은 나온 곡을 스스로 지우니, 맞는지 한 번 더 알림
-        t, self.gen = v.track, self.gen + 1
-        url = link_of(t)
+        t, self.gen, sing = v.track, self.gen + 1, self.core.sing
+        air = sing.airing and v is sing.out.voice
+        url = "" if air else link_of(t)
         self._stale = not await self._send("song", gen=self.gen, start_ms=v.line.start_ms, speed=pack_speed(v.line.speed, v.line.keep_pitch),
-                                           skips=[list(s) for s in v.line.skips][:50], song=self._card(t, url))
+                                           skips=[list(s) for s in v.line.skips][:50], song={**self._card(sing.song, ""), "duration_ms": t.duration_ms} if air else self._card(t, url),
+                                           **({"sing": True} if air else {}))
+        self._sung, self.sing_new = None, True
+        if air:
+            await self._tell_sing()
         self._mind_sound(restart=True)
         self.core.wishes.look()
 
     @staticmethod
     def _card(t: Track, url: str) -> dict:
         return {"title": t.title[:200], "artist": t.artist[:200], "duration_ms": t.duration_ms, "url": url, "thumb": t.thumb if t.kind == "web" else ""}
+
+    async def _tell_sing(self) -> None:
+        """친구의 노래방 화면에 보일 것: 내 화면과 같은 가사, 반주에 맞춘 값, 목소리를 들려주는 중인지."""
+        self.sing_new, self._sing_at, new = False, time.monotonic(), self.core.sing.for_friends()
+        rows, size = [], 0
+        for ms, text in new["lines"][:SING_LINES]:
+            size += len(json.dumps(text)) + 14
+            if size > SING_BYTES:
+                break
+            rows.append([int(ms), text[:200]])
+        new["lines"], new["plain"] = rows, [] if rows else [x[:200] for x in new["plain"][:SING_LINES]] if len(json.dumps(new["plain"])) < SING_BYTES else []
+        if new != self._sung:
+            self._sung = new if await self._send("sing", gen=self.gen, sing=new) else None
 
     async def _tell_sync(self, playing: bool, at: float) -> None:
         self._sent, self._sent_at = (playing, at), time.monotonic()
@@ -649,6 +702,8 @@ class Party:
     def tell_next(self, t: Optional[Track]) -> None:
         """1초마다. 다음에 나올 곡이 정해지고 NEXT_S 동안 그대로면 상대에게 보여 줌(대기열을 정리하는 동안 잇달아 보내지 않게).
         다음이 없어졌거나 내 PC 파일이면(이름을 알리지 않음), 지금 곡을 다시 보내 앞서 알린 것을 지움."""
+        if self.core.sing.airing:                            # 노래방에서는 다음 곡을 미리 열 것이 없음
+            return
         was, at, told = self._next
         if t is not was:
             self._next = (t, time.monotonic(), False)
@@ -719,12 +774,24 @@ class Party:
     def _mind_sound(self, restart: bool = False) -> None:
         """받는 사람이 있을 때만 소리를 만들어 보냄."""
         v = self._voice
-        want = v is not None and not link_of(v.track) and any(m.get("state") == "in" for m in self.members)
+        air = self.core.sing.airing
+        want = v is not None and (air or not link_of(v.track)) and any(m.get("state") == "in" for m in self.members)
         if self._sound and (restart or not want):
             self._sound.cancel()
             self._sound = None
         if want and self._sound is None:
-            self._sound = self._spawn(self._send_sound(v, self.gen))
+            self._sound = self._spawn(self._send_song(v, self.gen) if air else self._send_sound(v, self.gen))
+
+    async def _send_song(self, v: Voice, gen: int) -> None:
+        """노래방: 부르는 대로 섞은 소리."""
+        try:
+            async for seq, opus in self.core.sing.air.frames(v):
+                if gen != self.gen:
+                    return
+                if len(opus) <= 1400:
+                    await self.core.gate.send_bytes(HEADER.pack(gen, seq) + opus)
+        except Exception as e:
+            log.warning("sing sound: %s: %s", type(e).__name__, str(e)[:200])
 
     async def _send_sound(self, v: Voice, gen: int) -> None:
         first = math.ceil((v.heard_ms + 700) / FRAME_MS) if v.began else 0        # 도중에 시작하면 곧 나올 자리부터
@@ -855,7 +922,7 @@ class Party:
                   duration_ms=max(0, int(song.get("duration_ms") or 0)), kind="web" if url else "stream", page_url=url, thumb=str(song.get("thumb") or ""))
         if t.kind == "stream":
             t.fmt = "Opus"
-        elif t.thumb:
+        if t.thumb:
             self._spawn(self._cover(t))
         return t
 
@@ -925,6 +992,7 @@ class Party:
         self.gen, self._sync, self._full, self._ready = int(d["gen"]), None, bool(d.get("full")), False
         self.core.video.leave(tell=False)                     # 영상을 보다가 음악으로
         t = self._track(d.get("song") or {})
+        self.sing = {**(self.sing or {"voice": True}), "state": "loading", "known": True, "shift": 0, "lines": [], "plain": []} if d.get("sing") else None
         t.skips = [(int(a), int(b)) for a, b in d.get("skips") or []]
         if t.kind == "stream":
             t.feed = Feed()
@@ -941,6 +1009,18 @@ class Party:
             self._opening = self._spawn(self._open(self.gen, t))
         self.core._want_lyrics()
         self.core._player_changed()
+        self.changed()
+
+    def _on_sing(self, d) -> None:
+        """노래방 화면에 보일 것. 가사는 부르는 사람의 것을 그대로 씀(앱마다 다른 가사가 나오지 않게)."""
+        if not isinstance(d, dict):
+            return
+        got = lambda k: d[k][:SING_LINES] if isinstance(d.get(k), list) else []
+        num = lambda v: int(v) if isinstance(v, (int, float)) and abs(v) < 1e9 else 0
+        self.sing = {"state": str(d.get("state") or "none")[:10], "known": d.get("known") is not False, "voice": d.get("voice") is not False, "instrumental": d.get("instrumental") is True,
+                     "shift": num(d.get("shift")), "plain": [str(x)[:200] for x in got("plain")],
+                     "lines": [[num(x[0]), str(x[1])[:200]] for x in got("lines") if isinstance(x, list) and len(x) == 2 and isinstance(x[0], (int, float))]}
+        self.core._want_lyrics()
         self.changed()
 
     async def _open(self, gen: int, t: Track) -> None:

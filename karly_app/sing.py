@@ -1,8 +1,9 @@
 """노래방(베타): 혼자 부르기. 반주를 틀고, 마이크 소리에 울림을 넣어 내 귀에만 들려줌.
 
 반주는 노래방 버전(유튜브에서 찾은 것)이나 원곡에서 목소리를 줄인 것이고, 앱의 재생과 떨어진 플레이어(out)로 나감. 듣던 곡과 대기열은 그대로 쉬고 있다가 끝나면 이어짐.
-목소리는 따로 뗀 프로그램(voice.py)이 맡음. 그 프로그램은 노래방을 여는 동안에만 있고, 마이크는 부르는 동안(phase가 on)에만 열림. 목소리는 저장하지도 보내지도 않음.
-통화방에서 재생하거나, 고른 사람과 같이 듣거나, 영상을 보는 동안에는 못 함. 그런 것을 시작하면 먼저 끝내고 마이크를 닫음(core가 end를 부름).
+목소리는 따로 뗀 프로그램(voice.py)이 맡음. 그 프로그램은 노래방을 여는 동안에만 있고, 마이크는 부르는 동안(phase가 on)에만 열림. 목소리는 저장하지 않음.
+친구에게 들려주기: 처음에는 늘 꺼져 있고, 켜고 고른 친구에게만 반주와 섞어 보냄(air.py가 섞고 party.py가 보냄). 끄면 목소리가 voice.py 밖으로 안 나옴. 노래방을 끝내면 꺼짐.
+통화방에서 재생하거나, 남의 방에서 같이 듣거나, 영상을 보는 동안에는 못 함. 그런 것을 시작하면 먼저 끝내고 마이크를 닫음(core가 end를 부름).
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import media, search, speaker
+from .air import DELAY_MS, Air
 from .media import Track
 from .player import LocalPlayer
 from .timeline import key_filters, less_voice
@@ -30,6 +32,7 @@ KEY_WAIT_S = 0.35                   # 잇달아 누르는 동안은 기다렸다
 FIND_S = 9.0                        # 노래방 버전 찾기
 NEXT_FIND_S = 2.5                   # 다음 곡으로 넘어갈 때 그 답을 기다리는 만큼. 늦으면 목소리 줄이기로
 HELLO_S = 12.0
+WAIT_FRIENDS_S = 70                 # 부른 친구를 기다리는 가장 긴 시간(초대는 1분 뒤에 사라짐)
 LATE_MS = 80                        # 이보다 늦게 들리면 에코만 듣는 게 편함
 SETS = {"mic": 72, "echo": 48, "room": "noraebang", "dry": True, "guard": True}
 ROOMS, KINDS = ("short", "noraebang", "hall"), ("head", "bt", "speaker")
@@ -105,12 +108,28 @@ class Sing:
         self._wait: Optional[asyncio.Future] = None
         self._keying: Optional[asyncio.TimerHandle] = None
         self._tries = 0
+        self.friends, self.picks = False, []                 # 친구에게 들려주기를 켰는지, 고른 사람(user_id)
+        self.voiced = True                                   # 목소리도 들려줌(끄면 반주만)
+        self.made = False                                    # 들려주려고 내가 만든 방: 노래방을 끝내면 같이 끝냄
+        self.waiting: Optional[asyncio.Event] = None         # 부른 친구가 들어오기를 기다리는 중
+        self.air: Optional[Air] = None
+        self._says_ms = 0.0
 
     # ---------------------------------------------------------------- 상태
     @property
     def on(self) -> bool:
         """부르는 중: 재생 단추, 자리, 화면의 곡이 모두 노래방의 것."""
         return self.phase in ("opening", "on") and self.out is not None
+
+    @property
+    def airing(self) -> bool:
+        """친구에게 들려주는 중."""
+        return self.on and self.air is not None and self.core.party.hosting
+
+    @property
+    def can_air(self) -> bool:
+        c = self.core
+        return c.party.supported and "party_sing" in c.features and c.party._online
 
     @property
     def memo(self) -> dict:
@@ -159,8 +178,10 @@ class Sing:
         c = self.core
         if c.together:
             return "통화방에서 재생하는 동안에는 부를 수 없어요. 먼저 서버 재생을 끝내 주세요."
-        if c.party.role:
-            return "같이 듣는 동안에는 부를 수 없어요. 먼저 같이 듣기를 끝내 주세요."
+        if c.party.guest:
+            return "다른 사람과 같이 듣는 동안에는 부를 수 없어요. 먼저 나가 주세요."
+        if c.party.role and not self.can_air:
+            return "칼리 쪽을 새로 넣으면 같이 듣는 친구에게 불러 줄 수 있어요. 지금은 같이 듣기를 끝내고 불러 주세요."
         if c.video.on:
             return "영상을 보는 동안에는 부를 수 없어요. 먼저 음악으로 돌아가 주세요."
         if self.blind():
@@ -176,7 +197,8 @@ class Sing:
                 "ver": {"state": "ok", "title": v["title"], "ms": v["ms"], "id": v["id"]} if v else {"state": "none" if k in self.found else "busy"},
                 "mics": self.mics, "mic": self.mic, "outs": self.outs, "out": self.at, "looked": self.looked, "kind": self.kind,
                 "err": self.err, "text": self._text(), "sets": self.sets, "ms": self.ms, "measuring": self.measuring, "silent": self.silent,
-                "shift": self.shift, "known": self.known, "guard": self.guard, "win": sys.platform == "win32"}
+                "shift": self.shift, "known": self.known, "guard": self.guard, "win": sys.platform == "win32",
+                "friends": {"can": self.can_air, "on": self.friends, "picks": self.picks, "voice": self.voiced, "airing": self.airing, "waiting": self.waiting is not None, "hosting": self.core.party.hosting}}
 
     def _text(self) -> str:
         w = WHY.get(self.err, "")
@@ -193,7 +215,16 @@ class Sing:
         return self.back is None or self.back is self.song or bool(self.shift) or self.back.page_url in (self.memo.get("aligned") or [])
 
     def changed(self) -> None:
+        self.core.party.sing_new = True
         self.core.emit("sing", self.public())
+
+    def for_friends(self) -> dict:
+        """친구의 화면에 보일 것. 가사는 지금 내 화면의 것을 싱크까지 맞춰서."""
+        ly, t = self.core.lyrics, self.song
+        mine = bool(t) and ly.get("track_id") == t.id and self.core.settings.get("lyrics")
+        off = (ly.get("offset_ms") or 0) + self.shift
+        return {"state": "wait" if self.waiting else ly["state"] if mine else "none", "known": self.known, "voice": self.voiced, "instrumental": bool(mine and ly.get("instrumental")), "shift": 0,
+                "lines": [[ms + off, text] for ms, text in ly["lines"]] if mine else [], "plain": list(ly.get("plain") or []) if mine else []}
 
     # ---------------------------------------------------------------- 노래방 버전
     def version(self, t: Optional[Track]) -> Optional[dict]:
@@ -231,6 +262,8 @@ class Sing:
         self._reset()
         self._gen += 1
         self.phase, self.song = "ready", self.core.current
+        if self.core.party.hosting:                          # 같이 듣던 중: 들려주기를 켜야 부를 수 있음. 켜는 것은 사람이
+            self.picks = [str(m.get("user_id")) for m in self.core.party.members]
         self.found = {k: v for k, v in self.found.items() if v}          # 못 찾았던 것은 다시 물어봄
         self.find(self.song)
         self.way = "inst" if self.version(self.song) and self.memo.get("way") != "less" else "less"
@@ -279,6 +312,19 @@ class Sing:
         elif what == "kind" and value in KINDS and self._out_name():
             self._keep(kinds={**(self.memo.get("kinds") or {}), self._out_name(): value})
             self._tell_sets()
+        elif what == "friends" and self.phase == "ready" and isinstance(value, bool) and (self.can_air or not value):
+            self.friends = value
+        elif what == "friend" and self.phase == "ready" and isinstance(value, str) and value.isdigit() and self.friends:
+            if value in self.picks:
+                self.picks.remove(value)
+            elif len(self.picks) < 8:
+                self.picks.append(value)
+            else:
+                return {"ok": False, "message": "8명까지 들려줄 수 있어요."}
+        elif what == "voice" and self.airing and isinstance(value, bool):
+            self.voiced = value
+            self.air.mute(not value)
+            self._tell_sets()
         elif what == "look" and self.phase == "ready":
             await self._look()
         else:
@@ -294,6 +340,11 @@ class Sing:
         why = self.why_not()
         if why or self.mic is None or self.at is None:
             return {"ok": False, "message": why or self._text() or "마이크와 듣는 곳을 골라 주세요."}
+        party = self.core.party
+        if party.hosting and not self.friends:
+            return {"ok": False, "message": "지금 같이 듣는 중이에요. 친구에게 들려주기를 켜거나, 같이 듣기를 끝내고 불러 주세요."}
+        if self.friends and not party.hosting and not self.picks:
+            return {"ok": False, "message": "들려줄 친구를 골라 주세요."}
         gen = self._gen
         self.phase, self.err, self.silent = "opening", "", False
         core, p = self.core, self.core.player
@@ -325,15 +376,97 @@ class Sing:
             self.changed()
             return {"ok": False, "message": self._text()}
         self.phase = "on"
+        if self.friends:
+            r = await self._call_friends()
+            if gen != self._gen:
+                return {"ok": True}
+            if not r["ok"]:                                    # 아무도 못 부름: 마이크를 닫고 시작 화면으로
+                self.phase = "ready"
+                self._drop_air()
+                self._say(do="close")
+                await self._home()
+                self.changed()
+                return r
+            await self._wait_friends()
+            if gen != self._gen or self.phase != "on":
+                return {"ok": True}
         await self._begin(self.song, self.way)
         return {"ok": True}
+
+    # ---------------------------------------------------------------- 친구에게 들려주기
+    async def _call_friends(self) -> dict:
+        party = self.core.party
+        inside = {str(m.get("user_id")) for m in party.members} if party.hosting else set()
+        new, self.made = [u for u in self.picks if u not in inside], not party.hosting
+        self.air, self.voiced = Air(lambda: self.out.volume if self.out else 1.0, self._early), True
+        self.out.tap = self.air.tap
+        r = await (party.invite(new) if party.hosting and new else party.start(new, sing=True) if new else asyncio.sleep(0, {"ok": True}))
+        if not self.made:
+            r = {"ok": True, "message": r.get("message", "")}
+        if r["ok"]:
+            self._tell_sets()                                  # 여기서부터 목소리가 앱으로 옴
+            if r.get("message"):
+                self.core.emit("toast", {"text": r["message"]})
+        return r
+
+    def _early(self) -> float:
+        """잰 늦음이 장치가 말한 것보다 큰 만큼(초): 무선 헤드셋처럼 말없이 늦는 곳에서 목소리가 반주보다 늦게 섞이지 않게."""
+        return min(0.3, max(0.0, (self.ms - self._says_ms - 8) / 1000)) if self.ms and self._says_ms else 0.0
+
+    async def _wait_friends(self) -> None:
+        """부른 친구가 모두 대답하거나, '지금 시작'을 누르거나, 초대가 사라질 때까지. 그동안 목소리는 아무에게도 안 감."""
+        party, ev = self.core.party, asyncio.Event()
+        self.waiting, gen, until = ev, self._gen, time.monotonic() + WAIT_FRIENDS_S
+        self.core._want_lyrics()
+        self.changed()
+        try:
+            while gen == self._gen and self.airing and not ev.is_set() and time.monotonic() < until and (not party.members or any(m.get("state") == "invited" for m in party.members)):
+                try:
+                    await asyncio.wait_for(ev.wait(), 0.2)
+                except asyncio.TimeoutError:
+                    pass
+        finally:
+            if self.waiting is ev:
+                self.waiting = None
+                self.changed()
+
+    def go(self) -> dict:
+        """'지금 시작'."""
+        if self.waiting:
+            self.waiting.set()
+        return {"ok": self.waiting is not None}
+
+    async def call_more(self, users: list) -> dict:
+        """부르는 중에 친구를 더 부름."""
+        return await self.core.party.invite(users) if self.airing else {"ok": False, "message": "지금은 부를 수 없어요."}
+
+    def _drop_air(self) -> None:
+        air, self.air = self.air, None
+        if self.out:
+            self.out.tap = None
+        if air:
+            air.mute(True)
+            self._say(do="set", air=False)
+
+    def party_over(self) -> bool:
+        """들려주던 방이 끝남: 목소리는 그 자리에서 앱으로 안 오게 하고, 노래는 혼자 이어서 부름."""
+        if self.air is None:
+            return False
+        self._drop_air()
+        self.friends = self.made = False
+        self._tell_sets()
+        if self.waiting:
+            self.waiting.set()
+        self.changed()
+        return True
 
     async def _open_mic(self) -> bool:
         if self._proc is None and not await self._launch():
             self.err = "gone"
             return False
-        got = await self._ask({"do": "open", "mic_id": self.mic, "out_id": self.at, "speaker": self.kind == "speaker", **self.sets}, 12)
+        got = await self._ask({"do": "open", "mic_id": self.mic, "out_id": self.at, "speaker": self.kind == "speaker", "air": False, **self.sets}, 12)
         if got.get("kind") == "open":
+            self._says_ms = float(got.get("says_ms") or 0)
             return True
         log.info("마이크를 못 엶: %s", got.get("why") or got.get("kind"))
         said = str(got.get("why") or "")
@@ -417,12 +550,14 @@ class Sing:
     async def _after(self) -> None:
         """한 곡을 다 부름: 마이크를 켠 채 다음 곡으로. 다음 곡이 없으면 끝냄."""
         gen, was = self._gen, self.back
-        await asyncio.sleep(1.5)
+        await asyncio.sleep(1.5 if not self.airing else DELAY_MS / 1000 + 0.5)       # 늦게 듣는 친구에게도 끝까지 들리게
         if gen == self._gen and self.on and self.back is was and not self.out.playing and not await self.step(1, auto=True):
             await self.end()
 
     async def step(self, way: int, auto: bool = False) -> bool:
         """다음(1), 이전(-1) 곡을 이어서 부름. 넘어갈 곡이 없으면 거짓."""
+        if self.waiting:
+            return False
         o, gen = self.core.order, self._gen
         if way < 0 and self.out.position_ms > 4000:
             self.out.seek(0)
@@ -452,6 +587,9 @@ class Sing:
 
     # ---- 재생 단추들
     async def toggle(self) -> None:
+        if self.waiting:
+            self.go()
+            return
         if self.busy or self.phase != "on":
             return
         if self.out.playing:
@@ -461,7 +599,7 @@ class Sing:
         self.core._player_changed()
 
     def seek(self, ms: int) -> None:
-        if self.phase == "on" and not self.busy:
+        if self.phase == "on" and not self.busy and not self.waiting:
             self.out.seek(ms)
             self.core._player_changed()
 
@@ -503,7 +641,7 @@ class Sing:
 
     def _tell_sets(self) -> None:
         if self.on:
-            self._say(do="set", speaker=self.kind == "speaker", **self.sets)
+            self._say(do="set", speaker=self.kind == "speaker", air=self.airing and self.voiced, **self.sets)
 
     def align(self, ms: int) -> dict:
         """첫 줄을 부르기 시작한 때에 한 번 누름. ms: 그 줄의 시간을 늦출 만큼. 이 노래방 버전에는 다음부터 저절로 맞음."""
@@ -557,10 +695,11 @@ class Sing:
             return {"ok": True}
         was = self.phase
         self._gen += 1
+        self._stop_proc()                                      # 마이크부터
+        self._hang_up()
         self.phase = "off"
         if self._keying:
             self._keying.cancel()
-        self._stop_proc()
         self.core._busy("")
         self.busy = False
         if was != "ready":
@@ -572,6 +711,19 @@ class Sing:
         self.core._player_changed()
         self.changed()
         return {"ok": True}
+
+    def _hang_up(self) -> None:
+        """들려주기를 끝냄. 들려주려고 만든 방이면 방도 끝내고, 같이 듣던 방이면 음악 같이 듣기로 돌아감."""
+        party, made = self.core.party, self.made
+        if self.air is None:
+            return
+        self._drop_air()
+        self.made = self.friends = False
+        if self.waiting:
+            self.waiting.set()
+        if made and party.hosting:
+            asyncio.ensure_future(self.core.gate.send({"type": "party_leave", "party_id": party.id}))
+            party._finish("")
 
     async def _home(self, play: bool = True) -> None:
         own, self._own, core = self._own, None, self.core
@@ -588,12 +740,14 @@ class Sing:
         """다른 것을 시작하는 참: 마이크부터 그 자리에서 닫고, 나머지는 이어서 치움."""
         if self.phase != "off":
             self._stop_proc()
+            self._hang_up()
             asyncio.ensure_future(self.end(home=False))
 
     async def shutdown(self) -> None:
         self._gen += 1
         self.phase = "off"
         self._stop_proc()
+        self._drop_air()
         for j in list(self._finding.values()):
             j.cancel()
         if self.out:
@@ -626,7 +780,10 @@ class Sing:
                     d = json.loads(line)
                 except ValueError:
                     continue
-                loop.call_soon_threadsafe(self._on_line, p, d)
+                try:
+                    loop.call_soon_threadsafe(self._on_line, p, d)
+                except RuntimeError:
+                    return
             try:
                 loop.call_soon_threadsafe(self._on_line, p, {"kind": "bye"})
             except RuntimeError:
@@ -660,6 +817,9 @@ class Sing:
         kind = d.get("kind")
         if kind == "devices":
             self._got_devices(d)
+        elif kind == "air":
+            if self.air:
+                self.air.voice(d)
         elif kind == "level":
             if d["guard"] != self.guard:
                 self.guard = d["guard"]
@@ -687,6 +847,7 @@ class Sing:
     async def _fell(self, why: str) -> None:
         """부르다가 장치가 빠졌거나 프로그램이 멈춤: 반주를 멈추고 시작 화면으로."""
         self._gen += 1
+        self._hang_up()
         self.phase = "ready"
         await self._home(False)
         self.err = why

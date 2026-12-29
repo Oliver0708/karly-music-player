@@ -25,7 +25,6 @@ BEGIN_S = 10.0                      # 같이 볼 때 내 쪽이 광고 등으로
 NEXT_S = 5.0                        # 끝나고 다음 영상까지
 END_MS = 2000                       # 알려진 길이를 이만큼 넘기면 끝난 것(내 창이 내려가 있어도 이어지게)
 FAILS = 3                           # 이어서 이만큼 못 열면 멈춤
-REACTS = 5                          # 반응의 가짓수
 LOOK_S = 12.0
 BLOCKED = "이 영상은 여기서 볼 수 없어요."
 GONE = {100: "지워졌거나 비공개인 영상이에요.", 101: "올린 사람이 다른 곳에서 못 보게 막은 영상이에요.", 150: "올린 사람이 다른 곳에서 못 보게 막은 영상이에요."}
@@ -580,11 +579,7 @@ class Video:
     # ---------------------------------------------------------------- 칼리가 전해 준 것
     def on_msg(self, kind: str, d: dict) -> bool:
         """party가 넘겨 줌. 내가 볼 것이 아니면 False."""
-        if kind == "party_react":
-            who = d.get("who") or {}
-            if self.on and type(d.get("e")) is int and 0 <= d["e"] < REACTS:
-                self.core.emit("react", {"e": d["e"], "n": max(1, min(9, int(d.get("n") or 1))), "name": str(who.get("name") or "")[:40], "id": str(who.get("user_id") or "")})
-        elif kind == "party_want_no":
+        if kind == "party_want_no":
             self.core.emit("toast", {"text": NOT_ADDED.get(str(d.get("reason")), NOT_ADDED["bad"])})
         elif kind == "party_want" and self.party.hosting:
             self._asked(d)
@@ -671,9 +666,3 @@ class Video:
         self.at = self.party.clock.to_local(float(d["at"])) if d.get("at") is not None else None
         self._spawn(self.core._cache_people([i["who"] for i in items if i["who"]]))
         self.changed()
-
-    # ---------------------------------------------------------------- 반응
-    async def react(self, e: int, n: int = 1) -> dict:
-        if not self.on or not self.party.role or type(e) is not int or not 0 <= e < REACTS:
-            return {"ok": False}
-        return {"ok": await self.party._send("react", e=e, n=max(1, min(9, int(n))))}
