@@ -267,15 +267,33 @@ function amb(n, b, [sl, st, sr, sb], full) {
   const cut = `M0 0H${w}V${h}H0Z ${hole4(x, y, b.width, b.height, round)}`, shape = CHROME ? `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><path fill-rule="evenodd" d="${cut}"/></svg>`)}"),` : "";
   const m = `${shape}linear-gradient(to right,transparent,#000 ${x}px,#000 ${x + b.width}px,transparent),linear-gradient(to bottom,transparent,#000 ${y}px,#000 ${y + b.height}px,transparent)`; Object.assign(n.style, {left: `${l}px`, top: `${t}px`, width: `${w}px`, height: `${h}px`, clipPath: CHROME ? "" : `path(evenodd,"${cut}")`, webkitMaskImage: m, maskImage: m}); n.style.webkitMaskComposite = "source-in"; n.style.maskComposite = "intersect"; n.classList.toggle("full", full);
 }
-const C = {veil: null, halo: null, rect: null, on: false, awake: true, t: null, key: ""};
+// 전체 화면은 넓어서 다 흐리면 무거움: 영상 옆(위아래)의 빈 띠 두 개만. 띠에는 영상의 가장자리(DIP)까지 넣어야 그 색이 번지고, 그 부분은 가려서 안 보임
+const DIP = 100;
+function bands(list, b, [sl, st, sr, sb]) {
+  const wide = b.left - sl > 1 || sr - b.left - b.width > 1, a0 = wide ? sl : st, a1 = wide ? sr : sb, b0 = wide ? b.left : b.top, b1 = b0 + (wide ? b.width : b.height), dip = Math.min(DIP, (b1 - b0) / 2);
+  list.forEach((n, i) => {
+    const from = Math.round(i ? b1 - dip : Math.max(a0, b0 - AMB)), to = Math.round(i ? Math.min(a1, b1 + AMB) : b0 + dip), edge = Math.round((i ? b1 : b0) - from), len = to - from, gap = i ? len - edge : edge, m = `linear-gradient(to ${wide ? "right" : "bottom"},${i ? `transparent ${edge}px,#000 ${edge}px,transparent` : `transparent,#000 ${edge}px,transparent ${edge}px`})`;
+    Object.assign(n.style, {display: gap > 1 ? "" : "none", left: `${wide ? from : b.left}px`, top: `${wide ? b.top : from}px`, width: `${wide ? len : b.width}px`, height: `${wide ? b.height : len}px`, clipPath: "", webkitMaskImage: m, maskImage: m}); n.classList.toggle("full", true); });
+}
+const C = {veil: null, halo: null, more: null, tired: {}, rect: null, on: false, awake: true, t: null, key: ""};
 function cine(rect, playing, room, full) {                                                    // video.js가 플레이어를 놓을 때마다(1초에 다섯 번) 부름. 바뀐 것이 있을 때만 일함
-  const show = !!rect && has("cine"); if (!show && !C.veil) return; C.on = show; C.playing = playing; if (!C.veil) { const mk = (id) => el("div", {id, "aria-hidden": "true"}); C.veil = mk("vd-veil"); C.halo = mk(GLOWS ? "vd-amb" : "vd-halo"); $("vd-box").before(C.veil); GLOWS ? $("vd-box").after(C.halo) : $("vd-box").before(C.halo); for (const n of [C.veil, C.halo]) { mv(n, "opacity").keep = true; mv(n, "opacity").set(0); } }
-  document.body.classList.toggle("vd-lit", show); if (show) { const a = document.querySelector(".aside")?.getBoundingClientRect(), hole = a?.width && a.left > rect.left ? `${Math.round(a.left)}px ${Math.round(a.top)}px, ${Math.round(a.left)}px ${Math.round(a.bottom)}px, 100% ${Math.round(a.bottom)}px, 100% 100%` : "100% 0, 100% 100%", key = [rect.left, rect.top, rect.width, rect.height, hole, S.tint, room, full, document.documentElement.style.getPropertyValue("--r")].join(); if (key !== C.key) { C.key = key; if (GLOWS) amb(C.halo, rect, room, !!full); else Object.assign(C.halo.style, {left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`, color: S.tint || "var(--accent)"}); C.veil.style.clipPath = `polygon(0 0, ${hole}, 0 100%)`; } }
+  const show = !!rect && has("cine"); if (!show && !C.veil) return; C.on = show; C.playing = playing; if (!C.veil) { const mk = (id) => el("div", {id, class: id, "aria-hidden": "true"}); C.veil = mk("vd-veil"); C.halo = mk(GLOWS ? "vd-amb" : "vd-halo"); C.more = GLOWS ? el("div", {class: "vd-amb full", "aria-hidden": "true"}) : null; $("vd-box").before(C.veil); GLOWS ? $("vd-box").after(C.halo, C.more) : $("vd-box").before(C.halo); for (const n of [C.veil, C.halo, C.more].filter(Boolean)) { mv(n, "opacity").keep = true; mv(n, "opacity").set(0); } }
+  document.body.classList.toggle("vd-lit", show); if (show) { const a = document.querySelector(".aside")?.getBoundingClientRect(), hole = a?.width && a.left > rect.left ? `${Math.round(a.left)}px ${Math.round(a.top)}px, ${Math.round(a.left)}px ${Math.round(a.bottom)}px, 100% ${Math.round(a.bottom)}px, 100% 100%` : "100% 0, 100% 100%", key = [rect.left, rect.top, rect.width, rect.height, hole, S.tint, room, full, document.documentElement.style.getPropertyValue("--r")].join(); if (key !== C.key) { C.key = key; C.full = !!full; if (GLOWS && full) bands([C.halo, C.more], rect, room); else if (GLOWS) { C.halo.style.display = ""; C.more.style.display = "none"; amb(C.halo, rect, room, false); } else Object.assign(C.halo.style, {left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`, color: S.tint || "var(--accent)"}); C.veil.style.clipPath = `polygon(0 0, ${hole}, 0 100%)`; } }
   guard("cine", shade);
 }
-function shade() { const dark = C.on && C.playing && !C.awake ? (document.documentElement.classList.contains("light") ? .42 : .62) : 0, lit = C.on && C.playing ? (GLOWS ? 1 : dark ? .75 : .4) : 0; document.body.classList.toggle("vd-dim", !!dark); for (const [n, x, r] of [[C.veil, dark, dark ? 1.1 : .3], [C.halo, lit, 1.4]]) { const m = mv(n, "opacity"); if (m.x[0] !== x) m.to(x, {r}); } }
+function shade() { const dark = C.on && C.playing && !C.awake ? (document.documentElement.classList.contains("light") ? .42 : .62) : 0, lit = C.on && C.playing && !C.tired[C.full ? "full" : "win"] ? (GLOWS ? 1 : dark ? .75 : .4) : 0; document.body.classList.toggle("vd-dim", !!dark); for (const [n, x, r] of [[C.veil, dark, dark ? 1.1 : .3], [C.halo, lit, 1.4], [C.more, lit, 1.4]]) { if (!n) continue; const m = mv(n, "opacity"); if (m.x[0] !== x) m.to(x, {r}); } if (lit && GLOWS) feel(); }
+// 빛을 켠 채로 1초에 스물네 장을 두 번 이어서 못 그리면 이 컴퓨터에는 버거운 것: 이 크기에서는 앱을 다시 켤 때까지 빛을 안 켬
+function feel() {
+  if (C.feel || document.hidden) return; let n = 0, t0 = 0, bad = 0; const how = C.full, key = how ? "full" : "win"; C.feel = true;
+  const f = (t) => {
+    if (!C.on || !C.playing || C.full !== how || document.hidden || !C.halo) { C.feel = false; return; }
+    t0 ||= t; n++; if (t - t0 < 1000) return requestAnimationFrame(f);
+    bad = n < 24 ? bad + 1 : 0; if (bad > 1) { C.feel = false; C.tired[key] = true; return shade(); }
+    if (!bad) { setTimeout(() => { C.feel = false; }, 20000); return; } n = 0; t0 = 0; requestAnimationFrame(f); };
+  setTimeout(() => requestAnimationFrame(f), 1500);
+}
 function wake() { if (!C.on) return; drop(C.t); if (!C.awake) { C.awake = true; play("cine", shade); } C.t = play("cine", () => { C.t = after(2200, () => { C.awake = false; if (C.on) shade(); }); }) ? C.t : null; }
-wire("pointermove", wake); wire("keydown", wake); fix.cine = () => { document.body.classList.remove("vd-lit", "vd-dim"); C.key = ""; C.veil?.remove(); C.halo?.remove(); C.veil = C.halo = null; };
+wire("pointermove", wake); wire("keydown", wake); fix.cine = () => { document.body.classList.remove("vd-lit", "vd-dim"); C.key = ""; C.veil?.remove(); C.halo?.remove(); C.more?.remove(); C.veil = C.halo = C.more = null; };
 
 // ---- 음량: 소리 줄기가 하나씩 나오고, 0이면 엑스로
 function vol(b, was, l) {
