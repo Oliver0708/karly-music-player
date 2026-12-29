@@ -364,6 +364,7 @@ def look(t: Track, cuts: list = (), heard: Optional[dict] = None) -> tuple[list[
         ask.append((ask[0][0], ask[0][1], {"q": f"{ask[0][0]} {ask[0][1]}".strip()}))
     spare: dict = {"plainLyrics": {}, "instrumental": {}}    # 가수까지 맞는 것만: 시간으로 확인할 수 없으니 더 까다롭게
     pool: dict = {}                                 # 답을 모아 둠: 처음 답에 일본어판만 있어도 다음 답의 한국어판을 놓치지 않게
+    ripe: dict = {}
     r, whole, every, first = None, True, {}, [(a, n) for a, n, q in ask if "q" not in q]
     more = len(ask)
     for i, (artist, title, q) in enumerate(ask):    # 뒤에 more_tries가 붙을 수 있음
@@ -389,8 +390,9 @@ def look(t: Track, cuts: list = (), heard: Optional[dict] = None) -> tuple[list[
             for c in rated(rows, t, artist, title, cut_ms, kind):
                 if c[4]:
                     kept[c[2].get("id") or len(kept)] = c
-        r, done = pick(list(pool.values()), t)
-        if done:
+        ripe = {k: c for k, c in pool.items() if not early(c[2], t, cuts)}
+        r, done = pick(list((ripe or pool).values()), t)
+        if done and ripe:
             break
         if i == more - 1 and not r and not any(spare.values()):
             ask += more_tries(plain, t, ask)
@@ -406,9 +408,16 @@ def look(t: Track, cuts: list = (), heard: Optional[dict] = None) -> tuple[list[
             text = pick([(miss(x, t, cut_ms)[0], miss(x, t, cut_ms)[0], x, tongue(_TIME.sub(" ", words)), True) for x in far if (words := str(x.get("plainLyrics") or x.get("syncedLyrics") or ""))], t)[0]
             plain = plain_lines(text.get("plainLyrics") or text.get("syncedLyrics")) if text else []
         return [], 0, whole, plain, bool(spare["instrumental"]) and not plain, unsure
-    r = straighter(r, list(pool.values()), t, cut_ms)
+    r = straighter(r, list((ripe or pool).values()), t, cut_ms)
     lines, moved = placed(r, t, cuts)
     return lines, moved, whole, [], False, bool(t.duration_ms and miss(r, t, cut_ms)[0] > NEAR_MS) and not odd_words(t.title)
+
+
+def early(r: dict, t: Track, cuts: list) -> bool:
+    """길이는 영상과 같다고 적혔는데 시간은 음반의 것인 가사: 음악이 아닌 앞부분에 벌써 첫 줄이 나옴(진짜로 있음: 라일락 뮤비). 다른 것이 있으면 그것을 씀."""
+    if not cuts or cuts[0][0] > 1000 or miss(r, t, sum(b - a for a, b in cuts))[1]:
+        return False
+    return next((ms < cuts[0][1] - 1000 for ms, words in parse(r.get("syncedLyrics") or "") if words), False)
 
 
 def originals(t: Track) -> list[str]:

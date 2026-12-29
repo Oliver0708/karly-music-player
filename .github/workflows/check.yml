@@ -1,13 +1,33 @@
-name: lyrics-length      # 달라진 한 곡 보기. 앱 파일은 만들지 않음
+name: lyrics-length      # 고친 가사 찾기: 240곡 전후 견주기와 윈도우, 맥 시험. 앱 파일은 만들지 않음
 on: {push: {branches: [lyrics-length]}}
 permissions: {contents: read}
+concurrency: {group: lyrics-length, cancel-in-progress: true}
 jobs:
-  one:
+  look:
+    strategy: {fail-fast: false, matrix: {n: [0, 1, 2, 3, 4]}}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     env: {PYTHONUTF8: "1"}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13"}
-      - run: pip install -q aiohttp yt-dlp numpy && python lilac.py
+      - run: pip install -q aiohttp yt-dlp numpy
+      - run: python after.py ${{ matrix.n }} 5
+  tests:
+    strategy: {fail-fast: false, matrix: {os: [windows-latest, macos-15, macos-15-intel]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1", HOMEBREW_NO_AUTO_UPDATE: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: pip install -q -r requirements.txt
+      - if: runner.os == 'macOS'
+        run: command -v ffmpeg || brew install -q ffmpeg
+      - if: runner.os == 'Windows'
+        run: command -v ffmpeg || choco install -y --no-progress ffmpeg | tail -1
+        shell: bash
+      - run: python tests/run.py --again fit lyrics lyric_tongue titles
+      - run: node tests/test_lyric_screen.js
