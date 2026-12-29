@@ -663,6 +663,7 @@ _WHY = (("mine", r"직접 붙여넣어야"), ("gone", r"\b(?:404|410)\b|Not Foun
         ("refused", r"\b403\b|\b401\b|\b429\b|Forbidden|access denied|sign in to confirm|not a bot"),
         ("net", r"resolve|unreachable|timed? ?out|refused|reset|Input/output error|prematurely|Network|getaddrinfo|urlopen|5XX|\b50\d\b|TLS|SSL|End of file|Temporary failure|Connection"))
 WHY_TEXT = {"mine": NOT_MINE, "gone": "이 영상은 지워졌거나 볼 수 없게 됐어요.", "refused": "유튜브가 이 곡의 음원을 열어 주지 않았어요.",
+            "lost": "파일이 없어졌거나 다른 곳으로 옮겨졌어요.",
             "net": "인터넷이 끊겼거나 유튜브에 닿지 않아요. 연결을 확인하고 다시 눌러 주세요.", "other": "이 곡의 음원을 열지 못했어요."}
 
 

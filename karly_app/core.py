@@ -43,6 +43,7 @@ from .playorder import REPEATS, PlayOrder
 from .plays import Plays, song_id
 from .cards import Cards
 from .previews import Previewer, first_link
+from .resume import Resume
 from .rooms import Rooms
 from .settings import Settings
 from .showing import Showing
@@ -238,6 +239,7 @@ class Core:
         self.wishes = Wishes(self)      # 그 방에서 주고받는 신청곡
         self.party = Party(self)        # 고른 사람하고만 같이 듣기
         self.chimer = Chimer(self)     # 채팅 알림 소리
+        self.resume = Resume(self)     # 껐다 켜도 대기열과 듣던 자리가 그대로
         self.carry = Carry(self)       # 넘기거나 끈 뒤 칼리가 남은 대기열까지 이어서 틀기
         self._look_job: Optional[asyncio.Task] = None
         self._look_at, self._looks = 0.0, 0                    # 안 닿는 칼리의 주소를 안내소에 물어볼 때와 물어본 횟수(_look_again)
@@ -255,6 +257,7 @@ class Core:
     # ---------------------------------------------------------------- 시작과 끝
     async def start(self) -> None:
         self.access.on = True
+        self.resume.load()
         self.gate.start()
         self.loop.run_in_executor(None, can_fine)            # 배속을 처음 바꿀 때 기다리지 않게 미리 알아 둠
         self._tick = asyncio.create_task(self._ticker())
@@ -263,6 +266,7 @@ class Core:
 
     async def shutdown(self) -> None:
         """앱을 닫을 때: 다 같이 듣는 중이면 칼리에게 넘기고(handoff) 끔."""
+        await self.resume.close()
         self.stop_mp3()
         self._fit_stop.set()
         if self.tools:
@@ -355,6 +359,7 @@ class Core:
             self._look_loudness()
             self._count_plays()
             self.showing.tick()
+            self.resume.tick()
             cur, player = self.now_track, self.now_player
             run = self.together.get("run") if self.together else None
             open_song = cur and cur.kind == "web" and cur.page_url and not self.party.role and not self.video.on      # showing.py와 같은 규칙: 내 PC 파일과 고른 사람끼리 듣는 곡은 밖에 안 보임
@@ -417,6 +422,7 @@ class Core:
     def _queue_changed(self) -> None:
         self.emit("queue", self._queue_public())
         self.party.queue_moved()
+        self.resume.changed()
         self._plan_fade()
         self._plan_related()
         self._tell_next()
@@ -822,6 +828,7 @@ class Core:
             t.cover = ""
         if not t.cover and not any(x is t for x in self._covering):
             asyncio.ensure_future(self._load_covers([t]))
+        self.resume.sounded(t)
 
     # ---- 들은 횟수와 장르 (plays.py, genres.py)
     def _count_plays(self) -> None:
@@ -902,7 +909,12 @@ class Core:
                                        else "유튜브가 거절해서 다른 방법으로 여는 중…")
 
     def _on_local_error(self, text: str) -> None:           # 재생 스레드에서 불림
+        t = self.player.track
+        lost = t is not None and t.kind == "file" and not os.path.isfile(t.src)      # 지웠거나 옮겼거나, 꽂아 둔 디스크를 뺐음
+
         def go():
+            if lost and self.current is t and not self.together and not self.player.playing and not self.preparing:
+                return self._could_not_open(t, "lost", self.player.position_ms)      # 듣기가 멈추지 않게 다음 곡으로
             if self.current:
                 self.current.found_at = 0.0                 # 다음에 누르면 주소를 새로 찾음
             self.emit("toast", {"text": text})
@@ -1314,7 +1326,7 @@ class Core:
             return
         if self._lyric_track is t:
             self._show_lyrics(t, "ok" if lines else "none", lines, cut, plain, tune)
-            if self.lyrics["fit"] == "want" and self._fitting is None:
+            if self.lyrics["fit"] == "want" and self._fitting is None and self.resume.still is None:      # 되살린 채 안 튼 곡은 틀 때
                 self._fitting = asyncio.ensure_future(self._fit_lyrics())
 
     async def _fit_lyrics(self) -> None:
@@ -1512,8 +1524,9 @@ class Core:
         if self._guest_only():
             return
         i = self.order.before()
-        if not self.together and (self.player.position_ms > 4000 or (i is None and self.player.playing)):
-            self.player.seek(0)
+        pos = self.player.position_ms if not self.preparing or self.player.track is self.current else 0       # 다른 곡을 여는 중이면 앞 곡의 자리
+        if not self.together and (pos > 4000 or (i is None and self.player.playing)):
+            await self.seek(0)
         elif i is not None:
             await self._go(i, back=True)
 
@@ -1527,7 +1540,9 @@ class Core:
         run = self.together.get("run") if self.together else None
         if run:
             await run.seek(pos_ms)
-        else:
+        elif self.preparing and self.current:               # 아직 여는 중: 다 열리면 그 자리부터
+            return await self._play_local(self.current, pos_ms)
+        elif not self.resume.move(pos_ms):
             self._again_ms = None
             self.player.seek(pos_ms)
             self._plan_fade()
@@ -2178,7 +2193,7 @@ class Core:
             if (page := link_in(t.page_url, FALLBACK_SITES)):
                 return page, ""
             return None, "끊기면 칼리가 이 곡을 이어서 틀 수 없어요(칼리는 유튜브와 사운드클라우드 같은 음악 사이트만 직접 열어요)."
-        if self.settings.get("upload_local") and os.path.getsize(t.src) <= MAX_UPLOAD:
+        if self.settings.get("upload_local") and os.path.isfile(t.src) and os.path.getsize(t.src) <= MAX_UPLOAD:
             self._busy("칼리에 파일을 미리 올리는 중… (끊겨도 칼리가 이어서 틀 수 있게)")
             try:
                 fb, err = await self.gate.upload(t.src, self.vault.get() or "")

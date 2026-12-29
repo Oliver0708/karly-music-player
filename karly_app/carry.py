@@ -89,6 +89,7 @@ class Carry:
         if not items:
             self.hidden = False
         self.items = items
+        self.core.resume.follow(self.item())
         self.tell()
         core, run = self.core, (self.core.together or {}).get("run")
         if run and run.cut_off and not run.replaced and self.item(core.together["guild_id"]):

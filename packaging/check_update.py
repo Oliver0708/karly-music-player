@@ -55,6 +55,8 @@ def one(title, args, want, changed):
     LOG.unlink(missing_ok=True)
     DATA.mkdir(parents=True, exist_ok=True)
     (DATA / "settings.json").write_text(json.dumps({"volume": 0.33, "bg_color": "#123456", "bg_mode": "color"}), encoding="utf-8")
+    (DATA / "queue.json").write_text(json.dumps({"songs": [{"id": "0123456789ab", "title": "a", "path": str(zip_)}, {"id": "0123456789ac", "title": "b", "path": str(zip_)}], "index": 0}), encoding="utf-8")
+    (DATA / "place.json").write_text(json.dumps({"id": "0123456789ac", "pos": 4321}), encoding="utf-8")
     before, start = exe.stat().st_ino, time.time()
     p = subprocess.Popen([str(exe), "--swap-test", str(zip_), *args], cwd=str(app.parent))
     code, done = None, False
@@ -67,10 +69,11 @@ def one(title, args, want, changed):
     took = round(time.time() - start)
     time.sleep(2)
     running, now = pids(), exe.stat().st_ino if exe.exists() else None
-    kept = json.loads(text(DATA / "settings.json") or "{}")
+    kept, songs, place = (json.loads(text(DATA / f"{n}.json") or "{}") for n in ("settings", "queue", "place"))
     log = text(LOG)
     bad = [w for w, ok in (("결과가 안 나옴", done), (f"앱 파일이 {'그대로' if changed else '바뀜'}", (now != before) == changed), ("앱이 안 켜져 있음", len(running) >= 1),
                            (f"처음 앱의 끝난 값 {code}", code == 0), ("설정이 달라짐", kept.get("volume") == 0.33 and kept.get("bg_color") == "#123456"),
+                           ("대기열이나 듣던 자리가 달라짐", len(songs.get("songs", [])) == 2 and songs.get("index") == 1 and place.get("id") == "0123456789ac" and place.get("pos") == 4321),
                            (f"남은 것 {left()}", not left()), ("기록에 오류", " ERROR " not in log and "Traceback" not in log and " CRITICAL " not in log)) if not ok]
     print("실패" if bad else "통과", title, f"{took}초", *bad, flush=True)
     if bad:

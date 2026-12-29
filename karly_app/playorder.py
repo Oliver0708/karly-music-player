@@ -61,6 +61,27 @@ class PlayOrder:
     def shuffle(self) -> bool:
         return bool(self.settings.get("shuffle"))
 
+    # ---- 껐다 켜도 그대로(resume.py)
+    def keep(self) -> dict:
+        """차례에 필요한 것을 대기열의 번호로."""
+        at = {id(t): i for i, t in enumerate(self.queue)}
+        nums = lambda tracks: [at[id(t)] for t in tracks if id(t) in at]
+        return {"index": self.index, "plain": nums(self._plain), "again": nums(self._again), "by_hand": self._by_hand, "heard": nums(self._history)}
+
+    def bring(self, tracks: list[Optional[Track]], d: dict) -> None:
+        """keep으로 적어 둔 것을 되살림. tracks의 빈칸은 못 읽은 곡. 이상한 번호는 버림."""
+        def pick(name: str, once: bool = True) -> list[Track]:
+            rows = d.get(name) if isinstance(d.get(name), list) else []
+            rows = [i for i in rows if type(i) is int and 0 <= i < len(tracks) and tracks[i]]
+            return [tracks[i] for i in (dict.fromkeys(rows) if once else rows)]
+        self.queue = [t for t in tracks if t]
+        i = d.get("index")
+        i = i if type(i) is int and 0 <= i < len(tracks) else -1
+        self.index = min(sum(1 for t in tracks[:i] if t), len(self.queue) - 1) if i >= 0 else -1      # 지금 곡을 못 읽었으면 그 다음 곡
+        self._plain, self._again = (pick("plain"), pick("again")) if self.shuffle else ([], [])
+        self._by_hand, self._history = bool(self._again) and d.get("by_hand") is True, pick("heard", False)[-HISTORY:]
+        self._last, self._slid = None, False
+
     # ---- 다음에 나올 순서
     def _next_round(self) -> list[Track]:
         """섞기 + 전체 반복의 다음 바퀴. 한 번 정하면 대기열이 바뀔 때만 고침. 끝 곡이 바로 또 나오지 않게 함."""

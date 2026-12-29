@@ -70,7 +70,7 @@ Mac 친구들은 `Karly-Music-Player-mac.zip`(0.5MB쯤) 하나만 받습니다. 
 ```
 karly_app/    앱 (core 중심, gate 칼리 연결, player 재생, media 곡 정보, encoder 인코딩, timeline 배속과 건너뛰기,
               related 연관 재생, plays 들은 횟수, days 날짜별 기록, genres 장르, search 곡 찾기, lyrics 가사, fit 가사를 영상에 맞추기, sponsor 광고 구간,
-              library 즐겨찾기와 플레이리스트, video 유튜브 영상 같이 보기, charts 인기차트, carry 칼리가 이어서 트는 대기열, front 처음 로그인할 때 칼리를 찾아 주는 안내소, chime 알림 소리, names 앱 이름, updater 새 버전 찾기와 받기, swap 앱 바꾸기와 되돌리기, autostart 디스코드 감시, native 최소화와 작업표시줄 아이콘, agree 처음 켤 때의 동의, winapp 윈도우의 앱 목록과 지우기, mp3 MP3로 저장(이 파일만 지우면 빠짐), tools 음악 도구(이 파일만 지우면 빠짐), wishes 친구 방의 신청곡, cards 채팅의 곡 카드, ui 화면)
+              library 즐겨찾기와 플레이리스트, video 유튜브 영상 같이 보기, charts 인기차트, carry 칼리가 이어서 트는 대기열, resume 껐다 켜도 남는 대기열과 듣던 자리, front 처음 로그인할 때 칼리를 찾아 주는 안내소, chime 알림 소리, names 앱 이름, updater 새 버전 찾기와 받기, swap 앱 바꾸기와 되돌리기, autostart 디스코드 감시, native 최소화와 작업표시줄 아이콘, agree 처음 켤 때의 동의, winapp 윈도우의 앱 목록과 지우기, mp3 MP3로 저장(이 파일만 지우면 빠짐), tools 음악 도구(이 파일만 지우면 빠짐), wishes 친구 방의 신청곡, cards 채팅의 곡 카드, ui 화면)
 packaging/    묶기
 uninstall/    앱이 안 켜질 때 Mac에서 지우기
 tests/        시험

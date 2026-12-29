@@ -124,6 +124,14 @@ class Plays:
         self.save()
         return True
 
+    def recalled(self, t: Optional[Track]) -> list:
+        """껐다 켜도 이어 셀 것: 지금 곡을 들은 만큼, 이미 셌는지(resume.py)."""
+        return [int(self._heard), self._done] if t is not None and t is self._now else []
+
+    def recall(self, t: Track, was) -> None:
+        if isinstance(was, list) and len(was) == 2 and type(was[0]) is int:
+            self._now, self._heard, self._done = t, float(max(0, was[0])), was[1] is True
+
     # ---- 화면
     @staticmethod
     def _song(r: dict) -> dict:

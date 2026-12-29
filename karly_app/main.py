@@ -149,6 +149,7 @@ def main() -> None:
             asyncio.set_event_loop(loop)
             core = Core(loop)
             core.first = consent
+            core.resume.quiet = a.quiet
             if not a.settle and not consent.on:             # 숨은 채로 켜 볼 때는 묻는 창이 뜨지 않게 키체인도, 인터넷도 안 씀
                 swap.report("keychain")
                 core.vault.get()         # Mac이 키체인 사용을 물으면 답할 때까지 여기서 기다림(창은 그다음에 뜸)

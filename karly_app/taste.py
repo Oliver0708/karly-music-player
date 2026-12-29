@@ -133,6 +133,14 @@ class Taste:
         self._full = t.duration_ms > 0 and self._heard >= t.duration_ms * FULL
         return self._full
 
+    def recalled(self, t) -> list:
+        """plays.recalled와 같음."""
+        return [int(self._heard), self._full] if t is not None and t is self._track else []
+
+    def recall(self, t, was) -> None:
+        if isinstance(was, list) and len(was) == 2 and type(was[0]) is int:
+            self._track, self._heard, self._full = t, float(max(0, was[0])), was[1] is True
+
     def quick(self, t) -> bool:
         """지금 '다음'을 누르면 금방 넘긴 것인가."""
         return t is self._track and not self._full and SKIP_S[0] <= self._heard / 1000 <= SKIP_S[1]
