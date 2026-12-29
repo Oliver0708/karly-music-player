@@ -51,7 +51,9 @@ jobs:
       - uses: actions/download-artifact@v8
         with: {name: "Karly-mac-${{ matrix.os == 'macos-15' && 'apple' || 'intel' }}", path: a, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}"}
       - run: |
-          python -m pip install -q pyobjc-framework-Quartz pyobjc-framework-Cocoa
+          python -m pip install -q -r requirements.txt
+          look() { python -c 'import sys, Quartz as Q; print("창", sys.argv[1], [(w.get("kCGWindowOwnerName"), w.get("kCGWindowLayer"), [round(v) for v in w["kCGWindowBounds"].values()]) for w in Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly, 0) if w.get("kCGWindowOwnerName") not in ("Dock", "Window Server", "Control Center", "SystemUIServer")], flush=True)' "$1"; screencapture -x "screen-0-$1.png"; }
+          look before; python tests/run.py certs | tail -3; look certs
           mkdir t; ditto -x -k a/*.zip t; defaults write com.apple.universalaccess reduceMotion -bool false || true
           python - <<'P' &
           import time, Quartz as Q
