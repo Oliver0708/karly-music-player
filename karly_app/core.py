@@ -2723,9 +2723,6 @@ class Core:
     async def sing_more(self, users: list) -> dict:
         return await self.sing.call_more([str(u) for u in users or []][:8])
 
-    async def sing_react(self, e: int, n: int = 1) -> dict:
-        return await self.party.react(e, n)
-
     async def sing_measure(self) -> dict:
         return await self.sing.measure()
 

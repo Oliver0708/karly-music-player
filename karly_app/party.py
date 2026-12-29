@@ -344,7 +344,7 @@ class Party:
             return False
         if kind == "party_invite":
             self.invites[d["party_id"]] = {"id": d["party_id"], "from": d.get("from") or {}, "song": str(d.get("song") or "")[:200],
-                                           "video": d.get("video") is True, "others": int(d.get("others") or 0), "ttl_s": int(d.get("ttl_s") or 60)}
+                                           "video": d.get("video") is True, "sing": d.get("sing") is True, "others": int(d.get("others") or 0), "ttl_s": int(d.get("ttl_s") or 60)}
             self._spawn(self.core._cache_people([d.get("from") or {}]))
             self.changed()
         elif kind == "party_invite_gone":

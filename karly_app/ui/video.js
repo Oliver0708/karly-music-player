@@ -1,7 +1,7 @@
 "use strict";
 // 유튜브 영상 보기. app.js 다음에 실려서 그쪽의 S, $, el, call을 같이 씀. 영상 칸은 다른 주소의 쪽(watch.html)이고, 여기서는 시간표만 말해 줌.
 // 플레이어(#vd-box)는 한 번 만들면 자리만 옮김: 지금 보는 영상에서는 빈칸(#vd-slot) 위에, 다른 화면에서는 구석에 작게. 위에는 아무것도 안 겹치게 함(유튜브 규칙)
-const FACES = ["😂", "❤️", "👍", "😮", "😢"], VD = {frame: null, live: false, at: 0, ask: 0, tap: null, lane: [], found: null, q: "", listKey: "", hid: false, dock: "", big: false};
+const FACES = ["😂", "❤️", "👍", "😮", "😢", "👏", "😍", "🔥"], FACE_SAY = ["웃겨요", "좋아해요", "최고예요", "놀라워요", "슬퍼요", "박수", "반했어요", "뜨거워요"], VD = {frame: null, live: false, at: 0, ask: 0, tap: null, lane: [], found: null, q: "", listKey: "", hid: false, dock: "", big: false};
 const watching = () => (S.snap?.video?.on ? S.snap.video : null);
 const vdPlace = () => `http://localhost:${location.port || String(location.host).split(":")[1] || ""}`;
 const vdFoot = "https://www.youtube.com/t/terms", vdPrivacy = "https://policies.google.com/privacy?hl=ko";
@@ -129,12 +129,13 @@ $("vd-form").addEventListener("submit", (e) => { e.preventDefault(); vdFind($("v
 $("vd-free").addEventListener("change", () => call("video_free", {on: !$("vd-free").checked}));
 
 // ---- 반응: 0.5초 동안 누른 것은 하나로. 이 줄 안에서만 떠오르고 영상 위로는 안 나감
-$("vd-faces").replaceChildren(...FACES.map((f, e) => el("button", {class: "vd-face", type: "button", text: f, "aria-label": `${["웃겨요", "좋아해요", "최고예요", "놀라워요", "슬퍼요"][e]} 반응`, onclick: () => vdReact(e)})));
+$("vd-faces").replaceChildren(...FACES.slice(0, 5).map((f, e) => el("button", {class: "vd-face", type: "button", text: f, "aria-label": `${FACE_SAY[e]} 반응`, onclick: () => vdReact(e)})));
 function vdReact(e) {
   if (VD.tap && VD.tap.e !== e) vdFlush(); VD.tap ||= {e, n: 0, t: setTimeout(vdFlush, 500)}; VD.tap.n = Math.min(9, VD.tap.n + 1); vdFloat({e, n: 1, name: "나", id: "me"});
 }
 function vdFlush() { const t = VD.tap; if (!t) return; VD.tap = null; clearTimeout(t.t); call("video_react", {e: t.e, n: t.n}); }
 function vdFloat({e, n, name, id}) {
+  if (SING.onStage()) return SING.react({e, n, name, id});
   if (S.snap.settings?.reacts === false || !FACES[e]) return; const now = Date.now(), old = VD.lane.find((x) => x.e === e && (x.id === id && now - x.at < 600 || VD.lane.length >= 6)), text = (x) => x.name + (x.n > 1 ? ` ×${x.n}` : "");
   if (old) { old.n += n; old.at = now; old.node.querySelector("small").textContent = text(old); return; } if (VD.lane.length >= 6) return;
   const x = {e, n, name: name || "누군가", id, at: now}, spots = [0, 1, 2, 3, 4, 5].filter((i) => !VD.lane.some((y) => y.spot === i)); x.spot = spots[Math.floor(Math.random() * spots.length)] ?? 0;

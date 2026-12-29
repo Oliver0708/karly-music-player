@@ -97,12 +97,12 @@ function handle({kind, data}) {
     case "mp3": S.mp3 = data; renderMore(); break;
     case "library": { const same = JSON.stringify(data) === JSON.stringify(s.library); s.library = data; if (!same) { renderPick(); renderFind(); } if (S.view === "mine") loadMine(); } renderMore(); paintHearts(); if (!$("pl-modal").hidden) renderPlChoices(); if (s.queue && nextUp(s).length < SUG) fitNow(); break;
     case "lyrics": s.lyrics = data; renderLyrics(); renderMore(); SING.draw(); break;
-    case "rooms": s.rooms = data; if (!data.on) S.roomAsked.clear(); renderRooms(); break;
+    case "rooms": s.rooms = data; if (!data.on) S.roomAsked.clear(); renderRooms(); SING.draw(); break;
     case "room": { const r = roomOf(data.id); if (r) { Object.assign(r, data); renderRooms(); if (data.emojis?.length) EMO.changed(); } break; }
     case "room_msg": takeRoomMsg(data); break;
     case "room_set": { const r = roomOf(data.room); if (r) { const by = new Map(data.messages.map((m) => [m.id, m])); r.messages = r.messages.map((m) => by.get(m.id) || m); renderRooms(); } break; }
     case "wish": wishCame(data); break;
-    case "party": { const was = theirNext(), list = JSON.stringify(theirList()), on = guest(), ask = !!s.party?.wish; s.party = data; if (on !== guest()) S.pastOpen = false; renderWishes(); if (ask !== !!data.wish) { renderPick(); renderFind(); renderQueue(); } if (was?.id !== theirNext()?.id || was?.cover !== theirNext()?.cover || list !== JSON.stringify(theirList()) || on !== guest()) renderQueue(); } if (!data.role) { S.partyShut = false; delete S.unread.party; } renderParty(); renderNow(); renderRooms(); renderMore(); renderConn(); break;
+    case "party": { const was = theirNext(), list = JSON.stringify(theirList()), on = guest(), ask = !!s.party?.wish; s.party = data; if (on !== guest()) S.pastOpen = false; renderWishes(); if (ask !== !!data.wish) { renderPick(); renderFind(); renderQueue(); } if (was?.id !== theirNext()?.id || was?.cover !== theirNext()?.cover || list !== JSON.stringify(theirList()) || on !== guest()) renderQueue(); } if (!data.role) { S.partyShut = false; delete S.unread.party; } renderParty(); renderNow(); renderRooms(); renderMore(); renderConn(); SING.draw(); break;
     case "together": s.together = data && data.guild_id ? data : null; markPos();   // 끝나면 빈 값이 옴: 있다고 보면 막대가 안 사라짐
       renderTogether(); renderNow(); renderConn(); break;
     case "rest": s.rest = data?.guild_id ? data : null; renderRest(); break;
@@ -1586,7 +1586,7 @@ function takeRoomMsg(m) {
   const r = roomOf(m.room); if (!r) return;
   r.messages.push(m); if (r.messages.length > 200) r.messages.shift();
   if (m.line) return renderRooms();                                             // 누가 들어오고 나간 줄은 새 글로 안 셈
-  S.roomEls.get(m.room)?.at.came(m);
+  S.roomEls.get(m.room)?.at.came(m); if (m.room === "party") SING.say(m);
   if (!m.mine && !(asideVisible() && roomNow() === m.room)) S.unread[m.room] = (S.unread[m.room] || 0) + 1;
   if (!asideVisible() && !m.mine) $("rail-chat-dot").hidden = false;
   renderSlim(); renderRooms();
@@ -1834,9 +1834,9 @@ function renderInvites() {
   const say = async (i, ok) => { const r = await call("party_answer", {party_id: i.id, ok}); if (!r.ok) toast(r.message); };
   const let_ = async (p, ok) => { const r = await call("party_let", {user_id: p.user_id, ok}); if (r.message) toast(r.message); };
   $("invites").replaceChildren(...asks.map((p) => el("div", {class: "invite", role: "alertdialog", "aria-label": "입장 요청"}, avatar(p), el("div", {class: "invite-text"}, el("b", {text: `${p.name || "누군가"}님이 ${p.alone ? "같이 듣고 싶어 해요" : "입장을 요청했어요"}`}), el("small", {text: p.alone ? "받아 주면 둘이 같이 듣기가 시작돼요. 내 곡은 그대로 나와요." : "받아 주면 지금 듣는 자리로 바로 들어와요."})),
-    el("div", {class: "invite-acts"}, el("button", {class: "btn small", text: "받아 주기", onclick: () => let_(p, true)}), el("button", {class: "btn ghost small", text: "거절", onclick: () => let_(p, false)})))), ...list.map((i) => el("div", {class: "invite", role: "alertdialog", "aria-label": "같이 듣자는 초대"}, avatar(i.from || {}), el("div", {class: "invite-text"}, el("b", {text: `${i.from?.name || "누군가"}님이 같이 ${i.video ? "보" : "듣"}자고 해요`}),
-    el("span", {text: [i.song, i.others ? `${i.others}명도 같이 불렀어요` : ""].filter(Boolean).join(" · ")}), el("small", {text: i.video ? "유튜브 영상이에요. 받으면 지금 듣는 곡은 멈추고, 끝나면 돌아와요." : "받으면 지금 듣는 곡은 멈추고, 끝나면 돌아와요."})),
-    el("div", {class: "invite-acts"}, el("button", {class: "btn small", text: "받기", onclick: () => say(i, true)}), el("button", {class: "btn ghost small", text: "안 받기", onclick: () => say(i, false)})))));
+    el("div", {class: "invite-acts"}, el("button", {class: "btn small", text: "받아 주기", onclick: () => let_(p, true)}), el("button", {class: "btn ghost small", text: "거절", onclick: () => let_(p, false)})))), ...list.map((i) => el("div", {class: "invite", role: "alertdialog", "aria-label": "같이 듣자는 초대"}, avatar(i.from || {}), el("div", {class: "invite-text"}, el("b", {text: i.sing ? `${i.from?.name || "누군가"}님이 노래방에 불렀어요` : `${i.from?.name || "누군가"}님이 같이 ${i.video ? "보" : "듣"}자고 해요`}),
+    el("span", {text: [i.song, i.others ? `${i.others}명도 같이 불렀어요` : ""].filter(Boolean).join(" · ")}), el("small", {text: i.sing ? `${i.from?.name || "친구"}님의 노래와 목소리가 들려요. 내 마이크는 안 켜져요. 듣던 곡은 멈추고, 끝나면 돌아와요.` : i.video ? "유튜브 영상이에요. 받으면 지금 듣는 곡은 멈추고, 끝나면 돌아와요." : "받으면 지금 듣는 곡은 멈추고, 끝나면 돌아와요."})),
+    el("div", {class: "invite-acts"}, el("button", {class: "btn small", text: i.sing ? "들으러 가기" : "받기", onclick: () => say(i, true)}), el("button", {class: "btn ghost small", text: i.sing ? "안 갈래요" : "안 받기", onclick: () => say(i, false)})))));
 }
 function renderPeople() {
   const c = S.snap.chat, list = $("people-list"); list.replaceChildren();
@@ -2149,11 +2149,11 @@ function panels(w, wantSide, wantAside) {
   return {side, aside: wantAside && w - (side ? SIDE_W : SIDE_RAIL) - ASIDE_W >= MAIN_MIN};
 }
 function wants() { const s = S.snap?.settings || {}; return [s.side_open !== false, s.aside_open !== false && s.chat_side !== "off"]; }
-function asideVisible() { return !!S.panels?.aside || S.peek === "aside"; }
+function asideVisible() { return document.body.classList.contains("singing") ? !!S.singChat : !!S.panels?.aside || S.peek === "aside"; }      // 노래방 무대에 덮인 채팅은 안 보이는 것
 function applyPanels(quiet) {                                                   // quiet: 창 크기가 바뀐 것이라 밀고 당기지 않고 바로
   const w = window.innerWidth, sh = $("shell"), [ws, wa] = wants(), p = S.panels = panels(w, ws, wa);
   if (S.peek && panels(w, ws || S.peek === "side", wa || S.peek === "aside")[S.peek]) S.peek = null;      // 넓어지면 겹쳐 뜬 창은 닫음
-  const was = S.paneAt || {}, at = S.paneAt = Object.fromEntries(["side", "aside"].map((n) => [n, S.peek === n ? "peek" : p[n] ? "open" : "rail"])), turn = quiet ? [] : ["side", "aside"].filter((n) => was[n] && was[n] !== at[n] && [was[n], at[n]].includes("rail"));
+  const was = S.paneAt || {}, at = S.paneAt = Object.fromEntries(["side", "aside"].map((n) => [n, S.singChat && n === "aside" ? "open" : S.peek === n ? "peek" : p[n] ? "open" : "rail"])), turn = quiet ? [] : ["side", "aside"].filter((n) => was[n] && was[n] !== at[n] && [was[n], at[n]].includes("rail"));
   if (quiet) MO.paneStop(); for (const n of turn) MO.paneMark(n, at[n] === "rail" ? was[n] : ""); const out = MO.outs;      // out: 접었지만 아직 밀려 나가는 중인 칸
   for (const n of ["side", "aside"]) for (const [k, on] of [["rail", at[n] === "rail" && !out[n]], ["peek", at[n] === "peek"], ["out", !!out[n]]]) sh.classList.toggle(`${n}-${k}`, on); sh.classList.toggle("dim-out", !S.peek && Object.values(out).includes("peek"));
   const t = p.side || S.peek === "side" ? "메뉴 접기" : "메뉴 펼치기"; $("side-fold").title = t; $("side-fold").setAttribute("aria-label", t);
@@ -2611,7 +2611,7 @@ const ACTIONS = {
   slim_more: () => togglePanel("side"),
   beside: async () => { const small = !!S.snap.app.beside?.small; openMore(false); if (S.peek) { S.peek = null; applyPanels(); } const r = await call("beside", {on: !small}); if (!r.ok) toast(r.message); },
   beside_again: async () => { S.peek = null; applyPanels(); const r = await call("beside", {on: true}); if (!r.ok) toast(r.message); },
-  fold_side: () => togglePanel("side"), fold_aside: () => togglePanel("aside"),
+  fold_side: () => togglePanel("side"), fold_aside: () => (S.singChat ? SING.chat(false) : togglePanel("aside")),
   bg_mode: (a) => { const m = a.dataset.mode, s = S.snap.settings; if (m === "image" && !s.bg_image) return $("bg-file").click();
     look(m === "color" ? {bg_mode: m, bg_color: s.bg_color || COLORS[1][0]} : m === "sky" ? {bg_mode: m, sky: s.sky || SKY.near().id} : {bg_mode: m}); },
   taste: (a) => { const k = a.dataset.set, v = a.dataset.v; look({[k]: k === "accent" && v === "color" ? POINTS[0][0] : v, ...(k === "motion" && v !== "off" ? {fine: without("spring")} : {})}); if (S.view === "fine") FINER.draw(); },
