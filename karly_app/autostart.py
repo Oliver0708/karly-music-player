@@ -3,8 +3,10 @@
 앱을 열면 넣고, 사람이 직접 끄면 바로 뺌. 컴퓨터가 꺼지거나 로그아웃하거나 앱이 멈춰 죽거나 새 버전으로 바꾸는 중이면 그대로 둠.
 디스코드가 켜져 있는지만 봄: 이 컴퓨터에 떠 있는 프로그램 이름만 확인하고, 디스코드의 다른 것은 안 봄. 관리자 권한은 필요 없음.
 
-Mac      ~/Library/LaunchAgents/com.karly.player.discord.plist 와 그것이 돌리는 작은 셸 스크립트(설정 폴더의 'Karly Music Player').
+Mac      ~/Library/LaunchAgents/com.karly.player.discord.plist 와 그것이 돌리는 작은 셸 스크립트(설정 폴더의 'Maru', 이름은 name.json).
          앱 파일을 붙잡지 않아서 앱을 옮기거나 바꿀 때 걸리지 않음. 앱이 5분 넘게 없으면 이 둘만 스스로 지움(설정과 데이터는 그대로)
+         앱을 직접 끄면 멈추기만 하고 두 파일은 둠: 지웠다가 다시 넣으면 Mac이 새 항목으로 보고 앱을 켤 때마다 '백그라운드 항목'을 또 알림.
+         쉬는 동안 Mac을 켜면 스크립트가 한 번 돌고 바로 끝남(앱이 없어졌으면 둘 다 지우고)
 윈도우   HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run 의 'Karly Music Player' 한 줄. 이 앱을 --watch-discord 로 돌림(창 없음)
 
 이 파일은 감시하는 동안 메모리에 떠 있으므로 맨 위에서는 가벼운 것만 불러옴(launch.py).
@@ -34,13 +36,15 @@ MUTEX, SHOW, STOP = "Local\\KarlyMusicPlayer", "Local\\KarlyMusicPlayerShow", "L
 
 # -------------------------------------------------------------------- 넣고 빼기 (앱이 부름)
 def place() -> tuple[Optional[str], str]:
-    """(감시 기능이 열 앱의 자리, 못 넣는 까닭). 소스로 켠 앱이면 (None, "")."""
+    """(감시 기능이 열 앱의 자리, 못 넣거나 못 돌리는 까닭). 소스로 켠 앱이면 (None, "")."""
     from . import swap
     root = swap.app_root()
     if root is None or not (MAC or WIN) or os.getenv("KARLY_HOME"):
         return None, ""
     if MAC and "/AppTranslocation/" in str(root):
         return None, "앱을 응용 프로그램 폴더로 옮기고 다시 켜면 쓸 수 있어요."
+    if MAC and _mac_off():
+        return str(root), "Mac의 시스템 설정에서 꺼져 있어요. 일반 → 로그인 항목에서 켤 수 있어요."
     if WIN:
         import tempfile
         from pathlib import Path
@@ -55,22 +59,23 @@ _over = False                                     # 앱이 끝나는 중: 늦게
 
 def put() -> bool:
     """감시 기능을 넣고 돌림. 이미 제대로 있으면 아무것도 안 바꿈."""
-    root, _ = place()
+    root, why = place()
     with _turn:
         if root is None or _over:
             return False
-        return _mac_put(root) if MAC else _win_put(root)
+        return _mac_put(root, not why) if MAC else _win_put(root)
 
 
 def remove(last: bool = False, everything: bool = False) -> None:
-    """감시 기능을 멈추고 뺌. last는 앱이 끝날 때, everything은 앱을 지울 때(윈도우 작업 관리자가 적어 둔 것까지 지움)."""
+    """감시 기능을 멈추고 뺌. last는 앱이 끝날 때(Mac은 파일을 두고 쉬게만 함), everything은 앱을 지울 때(윈도우 작업 관리자가 적어 둔 것까지 지움)."""
     global _over
     with _turn:
         _over = _over or last
         if os.getenv("KARLY_HOME"):               # 시험용으로 따로 켠 앱은 진짜 것을 건드리지 않음
             return
         if MAC:
-            _mac_remove()
+            if everything or not last or not _mac_rest():
+                _mac_remove()
         elif WIN:
             _win_remove(everything)
 
@@ -92,7 +97,7 @@ def marks() -> list[str]:
     if os.getenv("KARLY_HOME"):
         return []
     if MAC:
-        return [p for p in (_plist(), _script()) if os.path.exists(p)]
+        return [p for p in (_plist(), _script(), *_olds()) if os.path.exists(p)]
     if WIN and _run_value() is not None:
         return ["윈도우를 켤 때 도는 'Karly Music Player' (디스코드 감시)"]
     return []
@@ -104,30 +109,38 @@ def _plist() -> str:
 
 
 def _script() -> str:
-    from . import paths
-    return str(paths.data_dir() / FILE_NAME)       # Mac이 '백그라운드 항목'을 알릴 때 이 파일 이름이 보임. 앱 이름이 바뀌어도 그대로: 바꾸면 Mac이 새 항목으로 보고, 사람이 꺼 둔 것도 다시 켜짐
+    from . import names, paths
+    return str(paths.data_dir() / names.LATIN)     # Mac이 '백그라운드 항목'을 알릴 때와 로그인 항목에 이 파일 이름이 보임. 이름이 바뀌면 한 번 더 알리지만, 사람이 꺼 둔 것은 LABEL이 같으면 꺼진 채로 있음
+
+
+def _olds() -> list[str]:
+    """옛 이름으로 넣었던 스크립트의 자리."""
+    from . import names, paths
+    return [str(paths.data_dir() / n) for n in dict.fromkeys((FILE_NAME, *names.BEFORE)) if n != names.LATIN]
 
 
 SCRIPT = r"""#!/bin/sh
-# Karly Music Player: 디스코드가 켜지면 Karly를 최소화해서 열어요.
-# Karly의 설정에서 끄거나 Karly를 직접 끄면 이 파일도 지워져요.
+# @SHOWN@: 디스코드가 켜지면 앱을 최소화해서 열어요.
+# 앱의 설정에서 끄면 이 파일도 지워져요. 앱을 직접 끄면 다시 열 때까지 쉬어요(rest=1).
+rest=@REST@
 app=@APP@
 plist=@PLIST@
 uid=$(id -u)
 bin="$app/Contents/MacOS/@NAME@"
 discord() { pgrep -U "$uid" -x 'Discord( PTB| Canary)?' >/dev/null 2>&1; }
 karly() { pgrep -U "$uid" -f '/Contents/MacOS/@NAME@' >/dev/null 2>&1; }
+clear() { rm -f "$plist" "$0"; launchctl bootout "gui/$uid/@LABEL@"; exit 0; }
+if [ "$rest" = 1 ]; then
+  [ -x "$bin" ] || clear
+  exit 0
+fi
 seen=0 gone=0 lost=0
 while [ -e "$plist" ]; do
   if [ -x "$bin" ]; then
     lost=0
   else
     lost=$((lost + 1))
-    if [ "$lost" -ge @LOST@ ]; then
-      rm -f "$plist" "$0"
-      launchctl bootout "gui/$uid/@LABEL@"
-      exit 0
-    fi
+    if [ "$lost" -ge @LOST@ ]; then clear; fi
   fi
   if discord; then
     gone=0
@@ -144,10 +157,11 @@ done
 """
 
 
-def script_text(root: str) -> str:
+def script_text(root: str, rest: bool = False) -> str:
     import shlex
+    from .names import NAME
     text = SCRIPT
-    for k, v in {"NAME": FILE_NAME, "LABEL": LABEL, "QUIET": QUIET, "LOST": LOST_N, "GONE": GONE_N, "EVERY": EVERY_S,
+    for k, v in {"SHOWN": NAME, "REST": int(rest), "NAME": FILE_NAME, "LABEL": LABEL, "QUIET": QUIET, "LOST": LOST_N, "GONE": GONE_N, "EVERY": EVERY_S,
                  "PLIST": shlex.quote(_plist()), "APP": shlex.quote(root)}.items():
         text = text.replace(f"@{k}@", str(v))
     return text
@@ -184,15 +198,41 @@ def _save(p: str, data: bytes, mode: int) -> None:
     os.replace(tmp, p)
 
 
-def _mac_put(root: str) -> bool:
+def _mac_off() -> bool:
+    """사람이 Mac의 로그인 항목에서 꺼 두었는지(macOS 13부터, 관리자 권한 없이 물을 수 있음). 알 수 없으면 아닌 것으로."""
+    if not os.path.exists(_plist()):
+        return False
+    try:
+        import Foundation
+        import objc
+        objc.loadBundle("ServiceManagement", {}, bundle_path="/System/Library/Frameworks/ServiceManagement.framework")
+        return objc.lookUpClass("SMAppService").statusForLegacyURL_(Foundation.NSURL.fileURLWithPath_(_plist())) == 2      # requiresApproval
+    except Exception:
+        return False
+
+
+def _drop(files: list[str]) -> None:
+    for p in files:
+        try:
+            os.unlink(p)
+        except OSError:
+            pass
+
+
+def _mac_put(root: str, run: bool = True) -> bool:
+    """run이 False면(사람이 Mac에서 꺼 둠) 파일만 지금 것으로 맞추고 돌리지 않음."""
     me = f"gui/{os.getuid()}"
     files = [(_script(), script_text(root).encode(), 0o755), (_plist(), plist_bytes(), 0o644)]
-    if all(_same(p, d) for p, d, _ in files) and _launchctl("print", f"{me}/{LABEL}") == 0:
+    if run and all(_same(p, d) for p, d, _ in files) and _launchctl("print", f"{me}/{LABEL}") == 0:
+        _drop(_olds())
         return _launchctl("kickstart", f"{me}/{LABEL}") == 0          # 멈춰 있으면 돌리고, 돌고 있으면 그대로
     _launchctl("bootout", f"{me}/{LABEL}")
     for p, d, mode in files:
         if not _same(p, d) or not os.access(p, os.X_OK if mode & 0o100 else os.R_OK):       # 같으면 다시 안 씀: Mac이 새 항목으로 또 알리지 않게
             _save(p, d, mode)
+    _drop(_olds())
+    if not run:
+        return False
     for n in range(5):                            # 방금 멈춘 것이 정리되는 동안은 다시 넣기가 거절될 때가 있음
         if _launchctl("bootstrap", me, _plist()) == 0:
             return True
@@ -200,13 +240,23 @@ def _mac_put(root: str) -> bool:
     return _launchctl("print", f"{me}/{LABEL}") == 0
 
 
+def _mac_rest() -> bool:
+    """멈추고 쉬게 함. 제대로 넣은 것이 없으면(앱이 소스거나 옛 이름의 것) False."""
+    root, _ = place()
+    if root is None or not _same(_plist(), plist_bytes()):
+        return False
+    _launchctl("bootout", f"gui/{os.getuid()}/{LABEL}")
+    try:
+        _save(_script(), script_text(root, rest=True).encode(), 0o755)
+    except OSError:
+        return False                              # 못 적으면 다음에 Mac을 켤 때 감시가 다시 돌므로 다 지움
+    _drop(_olds())
+    return True
+
+
 def _mac_remove() -> None:
     there = marks()
-    for p in there:
-        try:
-            os.unlink(p)
-        except OSError:
-            pass
+    _drop(there)
     if there:
         _launchctl("bootout", f"gui/{os.getuid()}/{LABEL}")
 

@@ -6,7 +6,7 @@ sys.path.insert(0, str(ROOT))
 T = Path(tempfile.mkdtemp()).resolve(); H = T / "집 '하나'"; H.mkdir()
 for n in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"): os.environ[n] = str(H)
 os.environ.pop("KARLY_HOME", None)
-from karly_app import FILE_NAME, autostart as A, cleanup, swap
+from karly_app import FILE_NAME, autostart as A, cleanup, names, swap
 from karly_app.settings import Settings
 
 
@@ -33,13 +33,13 @@ if os.name == "posix":
              "sleep": f'n=$(cat "{st}/n"); echo $((n+1)) > "{st}/n"; sh "{st}/step" $n'}
     for n, body in tools.items(): (F / n).write_text(f"#!/bin/sh\n{body}\n"); (F / n).chmod(0o755)
 
-    def mac(steps, **start):
+    def mac(steps, rest=False, **start):
         """steps: 한 칸마다 할 일. D 디스코드 켬, d 끔, K Karly 켬, k 끔, A 앱 있음, a 없음, . 그대로. 다 쓰면 끝냄."""
         shutil.rmtree(st, ignore_errors=True); st.mkdir(); shutil.rmtree(app, ignore_errors=True)
         do = {"D": f'touch "{st}/discord"', "d": f'rm -f "{st}/discord"', "K": f'touch "{st}/karly"', "k": f'rm -f "{st}/karly"',
               "A": 'chmod +x "$E"', "a": 'chmod -x "$E"', ".": ":"}.items()
         exe.parent.mkdir(parents=True); exe.write_text(""); exe.chmod(0o755)
-        A._save(A._script(), A.script_text(str(app)).encode(), 0o755); A._save(A._plist(), A.plist_bytes(), 0o644)
+        A._save(A._script(), A.script_text(str(app), rest).encode(), 0o755); A._save(A._plist(), A.plist_bytes(), 0o644)
         (st / "n").write_text("0")
         (st / "step").write_text("case $1 in\n" + "".join(f"{i}) {dict(do)[c]};;\n" for i, c in enumerate(steps)) + f'*) rm -f "{A._plist()}";;\nesac\n')
         for k in start: (st / k).touch()
@@ -63,6 +63,12 @@ if os.name == "posix":
     mac("a" + "." * 40 + "A" + "." * 40)
     check("Mac: 바꾸는 동안 3분쯤 없는 것은 견딤", int((st / "n").read_text()) > 80)
 
+    check("Mac: 앱을 직접 끈 뒤 Mac을 다시 켜면 한 번 돌고 바로 끝남. 디스코드가 켜져 있어도 안 열고 파일은 그대로", mac("...", rest=True, discord=1) == [] and (st / "n").read_text() == "0" and Path(A._script()).exists() and Path(A._plist()).exists())
+    def bare(t): exe.unlink(); return t
+    keep, A.script_text = A.script_text, lambda *a, f=A.script_text: bare(f(*a))
+    mac("...", rest=True); A.script_text = keep
+    check("Mac: 쉬는 동안 앱을 버렸으면 Mac을 켤 때 스스로 다 지움", not Path(A._script()).exists() and not Path(A._plist()).exists() and "bootout" in (st / "ctl").read_text())
+
     # ---- Mac: 넣고 빼기. launchctl만 가짜
     ctl, loaded = [], []
     def launchctl(*a):
@@ -80,8 +86,36 @@ if os.name == "posix":
     A.place = lambda: (str(T / "옮긴 앱.app"), "")
     check("Mac: 앱을 옮기면 새 자리로 바꾸고, 켤 때 도는 파일(plist)은 그대로", A.put() and "옮긴 앱" in Path(A._script()).read_text(encoding="utf-8") and os.stat(A._plist()).st_ino == before[1])
     check("Mac: 지우기 목록에 보임", A._plist() in cleanup.targets())
+    check("Mac: 알림에 보이는 파일 이름은 앱의 새 이름", Path(A._script()).name == names.LATIN == "Maru" and Path(A._script()).read_text(encoding="utf-8").splitlines()[1].startswith("# Maru:") and FILE_NAME not in " ".join(plistlib.loads(Path(A._plist()).read_bytes())["ProgramArguments"]))
     A.remove(); check("Mac: 빼면 파일도 없음", not A.marks() and not loaded and not list(Path(A._plist()).parent.iterdir()))
     A.remove(last=True); check("앱이 끝나는 중에는 늦게 온 넣기가 다시 넣지 않음", A.put() is False and not A.marks()); A._over = False
+
+    # 앱을 직접 끄면 쉬기만: 지웠다가 다시 넣으면 Mac이 켤 때마다 알림
+    A.put(); before = os.stat(A._plist()).st_ino, os.stat(A._plist()).st_mtime_ns
+    A.remove(last=True); check("Mac: 앱을 직접 끄면 멈추고 파일은 쉬는 채로 남음", not loaded and "\nrest=1\n" in Path(A._script()).read_text(encoding="utf-8") and len(A.marks()) == 2)
+    A._over = False; check("Mac: 다시 열면 살아나고, 켤 때 도는 파일(plist)은 다시 안 씀", A.put() and loaded and "\nrest=0\n" in Path(A._script()).read_text(encoding="utf-8") and (os.stat(A._plist()).st_ino, os.stat(A._plist()).st_mtime_ns) == before)
+    A.remove(last=True); A._over = False; A.remove(); check("Mac: 쉬는 것도 설정에서 끄면 다 지움", not A.marks())
+    A.put(); A.remove(last=True); A._over = False; A.remove(last=True, everything=True); check("Mac: 쉬는 것도 앱을 지우면 다 지움", not A.marks()); A._over = False
+
+    # 옛 이름(0.2.6까지)에서 새 이름으로
+    old = Path(A._script()).with_name(FILE_NAME)
+    def before_027():
+        """0.2.6이 넣어 둔 것."""
+        A._save(str(old), b"#!/bin/sh\n", 0o755); A._save(A._plist(), A.plist_bytes().replace(A._script().encode(), str(old).encode()), 0o644); loaded[:] = [1]
+    before_027(); check("옛 이름의 것도 지우기 목록에 보임", {A._plist(), str(old)} <= set(cleanup.targets()))
+    check("Mac: 새 버전이 켜지면 새 이름으로 바뀌고 옛 스크립트는 없음", A.put() and loaded and not old.exists() and plistlib.loads(Path(A._plist()).read_bytes())["ProgramArguments"] == [A._script()] and len(A.marks()) == 2)
+    old.write_text("x"); check("Mac: 이미 제대로 도는데 옛 스크립트만 남았으면 그것도 치움", A.put() and not old.exists())
+    A.remove(); before_027(); A.remove(); check("Mac: 바뀌기 전에 빼도 옛 이름의 것이 남지 않음", not A.marks() and not old.exists() and not loaded)
+    before_027(); A.remove(last=True); check("Mac: 새 이름으로 바뀌기 전에 앱이 끝나면 쉬게 두지 않고 다 지움", not A.marks() and not loaded); A._over = False
+    before_027(); A.remove(last=True, everything=True); check("Mac: 바뀌기 전에 앱을 지워도 남는 것이 없음", not A.marks()); A._over = False
+    A.put(); before_027(); check("옛 버전으로 돌아갔다가 다시 와도 새 이름 하나만", A.put() and not old.exists() and len(A.marks()) == 2)
+
+    # 사람이 Mac의 로그인 항목에서 꺼 둠
+    before_027(); A.place = lambda: (str(app), "꺼져 있어요"); ctl.clear()
+    check("Mac에서 꺼 두었으면 이름만 바꾸고 돌리지 않음", A.put() is False and not loaded and "bootstrap" not in ctl and "kickstart" not in ctl and not old.exists() and len(A.marks()) == 2, ctl)
+    ctl.clear(); check("Mac에서 꺼 두었으면 다음에 켜도 안 돌림", A.put() is False and not {"bootstrap", "kickstart"} & set(ctl), ctl)
+    A.remove(last=True); check("Mac에서 꺼 둔 것은 앱을 꺼도 그대로 둠(앱을 다시 켜도 꺼진 채로)", len(A.marks()) == 2); A._over = False
+    A.place = lambda: (str(app), ""); check("Mac에서 다시 켜면 돎", A.put() and loaded); A.remove()
     if sys.platform != "darwin" and shutil.which("bash"):
         A.put(); (F / "security").write_text("#!/bin/sh\n"); (F / "security").chmod(0o755)
         r = subprocess.run(["bash", str(ROOT / "uninstall/uninstall_mac.sh"), "--yes"], env={**os.environ, "PATH": f"{F}:/usr/bin:/bin"}, capture_output=True, text=True)

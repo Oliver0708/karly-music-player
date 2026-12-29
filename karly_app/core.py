@@ -3001,7 +3001,7 @@ class Core:
             if not self.settings.get("discord_start") or not self.access.may_watch:
                 self.autostart.remove()
                 return "끔" if not self.settings.get("discord_start") else "쉼(아직 확인되지 않은 사람)"
-            return "켬" if self.autostart.put() else "넣지 못함"
+            return "켬" if self.autostart.put() else self.autostart.place()[1] or "넣지 못함"
         except Exception as e:
             logging.getLogger("karly").warning("디스코드 감시: %s %s", type(e).__name__, e)
             return "넣지 못함"

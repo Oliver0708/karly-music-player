@@ -2,6 +2,7 @@
   python3 packaging/check_first_mac.py "Karly Music Player.app"
 가장 중요한 것: 전에 쓰던 사람은 무엇을 눌러도 앱, 설정, 플레이리스트가 그대로여야 함."""
 import os
+import plistlib
 import subprocess
 import sys
 import time
@@ -70,8 +71,17 @@ for n, x in mine.items():
     (DATA / n).write_text(x, encoding="utf-8")
 code = run("--first-test", "no")
 check("0.2.1까지 쓰던 사람: 묻지 않고, 앱과 설정과 목록이 그대로", code == 0 and "처음 묻기: False" in log() and APP.exists() and not trashed() and '0.33' in (DATA / "settings.json").read_text() and (DATA / "playlists.json").read_text(encoding="utf-8") == mine["playlists.json"], log())
+# 디스코드 감시가 옛 이름(0.2.6까지)으로 돌고 있을 때도 다 지워야 함
+LABEL, PLIST = "com.karly.player.discord", LIB / "LaunchAgents/com.karly.player.discord.plist"
+(DATA / "access.json").write_text("{}")
+(DATA / NAME).write_text("#!/bin/sh\nwhile :; do sleep 5; done\n")
+(DATA / NAME).chmod(0o755)
+PLIST.parent.mkdir(exist_ok=True)
+PLIST.write_bytes(plistlib.dumps({"Label": LABEL, "ProgramArguments": [str(DATA / NAME)], "RunAtLoad": True}))
+subprocess.run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(PLIST)])
 code = run("--wipe-test")
 check("모두 지우고 닫기: 앱은 휴지통으로, 남는 것이 없음", code == 0 and not APP.exists() and len(trashed()) == 1 and not left(), f"{code} {APP.exists()} {trashed()} {left()} {log()}")
+check("모두 지우고 닫기: 디스코드 감시도 멈춤", subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/{LABEL}"], capture_output=True).returncode != 0 and not subprocess.run(["pgrep", "-f", str(DATA)], capture_output=True).stdout)
 for p in trashed():
     subprocess.run(["rm", "-rf", str(p)])
 print(f"{time.time() - t:.0f}초\nRESULT", "FAIL" if bad else "OK")
