@@ -255,6 +255,27 @@ def drops(w, out: str, core, loop) -> bool:
         time.sleep(0.3)
     say("PASTED " + json.dumps(js("document.getElementById('find-input').value"), ensure_ascii=False))
     say("CLICKS " + json.dumps(js("[PL,[].slice.call(document.querySelectorAll('.toast')).map(function(t){return t.textContent}),S.snap.app.paste]"), ensure_ascii=False))
+    # 지우기 키: 최근에 넣어 둔 네 곡 가운데 펼친 한 곡, 그다음 고른 두 곡. 키는 밖에서 진짜로 누름
+    def recent():
+        core.recent.rows[:] = [{"url": f"https://www.youtube.com/watch?v=karlytest0{i}", "title": f"곡 {i}", "artist": "가수", "duration_ms": 200000, "thumb": "", "at": int(time.time())} for i in range(4)]
+        core.emit("snapshot", core.snapshot())
+    loop.call_soon_threadsafe(recent)
+    js("(MENU.close(),S.pickTab='recent',setView('pick'),0)")
+    rows = "[].slice.call(document.querySelectorAll('#pick-body li.song')).map(function(x){return x.querySelector('.tl-title').textContent})"
+    for name, first in (("OPEN", "0"), ("PICKED", "(document.querySelectorAll('#pick-body li.song')[2].querySelector('.tl-main').dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true})),0)")):
+        time.sleep(2)
+        js("(document.querySelectorAll('#pick-body li.song .tl-title').forEach(function(x,i){x.id='t'+i}),0)")
+        if name == "OPEN":
+            say("KEYROW " + json.dumps(spot("#t1")))
+            time.sleep(5)
+        else:
+            js("(document.getElementById('t1').click(),0)")
+            time.sleep(.5)
+            js(first)
+        time.sleep(1)
+        say(f"KEY {name} " + json.dumps(js(f"[!!S.openRow,S.sel?S.sel.size:0,{rows}.length]")))
+        time.sleep(5)
+        say(f"LEFT {name} " + json.dumps(js(rows), ensure_ascii=False))
     # 채팅을 꺼내고 넣기: 이 컴퓨터의 웹 화면에서도 오른쪽 밖에서 시작하고, 우다다 눌러도 끝이 깨끗한지
     js("(MENU.close(),setView('now'),document.documentElement.dataset.motion='normal',window.PG={level:MO.level()},0)")
     w.run_js("(function(){var a=document.querySelector('.aside'),s=document.getElementById('shell');function seen(){return S.peek==='aside'||S.panels.aside}if(seen()){togglePanel('aside')}"

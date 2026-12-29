@@ -32,14 +32,14 @@ const TOOLS = (() => {
   const list = (rows) => el("ul", {class: "tk-files"}, ...rows), more = (text = "파일 더 넣기") => el("button", {type: "button", class: "tk-more", "data-fk": "more", onclick: pick}, ic("plus"), el("span", {text}));
   const seg = (rows, on, set, extra) => el("div", {class: "seg", role: "group"}, ...rows.map(([v, t]) => btn(t, v === on ? "on" : "", () => { set(v); paint(); }, {"aria-pressed": String(v === on), "data-fk": `s|${v}`})), extra || null);
   const part = (label, small, body) => el("div", {class: "tk-set"}, el("div", {class: "set-label"}, el("span", {text: label}), small ? el("small", {text: small}) : null), body);
-  const say = (bold, text, right, bad) => el("p", {class: `tk-say ${bad ? "bad" : ""}`}, ic(bad ? "warn" : "say"), el("span", {}, bold ? el("b", {text: bold}) : null, text ? ` ${text}` : ""), right || null);
+  const say = (bold, text, right, bad) => el("p", {class: `tk-say ${bad === true ? "bad" : bad || ""}`}, ic(bad ? "warn" : "say"), el("span", {}, bold ? el("b", {text: bold}) : null, text ? ` ${text}` : ""), right || null);
   const put = () => el("div", {class: "tk-drop"}, ic("put"), el("div", {}, el("b", {text: "음악 파일을 여기로 끌어다 놓으세요"}), el("small", {text: "여러 개나 폴더째로도 돼요"})), btn("파일 고르기", "btn", pick, {"data-fk": "pick"}));
   const line = (p) => el("div", {class: "tk-tr"}, el("i", {style: `width:${p}%`}));
   function foot(label, can, {hear = false, tail = ""} = {}) {
     const on = T.hear.state !== "off", full = T.room && !T.room.room, bar = el("div", {class: "tk-foot"}, el("div", {class: "where"}, "저장할 곳: ", el("b", {text: D().where || ""}), " ", btn("바꾸기", "tk-link", place, {"data-fk": "place"})));
     if (hear) bar.append(el("button", {type: "button", class: "btn tk-hear", "data-fk": "hear", disabled: can ? null : "", onclick: calm(() => hearing(T.asking ? !T.want.on : T.hear.state === "off"))}, ic(on ? "still" : "play"), el("span", {text: on ? "그만 듣기" : "들어 보기"})));
     bar.append(btn(label, "btn", calm(start), {"data-fk": "go", disabled: can && !full && !T.busy ? null : ""}));
-    return [full ? say("저장할 곳이 모자라요.", `${sizeText(T.room.need)}쯤 필요한데 ${sizeText(T.room.free)} 남았어요. 다른 곳에 저장해 보세요.${tail}`, null, true) : null, bar];
+    return [full ? say("저장할 곳이 모자라요.", `${sizeText(T.room.need)}쯤 필요한데 ${sizeText(T.room.free)} 남았어요. 다른 곳에 저장해 보세요.${tail}`, null, "bad full") : null, bar];
   }
   // 한 파일만 다루는 도구: 여러 개를 넣었으면 넘겨 가며 고름
   function chosen(f, right) {
@@ -174,11 +174,11 @@ const TOOLS = (() => {
 
   // ---- 하기
   const opts = () => { const f = one(); if (T.at === "convert") return {fmt: T.fmt, q: T.q}; if (T.at === "loud") return {target: T.target}; if (T.at === "tag") return {edits: edits()}; if (!f) return {}; if (T.at === "speed") return {id: f.id, ...T.sp, wet: T.sp.wet / 100}; const c = cutOf(f); return {id: f.id, use: T.use, ring: T.ring, fade: T.fade, a: c?.a, b: c?.b}; };
-  async function start() { if (T.busy) return; T.busy = true; paint(); const r = await go("run", {tool: T.at, opts: opts()}); T.busy = false; if (r.ok) $("main").scrollTop = 0; T.key = ""; paint(); }
+  async function start() { if (T.busy) return; T.busy = true; paint(); const r = await go("run", {tool: T.at, opts: opts()}); T.busy = false; T.key = ""; paint(); if (r.ok) top(); }
   async function pick() { const r = await choose("tools"); if (r.unsupported) return toast("이 창에서는 파일을 고를 수 없어요."); if (r.paths?.length) await add(r.paths); }
   async function add(paths) { const r = await go("add", {files: paths}); if (r.ok) { if (r.message) toast(r.message); if (r.ids?.length) T.id = good().some((f) => f.id === r.ids[0]) ? r.ids[0] : T.id; T.key = ""; paint(); } return r; }
   async function place() { const r = await choose("folder"); if (r.unsupported) return toast("이 창에서는 폴더를 고를 수 없어요."); if (r.paths?.[0]) go("place", {path: r.paths[0]}); }
-  function open(v) { if (T.hear.state !== "off") hearing(false); const j = D().job; if (["done", "stopped"].includes(j?.state) && (v !== j.tool || T.at === j.tool)) go("again"); T.at = v; T.key = ""; T.room = null; paint(); $("main").scrollTop = 0; }
+  function open(v) { if (T.hear.state !== "off") hearing(false); const j = D().job; if (["done", "stopped"].includes(j?.state) && (v !== j.tool || T.at === j.tool)) go("again"); T.at = v; T.key = ""; T.room = null; paint(); top(); }
   // 그 도구를 여는 데 필요한 것을 받아 옴: 파형, 곡 정보, 소리 크기
   async function load() {
     if (S.view !== "tools" || D().job?.state === "run") return; const f = one(); if (T.at === "loud") return D().loud || !good().some((x) => x.lufs === undefined) ? undefined : void call("tools_do", {what: "measure"}); if (!f) return;
@@ -200,12 +200,17 @@ const TOOLS = (() => {
   function pin() { const p = box().querySelector(".tk-pin"), f = one(), c = f && T.cuts[f.id], x = where(); if (x === null || !p || !c || S.view !== "tools") return; p.hidden = false; p.style.left = `${Math.max(0, Math.min(100, (x - c.v0) / (c.v1 - c.v0) * 100))}%`; requestAnimationFrame(pin); }
 
   // ---- 그리기. 모양이 바뀔 때만 새로 그리고, 숫자만 바뀌면 그 자리의 숫자만
+  // 위(파일과 고를 것)만 굴리고 아래 줄은 그대로 둠. 아래 줄에 바탕을 칠하면 화면에 따라 네모가 비쳐서(0.2.6), 칠하지 않고 위의 글이 아래 줄 앞에서 흐려지며 끝나게 함
+  const BODY = el("div", {class: "tk-body"}), top = () => { $("main").scrollTop = BODY.scrollTop = 0; veil(); };
+  function halves(all) { const foot = all.at(-1)?.classList.contains("tk-foot") ? all.pop() : null, full = foot && all.at(-1)?.classList.contains("full") ? all.pop() : null; box().classList.toggle("halves", !!foot); BODY.replaceChildren(...foot ? all : []); return foot ? [BODY, el("div", {class: "tk-end"}, full, foot)] : all; }
+  function veil() { const left = Math.max(0, Math.min(26, Math.round(BODY.scrollHeight - BODY.clientHeight - BODY.scrollTop))) || 0; if (veil.at !== left) { veil.at = left; BODY.style.setProperty("--veil", `${left}px`); BODY.classList.toggle("more", left > 0); } }
+  BODY.addEventListener("scroll", veil, {passive: true}); window.addEventListener("resize", veil); if (window.ResizeObserver) new ResizeObserver(veil).observe(BODY); box().addEventListener("wheel", (e) => { if (!e.ctrlKey && e.target.closest(".tk-end")) BODY.scrollTop += e.deltaY * (e.deltaMode === 1 ? 32 : 1); }, {passive: true});
   function paint() {
     const v = box(); note(); if (!v || S.view !== "tools" || !S.snap?.tools) return; const d = D(), j = d.job || {}, at = tool();
     for (const m of [T.shapes, T.tags, T.cuts, T.edits]) for (const k of Object.keys(m)) if (!d.files.some((f) => f.id === k)) { delete m[k]; T.asks.delete(k); }
     if (j.state === "stopped" && !d.files.some((f) => f.state === "ok") && !T.back) { T.back = true; toast("그만뒀어요."); go("again").then(() => { T.back = false; }); return; }
     const mode = at && at === j.tool && j.state ? j.state : ""; if (G.mode !== mode) { G.mode = mode; G.turned = Date.now(); } if (mode !== "done") T.queued = false; const key = JSON.stringify([at, mode, d.where, d.formats, T.busy, T.hear.state === "off", T.room && !T.room.room, d.files.map((f) => ({...f, pct: 0})), mode ? j.n : 0, !!T.queued]) + (mode ? "" : JSON.stringify([T.id, T.fmt, T.all, T.q, T.use, T.ring, T.fade, T.target, T.sp, T.same, T.more, T.edits[one()?.id]?.cover, Object.keys(T.shapes).map((k) => !!T.shapes[k]), Object.keys(T.tags)]));
-    if (T.key !== key || T.force) { T.key = key; T.force = false; const at0 = $("main").scrollTop; redraw(v, (b) => { b.append(...(mode === "run" ? running(j) : mode ? finished(j) : V[at]()).flat().filter(Boolean)); for (const i of b.querySelectorAll("[data-v]")) i.value = i.dataset.v; }); $("main").scrollTop = at0; }
+    if (T.key !== key || T.force) { T.key = key; T.force = false; const at0 = $("main").scrollTop, at1 = BODY.scrollTop; redraw(v, (b) => { b.append(...halves((mode === "run" ? running(j) : mode ? finished(j) : V[at]()).flat().filter(Boolean))); for (const i of b.querySelectorAll("[data-v]")) i.value = i.dataset.v; }); $("main").scrollTop = at0; BODY.scrollTop = at1; veil(); }
     if (mode === "run") { const p = v.querySelector(".tk-all .tk-tr i"); if (p) p.style.width = `${j.pct}%`; const t = v.querySelector('[data-t="pct"]'); if (t) t.textContent = `${j.pct}%`; for (const f of d.files) if (f.state === "run") { const i = v.querySelector(`[data-f="${f.id}"] i`); if (i) i.style.width = `${f.pct || 0}%`; } }
     else if (!at && j.state === "run") { const t = v.querySelector(".tk-now"); if (t) t.textContent = `${DOING[j.tool]} ${j.pct}%`; }
     look(); if (!mode) load();
