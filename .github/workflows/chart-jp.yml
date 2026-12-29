@@ -1,16 +1,27 @@
-name: chart-jp      # 일본 인기차트: 애플의 목록이 오는지, 고른 곡이 유튜브에서 맞게 찾아지는지 봄. 앱 파일은 만들지 않음
+name: chart-jp      # 일본어 제목의 글씨가 윈도우와 맥에서 어떻게 보이는지. 앱 파일은 만들지 않음
 on: {push: {branches: [chart-jp]}}
 permissions: {contents: read}
 concurrency: {group: chart-jp, cancel-in-progress: true}
 jobs:
-  look:
-    strategy: {fail-fast: false, matrix: {cc: [jp, kr]}}
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    env: {PYTHONUTF8: "1"}
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - shell: bash
+        run: |
+          ls /c/Windows/Fonts | grep -i -E "yugoth|malgun|meiryo|msgothic|noto" || true
+          (python -m http.server 8123 &) ; sleep 2
+          "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --disable-gpu --hide-scrollbars --window-size=1240,640 --virtual-time-budget=8000 --screenshot="$(cygpath -w "$PWD/font.png")" http://127.0.0.1:8123/font.html; sleep 4; ls -la font.png
+      - uses: actions/upload-artifact@v7
+        with: {name: font-win, path: font.png}
+  mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13"}
-      - run: pip install -q aiohttp yt-dlp
-      - run: python look.py ${{ matrix.cc }}
+      - run: pip install -q pywebview && python mac.py; ls -la font.jpg
+      - uses: actions/upload-artifact@v7
+        with: {name: font-mac, path: font.jpg}
