@@ -3,30 +3,6 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  mac:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 14
-    strategy:
-      fail-fast: false
-      matrix: {os: [macos-15-intel, macos-15]}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with: {python-version: "3.13"}
-      - uses: actions/cache/restore@v6
-        with: {path: ff, key: "ffmpeg-${{ matrix.os }}-${{ hashFiles('packaging/build_ffmpeg_mac.sh') }}"}
-      - run: |
-          command -v ffmpeg || [ -d ff ] || brew install ffmpeg
-          export PATH="$PWD/ff:$PATH"
-          python -m pip install -q -r requirements.txt
-          defaults write com.apple.universalaccess reduceMotion -bool false || true
-          H="$PWD/h"; mkdir -p "$H/data"; echo '{"discord_start": false}' > "$H/data/settings.json"
-          KARLY_HOME="$H" python -m karly_app --full-test || true; grep -E "전체 화면|ERROR|Traceback|제목 줄" -A6 "$H/logs/karly.log" || cat "$H/logs/karly.log"
-          python try/ui.py shots 2>&1 | tail -40 || true
-          for f in shots/*.jpg; do echo "@@ $(basename "$f")"; base64 -i "$f" | fold -w 4000; echo "@@ end"; done
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: {name: "shots-${{ matrix.os }}", path: "shots/*.jpg"}
   windows:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -35,16 +11,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13"}
-      - run: choco install ffmpeg -y --no-progress
       - shell: pwsh
         run: |
           python -m pip install -q -r requirements.txt pillow
           powershell -Command "try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }"
-          Set-Content -Encoding ascii a.py "import sys; sys.argv=['karly','--full-test']; from karly_app import main; main.main()"
-          foreach ($own in "true","false") { $env:KARLY_HOME = "$PWD\h$own"; $null = New-Item -Force -ItemType Directory "$env:KARLY_HOME\data"; Set-Content -Encoding ascii "$env:KARLY_HOME\data\settings.json" "{`"discord_start`": false, `"close_to`": `"quit`", `"own_bar`": $own}"
-            $p = Start-Process -PassThru python -ArgumentList "a.py"; if (-not $p.WaitForExit(120000)) { "멈춤"; $p.Kill() }
-            "== 우리 줄 $own"; Get-Content "$env:KARLY_HOME\logs\karly.log" -Encoding UTF8 | Select-String "전체 화면|ERROR|Traceback|제목 줄" -Context 0,6 | Out-String -Width 400 }
-          Remove-Item Env:KARLY_HOME
           python try/ui.py shots 2>&1 | Select-Object -Last 40
       - shell: bash
         run: for f in shots/*.jpg; do echo "@@ $(basename "$f")"; base64 -w 4000 "$f"; echo "@@ end"; done
