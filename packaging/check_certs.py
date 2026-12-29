@@ -103,9 +103,9 @@ def main():
         for title, box in (("백신이 옛 방법으로 싼 https", lambda: Shield("loose")), ("백신이 요즘 방법으로 싼 https", lambda: Shield("neat")), ("루트가 없는 윈도우", Bare)):
             with box() as b:
                 said, log = app(exe, title)
-                ff = next(Path(exe).parent.rglob("ffmpeg.exe")); r = subprocess.run([str(ff), "-hide_banner", "-i", "https://api.github.com/zen"], capture_output=True, text=True, errors="replace", timeout=40).stderr
-                if box is not Bare: check(f"{title}: ffmpeg도 https를 엶(음악이 아니라는 말까지 감)", "Invalid data" in r, r)
-                else: print("   ffmpeg(윈도우의 목록만 봄. 아직 안 고침):", "열림" if "Invalid data" in r else "막힘", flush=True)
+                ff = next(Path(exe).parent.rglob("ffmpeg.exe")); r = subprocess.run([str(ff), "-hide_banner", "-i", "https://api.github.com/zen"], capture_output=True, text=True, errors="replace", timeout=40).stderr; opened = "Invalid data" in r or "Input #0" in r      # 그 주소는 부를 때마다 다른 글을 줘서, 가끔 글을 그림으로 잘못 봄. 그래도 연 것임
+                if box is not Bare: check(f"{title}: ffmpeg도 https를 엶(음악이 아니라는 말까지 감)", opened, r)
+                else: print("   ffmpeg(윈도우의 목록만 봄. 아직 안 고침):", "열림" if opened else "막힘", flush=True)
             stuck = log.count("Certificate")
             if isinstance(b, Shield):
                 if title.startswith("백신이 옛") and not good: check(f"{title}: 옛 앱은 두 곳 다 막힘", stuck >= 2 and "인터넷을 확인하고" in said, log)
