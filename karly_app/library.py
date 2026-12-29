@@ -116,6 +116,29 @@ class PCLists:
             self._save()
         return len(put), len(songs) - len(new), len(new) - len(put)
 
+    def take_out(self, songs: list[dict], pl: str = "") -> list[tuple[int, dict]]:
+        """여러 곡을 즐겨찾기나 플레이리스트에서 뺌. 저장은 한 번. 뺀 곡과 있던 자리를 돌려줌(put_back으로 되돌림)."""
+        have = self._get(pl)["songs"] if pl else self.favorites
+        gone = [(i, x) for i, x in enumerate(have) if any(same(x, s) for s in songs)]
+        if gone:
+            have[:] = [x for x in have if not any(x is g for _, g in gone)]
+            self._save()
+        return gone
+
+    def put_back(self, gone: list[tuple[int, dict]], pl: str = "") -> int:
+        """take_out으로 뺀 곡을 있던 자리에. 그사이 다시 담은 곡은 그대로 두고, 자리가 없으면 못 넣음. 못 넣은 수를 돌려줌."""
+        have, left = self._get(pl)["songs"] if pl else self.favorites, 0
+        now = list(have)
+        for i, s in gone:
+            if any(same(x, s) for x in now):
+                continue
+            if len(have) >= (PC_SONGS if pl else KEEP_FAVS):
+                left += 1
+            else:
+                have.insert(min(i, len(have)), s)
+        self._save()
+        return left
+
     def act(self, op: str, d: dict) -> Optional[str]:
         """고치고 저장. 안 되는 까닭은 ValueError. 만든 플레이리스트의 번호를 돌려줌."""
         song = clean_song(d.get("song") or {})

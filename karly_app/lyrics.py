@@ -4,6 +4,7 @@
 
 LRCLIB의 시간은 음반에 실린 노래의 시간입니다. 뮤직비디오는 앞이나 가운데에 이야기가 끼어 있기도 해서, 음악이 아닌 구간(sponsor)을
 알면 그만큼 뒤로 옮겨 '영상 안의 시간'으로 바꿉니다. 그래서 그 구간을 건너뛰든 안 건너뛰든 맞습니다.
+모르면 글부터 시간 없이 보이고, 같은 노래의 음원을 유튜브에서 찾아 두 소리를 견줘(fit) 시간을 옮깁니다(by_sound). 확실하지 않으면 글만 둡니다.
 
 같은 제목과 길이로 한국어판과 일본어판이 같이 올라와 있는 노래가 많아서, 어느 말로 부른 것인지도 봅니다(wanted, pick).
 """
@@ -11,27 +12,33 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
+from dataclasses import replace
 from pathlib import Path
 from typing import Optional
 
-from . import paths
+from . import fit, media, paths, search as songs
 from .media import Track, video_id
 from .net import get_json
 from .timeline import Timeline, clean_skips
-from .titles import channel_artist, clean, guesses, joined, key, outside
+from .titles import channel_artist, clean, guesses, inside, joined, key, outside
 
+log = logging.getLogger("karly.lyrics")
 API = "https://lrclib.net/api/"
 KEEP_SONGS = 200
 MISS_S = 86400                      # 못 찾은 곡은 하루 뒤에 다시 물어봄
 NEAR_MS, FAR_MS = 3000, 8000      # 길이 차이: 이 안이면 같은 녹음, 이 밖이면 다른 판(라이브, 편집본)
 SYNC_KEEP, SYNC_MAX_MS = 500, 60_000
-FOUND_BY = 3                        # 찾는 방법이 바뀔 때마다 올림. 말이 안 맞아 보이는 옛 캐시와 못 찾았던 곡만 다시 찾음
+FOUND_BY = 4                        # 찾는 방법이 바뀔 때마다 올림. 말이 안 맞아 보이는 옛 캐시와 못 찾았던 곡만 다시 찾음
 MORE_TRIES = 4                      # 아무것도 못 찾았을 때 더 물어보는 수
+UNFIT_S = 30 * 86400                # 소리를 견줘 봤는데 모르겠던 곡은 한 달 뒤에 다시
+FIT_REST_S = 1800                   # 유튜브나 인터넷 때문에 못 견준 곡은 이만큼 뒤에 다시
 _TIME = re.compile(r"\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]")
 
 
@@ -113,6 +120,7 @@ def straighter(r: dict, pool: list, t: Track, cut_ms: int) -> dict:
 
 # -------------------------------------------------------------------- 어느 말로 부른 노래인지
 _KANA, _HANGUL, _HAN = r"[\u3041-\u3096\u30a1-\u30fa]", r"[\uac00-\ud7a3\u3131-\u318e]", r"[\u3400-\u4dbf\u4e00-\u9fff]"
+_CJK = "\u3041-\u30fa\u3400-\u4dbf\u4e00-\u9fff"
 _WORDS = re.compile(r"[a-z']+")
 _ENGLISH = set("the you and i i'm it it's my me to a in of on that your we be don't is for with all so no this like know what just".split())
 _VER = r"(?:\W*(?:ver|version|edition|판|버전|バージョン)\b|\s*(?:版|버전))"
@@ -200,6 +208,46 @@ def words_of(r: dict, kind: str) -> str:
     return "" if kind == "plainLyrics" and r.get("syncedLyrics") else str(r.get(kind) or "")
 
 
+def same_who(who: str, whole: str, artist: str, t: Track) -> bool:
+    return bool(who) and (who in whole or any(w and (w in who or who in w) for w in (key(artist), key(channel_artist(t.artist)))))
+
+
+# -------------------------------------------------------------------- 길이가 다른 영상 (뮤직비디오)
+_OTHER = re.compile(r"메들리|medley|노래\s*모음|파트\s*모음|하이라이트|highlight|preview|미리\s*듣기|개사|parody|패러디|speed\s*up|배속|mashup|매시업|\bacoustic\b|어쿠스틱", re.I)
+_KIND = re.compile(r"\bver\b|version|버전|버젼|\bedit\b", re.I)      # 영상 제목에 있으면 괜찮고(드라마 버전 뮤비), 가사 쪽에만 있으면 다른 판
+SUNG = {"live", "라이브"}             # 글은 같지만 소리는 다름: 글만 보임
+
+
+def odd_words(text: str) -> set[str]:
+    """원곡 그대로가 아닐 때 붙는 말: 커버, 리믹스, 반주, 모음, 어떤 버전."""
+    low = joined(text).casefold()
+    return {w for w in songs.NOT_ORIGINAL if songs._has(low, w)} | {m[0].casefold() for m in _OTHER.finditer(low)}
+
+
+def names_of(name: str) -> set[str]:
+    """곡 이름 하나를 견줄 모양들: 'Hug Me (안아줘)' → 그대로, 괄호 밖, 괄호 안."""
+    parts = (name, clean(name), outside(name), clean(outside(name)), inside(name), clean(inside(name)))
+    return {k for k in map(key, parts) if len(k) >= 2 or k and k == key(name)}
+
+
+def longer(rows: list, t: Track, tries: list) -> tuple[list[dict], bool]:
+    """가수와 제목이 똑같은데 길이만 다른 가사. 제목이 조금 다른 것, 다른 판(라이브, 반주), 영상보다 한참 긴 것은 뺌.
+    둘째는 소리를 견줘 볼 만한지: 가수가 다르게 적힌 것(바이브와 VIBE)까지 쳐서 시간 붙은 가사가 하나라도 있는지."""
+    if not 60_000 <= t.duration_ms <= fit.MAX_MS or odd_words(t.title) - SUNG:
+        return [], False
+    whole, mine = key(t.title) + key(t.artist) + key(t.album), odd_words(t.title)
+    names = set().union(*(names_of(n) for _, n in tries))
+    kind, out, timed = bool(_KIND.search(t.title)), [], False
+    for r in rows:
+        name, sec = str(r.get("trackName") or r.get("name") or ""), r.get("duration")
+        if (isinstance(sec, (int, float)) and 60 <= sec <= t.duration_ms / 1000 * 1.5 and names_of(name) & names and not odd_words(name) - mine
+                and (kind or not _KIND.search(name))):
+            timed = timed or bool(r.get("syncedLyrics"))
+            if same_who(key(r.get("artistName") or ""), whole, tries[0][0], t):
+                out.append(r)
+    return out, timed and not mine
+
+
 def rated(rows, t: Track, artist: str, title: str, cut_ms: int = 0, kind: str = "syncedLyrics") -> list[tuple]:
     """찾은 것 가운데 제목과 가수가 맞고 길이가 비슷한, 시간 붙은 가사만(엉뚱한 가사보다는 없는 게 나음). (점수, 길이 차이, 가사, 말, 가수도 맞는지)"""
     whole = key(t.title) + key(t.artist) + key(t.album)
@@ -211,7 +259,7 @@ def rated(rows, t: Track, artist: str, title: str, cut_ms: int = 0, kind: str = 
         want = key(title)
         if not name or not (name in whole or (want and want in name)):
             continue
-        near_who = bool(who) and (who in whole or any(w and (w in who or who in w) for w in (key(artist), key(channel_artist(t.artist)))))
+        near_who = same_who(who, whole, artist, t)
         diff = miss(r, t, cut_ms)[0]
         if diff > (FAR_MS if near_who else NEAR_MS):
             continue
@@ -247,6 +295,9 @@ def more_tries(title: str, t: Track, asked: list) -> list[tuple]:
     halves = [p.strip() for p in clean(title).split(" / ")]
     if len(halves) == 2 and " - " not in title:
         add(*halves)
+    glued = [p.strip() for p in re.sub(rf"[{_CJK}]+", " ", clean(title)).split("-")]
+    if len(glued) == 2 and " " in "".join(glued) and " - " not in title and re.search(r"[A-Za-z]", glued[0]):      # 'Taylor Swift-Blank Space 中文字幕'
+        add(*glued)
     add(who, name)                                  # 그림 글자를 뺀 이름
     for part in (lambda s: " ".join(re.findall(rf"(?:{_HANGUL}[\d\s]*)+", s)), lambda s: " ".join(re.findall(r"[A-Za-z][\w'’.&-]*", s))):
         a, n = part(who), part(name)
@@ -265,8 +316,9 @@ def sure_of(rows: list[tuple], t: Track, title: str) -> list[tuple]:
     return [c for c in rows if c[4]] or (close if alone else [])
 
 
-def abroad(t: Track, artist: str, title: str, cut_ms: int = 0) -> Optional[dict]:
-    """한국 노래가 영어 제목으로만 올라와 있을 때(벚꽃 엔딩 → Cherry Blossom Ending): 애플에서 길이가 같은 곡의 영어 이름을 알아내 한 번 더. 이름과 가수가 똑같고, 길이가 가깝고, 한국어 가사일 때만."""
+def abroad(t: Track, artist: str, title: str, cut_ms: int = 0, far: Optional[list] = None) -> Optional[dict]:
+    """far: 길이가 같은 곡이 없으면 첫 곡의 이름으로 물어, 한국어 가사가 있기만 하면 여기 넣음(그 곡이 맞는지는 소리로 봄).
+    한국 노래가 영어 제목으로만 올라와 있을 때(벚꽃 엔딩 → Cherry Blossom Ending): 애플에서 길이가 같은 곡의 영어 이름을 알아내 한 번 더. 이름과 가수가 똑같고, 길이가 가깝고, 한국어 가사일 때만."""
     if not t.duration_ms or not re.search(_HANGUL, title):
         return None
     try:
@@ -279,10 +331,18 @@ def abroad(t: Track, artist: str, title: str, cut_ms: int = 0) -> Optional[dict]
             who, name = str(x.get("artistName") or ""), str(x.get("trackName") or "")
             if key(who) and key(name) and not re.search(_HANGUL, name) and (who, name) not in names:
                 names.append((who, name))
+    loose = not names and far is not None and next((x for x in rows if isinstance(x, dict) and key(str(x.get("artistName") or "")) and key(str(x.get("trackName") or ""))
+                                                    and 60_000 <= (x.get("trackTimeMillis") or 0) <= t.duration_ms * 1.5), None) if isinstance(rows, list) else None
+    if loose:
+        names = [(str(loose["artistName"]), str(loose["trackName"]))]
     for who, name in names[:2]:
         try:
             rows = get_json(API + "search?" + urllib.parse.urlencode({"track_name": name, "artist_name": who}))
         except (OSError, ValueError):
+            return None
+        if loose:
+            far += [x for x in rows if isinstance(x, dict) and key(x.get("trackName") or "") == key(name) and key(x.get("artistName") or "") == key(who)
+                    and tongue(_TIME.sub(" ", str(x.get("syncedLyrics") or ""))) == "ko"] if isinstance(rows, list) else []
             return None
         ok = [x for x in rows if isinstance(x, dict) and key(x.get("trackName") or "") == key(name) and key(x.get("artistName") or "") == key(who) and miss(x, t, cut_ms)[0] <= NEAR_MS
               and parse(str(x.get("syncedLyrics") or "")) and tongue(_TIME.sub(" ", x["syncedLyrics"])) == "ko"] if isinstance(rows, list) else []
@@ -291,8 +351,10 @@ def abroad(t: Track, artist: str, title: str, cut_ms: int = 0) -> Optional[dict]
     return None
 
 
-def look(t: Track, cuts: list = ()) -> tuple[list[list], int, bool, list[str], bool]:
-    """search에 더해, 시간 붙은 가사가 없을 때만 볼 것 둘: 시간 없는 가사의 줄, 연주곡인지. 같은 답에 들어 있어 더 묻지 않음."""
+def look(t: Track, cuts: list = (), heard: Optional[dict] = None) -> tuple[list[list], int, bool, list[str], bool, bool]:
+    """search에 더해, 시간 붙은 가사가 없을 때만 볼 것 둘: 시간 없는 가사의 줄, 연주곡인지. 같은 답에 들어 있어 더 묻지 않음.
+    마지막은 소리를 견줘 볼 만한지(by_sound): 길이만 다른 가사가 있거나, 찾은 가사의 길이가 조금 달라 시간이 의심스러울 때.
+    heard: 물어본 답을 적어 두는 곳. 여기 있는 것은 다시 묻지 않음."""
     cut_ms = sum(b - a for a, b in cuts)
     plain = t.title
     for mark in _MARK.values():                     # '… 일본어 버전'은 떼고 물음: 가사 쪽 이름에는 없을 때가 많음. 어느 판인지는 pick이 가림
@@ -302,11 +364,14 @@ def look(t: Track, cuts: list = ()) -> tuple[list[list], int, bool, list[str], b
         ask.append((ask[0][0], ask[0][1], {"q": f"{ask[0][0]} {ask[0][1]}".strip()}))
     spare: dict = {"plainLyrics": {}, "instrumental": {}}    # 가수까지 맞는 것만: 시간으로 확인할 수 없으니 더 까다롭게
     pool: dict = {}                                 # 답을 모아 둠: 처음 답에 일본어판만 있어도 다음 답의 한국어판을 놓치지 않게
-    r, whole = None, True
+    r, whole, every, first = None, True, {}, [(a, n) for a, n, q in ask if "q" not in q]
     more = len(ask)
     for i, (artist, title, q) in enumerate(ask):    # 뒤에 more_tries가 붙을 수 있음
         try:
-            rows = get_json(API + "search?" + urllib.parse.urlencode(q))
+            url = API + "search?" + urllib.parse.urlencode(q)
+            rows = heard[url] if heard is not None and url in heard else get_json(url)
+            if heard is not None:
+                heard[url] = rows
         except OSError as e:
             if isinstance(e, urllib.error.HTTPError) and e.code == 404:
                 continue
@@ -314,6 +379,7 @@ def look(t: Track, cuts: list = ()) -> tuple[list[list], int, bool, list[str], b
                 raise
             whole = False
             break
+        every.update({x.get("id") or (i, n): x for n, x in enumerate(rows) if isinstance(x, dict)} if isinstance(rows, list) else {})
         near = rated(rows, t, artist, title, cut_ms)
         for c in near if i < more else sure_of(near, t, title):
             if parse(c[2]["syncedLyrics"]):
@@ -328,14 +394,67 @@ def look(t: Track, cuts: list = ()) -> tuple[list[list], int, bool, list[str], b
             break
         if i == more - 1 and not r and not any(spare.values()):
             ask += more_tries(plain, t, ask)
+    far, unsure = ([], False) if r or not first else longer(list(every.values()), t, first)
     if not r and ask and whole:
-        r = abroad(t, ask[0][0], ask[0][1], cut_ms)
+        named: list = []
+        r = abroad(t, ask[0][0], ask[0][1], cut_ms, named if not far and not odd_words(t.title) and 60_000 <= t.duration_ms <= fit.MAX_MS else None)
+        unsure = unsure or bool(named)
     if not r:
         text = pick(list(spare["plainLyrics"].values()), t)[0]
         plain = plain_lines(text["plainLyrics"]) if text else []
-        return [], 0, whole, plain, bool(spare["instrumental"]) and not plain
-    lines, moved = placed(straighter(r, list(pool.values()), t, cut_ms), t, cuts)
-    return lines, moved, whole, [], False
+        if not plain and far:                       # 길이가 다른 영상: 시간은 모르지만 글은 같은 노래의 것
+            text = pick([(miss(x, t, cut_ms)[0], miss(x, t, cut_ms)[0], x, tongue(_TIME.sub(" ", words)), True) for x in far if (words := str(x.get("plainLyrics") or x.get("syncedLyrics") or ""))], t)[0]
+            plain = plain_lines(text.get("plainLyrics") or text.get("syncedLyrics")) if text else []
+        return [], 0, whole, plain, bool(spare["instrumental"]) and not plain, unsure
+    r = straighter(r, list(pool.values()), t, cut_ms)
+    lines, moved = placed(r, t, cuts)
+    return lines, moved, whole, [], False, bool(t.duration_ms and miss(r, t, cut_ms)[0] > NEAR_MS) and not odd_words(t.title)
+
+
+def originals(t: Track) -> list[str]:
+    """같은 노래의 음원으로 보이는 유튜브 주소 둘까지: 유튜브 뮤직의 '노래' 가운데 이름이 이 제목에 들어 있는 것."""
+    who, name = (guesses(t.title, t.artist) or [("", "")])[0]
+    whole, mine, out = key(t.title), odd_words(t.title), []
+    if not key(name):
+        return []
+    for e in songs.flat("https://music.youtube.com/search?q=" + urllib.parse.quote(f"{who} {name}".strip()[:150]) + "#songs", 5, extractor_retries=1):
+        title = str(e.get("title") or "")
+        if e["id"] != video_id(t.page_url) and not odd_words(title) - mine and (not _KIND.search(title) or _KIND.search(t.title)) and any(k in whole for k in names_of(title)):
+            out.append(f"https://www.youtube.com/watch?v={e['id']}")
+    return out[:2]
+
+
+def by_sound(t: Track, heard: Optional[dict] = None, stop: Optional[threading.Event] = None) -> Optional[list]:
+    """음원의 가사를 이 영상의 시간으로. 음원 길이에 맞는 가사를 찾고, 두 소리를 견줘 옮김. 확실하지 않으면 None, 인터넷이 안 되면 예외."""
+    off = lambda: stop is not None and stop.is_set()
+    mine = None
+    for url in originals(t):
+        if off():
+            return None
+        song, lines = media.from_web(url, False), []
+        for title, artist in ((t.title, t.artist), (song.title, song.artist)):      # 이 제목으로, 없으면 음원에 적힌 이름으로
+            lines, _, _, _, _, loose = look(Track(title, artist, t.album, song.duration_ms, kind="web", page_url=url), (), heard)
+            if lines and not loose or off():
+                break
+            lines = []
+        if not lines or off():                      # 그 음원의 가사도 없음
+            continue
+        if mine is None:
+            own = media.get_ready(replace(t))
+            sound = fit.pcm(own, stop)
+            if sound is None:
+                raise OSError("영상의 소리를 다 못 읽음")
+            mine = fit.marks(sound)
+        sound = fit.pcm(media.get_ready(song), stop)
+        if off():
+            return None
+        if sound is None:
+            raise OSError("음원의 소리를 다 못 읽음")
+        got = fit.fit(lines, fit.marks(sound), mine)
+        log.info("가사 시간 맞추기: %s", f"{len(got)}줄, 첫 줄이 {(got[0][0] - lines[0][0]) / 1000:+.1f}초" if got else "두 소리가 달라서 모름")
+        if got:
+            return got
+    return None
 
 
 def placed(r: dict, t: Track, cuts: list = ()) -> tuple[list[list], int]:
@@ -384,6 +503,8 @@ class LyricStore:
         self.sync: dict[str, int] = {}
         self.picks_file: Path = paths.data_dir() / "lyric_picks.json"      # 직접 고른 가사의 번호. 가사의 글은 캐시에만
         self.picks: dict[str, int] = {}
+        self._heard: tuple = ("", {})               # 마지막에 물어본 곡의 답: 소리를 견줄 때 또 묻지 않게
+        self._rest: dict[str, float] = {}           # 인터넷 때문에 못 견준 곡 → 다시 해 볼 때
         try:
             self.picks = {str(k): int(v) for k, v in json.loads(self.picks_file.read_text(encoding="utf-8")).items()}
         except (OSError, ValueError, TypeError, AttributeError):
@@ -407,7 +528,7 @@ class LyricStore:
         want = None if cuts is None else [list(c) for c in clean_skips(cuts, t.duration_ms)]
         try:
             old = json.loads(p.read_text(encoding="utf-8"))
-            same = want is None or old.get("cuts", []) == want      # 0.1.6까지 저장한 것에는 cuts가 없음: 구간이 없는 곡이면 그대로 맞음
+            same = want is None or bool(old.get("fit")) or old.get("cuts", []) == want      # 0.1.6까지 저장한 것에는 cuts가 없음: 구간이 없는 곡이면 그대로 맞음
             kept = (old["lines"], int(old.get("cut_ms", 0)), [str(x)[:300] for x in old.get("plain") or []][:500], old.get("instrumental") is True)
             fresh = time.time() - old["at"] < MISS_S and "plain" in old and old.get("by", 1) >= FOUND_BY and not again      # 0.1.10까지 저장한 '없음'에는 plain이 없음: 한 번만 다시
             if same and (old["lines"] or fresh):
@@ -418,18 +539,57 @@ class LyricStore:
             else:
                 kept = None
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
-            kept = None
+            kept, old = None, {}
+        unfit = old.get("unfit") if isinstance(old, dict) and isinstance(old.get("unfit"), int) and time.time() - old["unfit"] < UNFIT_S and not again else 0
+        self._heard = (song_key(t), {})
         try:
-            lines, cut_ms, whole, plain, instrumental = look(t, want or [])
+            lines, cut_ms, whole, plain, instrumental, far = look(t, want or [], self._heard[1])
         except (OSError, ValueError):
             if kept is None or again:
                 raise
             return kept                                              # 지금은 물어볼 수 없음: 있던 것을 보이고 다음에 다시
         if kept and kept[0] and bent(kept[0]) and lines != kept[0] and self.offset(t, kept[1]):
             self.set_offset(t, 0, kept[1])                           # 어긋난 가사에 손으로 맞춰 둔 값이 바른 가사에 더해지지 않게
-        self._keep(p, {"at": int(time.time()), "lines": lines, "cuts": want or [], "cut_ms": cut_ms, "by": FOUND_BY if whole else 1,
+        self._keep(p, {"at": int(time.time()), "lines": lines, "cuts": want or [], "cut_ms": cut_ms, "by": FOUND_BY if whole else 1, **({"unfit": unfit} if far and unfit else {"far": True} if far else {}),
                        **({} if lines else {"plain": plain, "instrumental": instrumental})})
         return lines, cut_ms, plain, instrumental
+
+    # ---- 소리를 견줘 시간 맞추기
+    def _saved(self, t: Track) -> dict:
+        try:
+            d = json.loads((self.dir / f"{song_key(t)}.json").read_text(encoding="utf-8"))
+            return d if isinstance(d, dict) and song_key(t) not in self.picks else {}
+        except (OSError, ValueError):
+            return {}
+
+    def fit_state(self, t: Track) -> str:
+        """want: 소리를 견줘 볼 곡, unfit: 견줘 봤는데 모르겠던 곡, 그 밖은 빈 글."""
+        d = self._saved(t)
+        if t.kind != "web" or not video_id(t.page_url) or t.duration_ms > fit.MAX_MS:
+            return ""
+        return "want" if d.get("far") is True and time.monotonic() >= self._rest.get(song_key(t), 0) else "unfit" if d.get("unfit") else ""
+
+    def fit(self, t: Track, stop: Optional[threading.Event] = None) -> bool:
+        """시간을 맞춰 저장함. 화면에 보일 것이 달라졌으면 True. 몇 초 걸리므로 작업 스레드에서, 곡이 나오기 시작한 뒤에 부름."""
+        name = song_key(t)
+        if self.fit_state(t) != "want":
+            return False
+        try:
+            lines = by_sound(t, self._heard[1] if self._heard[0] == name else {}, stop)
+        except Exception as e:                      # 유튜브나 인터넷이 안 됨: 보이던 것 그대로 두고 나중에
+            log.info("가사 시간을 못 맞춤: %s", type(e).__name__)
+            self._rest[name] = time.monotonic() + FIT_REST_S
+            return False
+        d = self._saved(t)                          # 그사이 직접 고르거나 다시 찾았으면 그것이 먼저
+        if stop is not None and stop.is_set() or d.pop("far", None) is not True:
+            return False
+        if lines:
+            d.update({"cut_ms": lines[0][0] - (d["lines"][0][0] if d.get("lines") else 0) or 1, "lines": lines, "fit": 1})
+            d.pop("plain", None), d.pop("instrumental", None)
+        else:
+            d["unfit"] = int(time.time())
+        self._keep(self.dir / f"{name}.json", d)
+        return True
 
     def _keep(self, p: Path, data: dict) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)

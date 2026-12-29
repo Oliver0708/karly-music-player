@@ -91,6 +91,7 @@ DEFAULTS: dict[str, Any] = {
     "up_look": "cards",        # 재생 화면의 다음 곡: cards(두 줄 카드) | list(한 줄에 한 곡)
     "share_way": "room",       # 음악 공유 창에서 마지막에 고른 것: link(링크 복사) | room(통화방에서) | pick(고른 사람하고만)
     "recent_view": "list",     # 음악 고르기의 최근: list(날짜별 목록) | covers(앨범커버)
+    "pick_cards": "",          # 음악 고르기에서 카드로 볼 나머지 자리들(쉼표로): fav, pl(플레이리스트들), pl_in(그 안의 곡), today, genre, genre_in, chart. 안 적힌 자리는 목록
     "own_bar": True,           # 맨 위 줄(이름, 최소화·최대화·닫기)을 앱의 색으로 그리기(frame.py)
     "bar_look": "",            # 그 줄의 색 "#바탕 #글씨". 화면이 알려 준 마지막 것
     "sing": {},                # 노래방에서 고른 것: 마이크, 소리 조절, 듣는 곳마다의 종류와 늦는 정도, 가사를 맞춘 노래방 버전(sing.py)

@@ -1,9 +1,20 @@
-name: lyrics-length      # 진짜 LRCLIB과 유튜브 검색으로 가사가 왜 빠지는지 잼. 앱 파일은 만들지 않음
+name: lyrics-length      # 진짜 LRCLIB, 유튜브 검색 목록, 애플 미리듣기로 고친 가사 찾기를 봄. 앱 파일은 만들지 않음
 on: {push: {branches: [lyrics-length]}}
 permissions: {contents: read}
 jobs:
   look:
-    strategy: {fail-fast: false, matrix: {n: [0, 1, 2, 3]}}
+    strategy: {fail-fast: false, matrix: {n: [0, 1, 2, 3, 4]}}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: pip install -q aiohttp yt-dlp numpy
+      - run: python after.py ${{ matrix.n }} 5
+  ears:
+    strategy: {fail-fast: false, matrix: {n: [0, 1]}}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env: {PYTHONUTF8: "1"}
@@ -11,5 +22,4 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13"}
-      - run: pip install -q aiohttp yt-dlp
-      - run: python look2.py ${{ matrix.n }} 4
+      - run: pip install -q aiohttp yt-dlp numpy && (command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg > /dev/null)) && python ears.py ${{ matrix.n }} 2
