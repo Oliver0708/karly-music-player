@@ -46,6 +46,7 @@ class UIServer:
                  on_wipe: Optional[Callable[[], None]] = None, save_as: Optional[Callable[[str], str]] = None):
         self.core = core
         self.pick = pick                    # 파일·폴더 고르기 창 (앱 창이 있을 때)
+        self._picking = False
         self.save_as = save_as              # 저장할 자리 고르기 창: 파일 이름 → 고른 경로(그만두면 빈 글)
         self.on_wipe = on_wipe
         self.key = secrets.token_urlsafe(24)
@@ -233,7 +234,13 @@ class UIServer:
             if method == "pick":
                 if not self.pick:
                     return web.json_response({"ok": False, "unsupported": True})
-                res = await asyncio.get_running_loop().run_in_executor(None, self.pick, str(args.get("what", "files")))
+                if self._picking:                             # 고르는 창은 한 번에 하나만
+                    return web.json_response({"ok": True, "paths": []})
+                self._picking = True
+                try:
+                    res = await asyncio.get_running_loop().run_in_executor(None, self.pick, str(args.get("what", "files")))
+                finally:
+                    self._picking = False
                 return web.json_response({"ok": True, "paths": res or []})
             if method == "image_name":
                 return web.json_response({"name": self.core.image_name(str(args.get("url", "")))})

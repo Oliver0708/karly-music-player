@@ -697,6 +697,7 @@ class Tools:
         self.job: dict = {}                              # {"tool", "state": run | done | stopped, "n", "of", "pct"}
         self._stop: Optional[threading.Event] = None
         self._hear: Optional[threading.Event] = None
+        self._shown = 0.0                                   # 폴더 창을 다시 열 수 있는 때
         self._held = None                                # 들어 보느라 잠깐 멈춰 둔 곡
         self._told = 0.0
         self._loud_task: Optional[asyncio.Task] = None
@@ -1072,6 +1073,9 @@ class Tools:
 
     def show(self) -> dict:
         """저장한 폴더를 열어 보임. 파일이 하나면 그 파일을 골라서."""
+        if time.monotonic() < self._shown:                  # 우다다 눌러도 창은 하나만
+            return {"ok": True}
+        self._shown = time.monotonic() + 1.5
         got, w = self._outs(), self.folder()
         w = Path(got[0]).parent if got else w
         try:

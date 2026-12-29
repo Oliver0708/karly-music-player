@@ -15,6 +15,8 @@ const TOOLS = (() => {
   const go = async (what, args = {}) => { const r = await call("tools_do", {what, ...args}); if (r.ok === false && r.message) toast(r.message, "", null, "tools"); return r; };
   const D = () => S.snap?.tools || {files: [], job: {}, formats: []}, files = () => D().files, good = () => files().filter((f) => !f.error && !f.look), box = () => $("view-tools");
   const ic = (n, c = "") => { const s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); s.setAttribute("class", `ic ${c}`.trim()); for (const [k, d] of Object.entries(IC[n])) { const g = document.createElementNS(NS, "g"), p = document.createElementNS(NS, "path"); g.setAttribute("class", k); p.setAttribute("d", d); g.append(p); s.append(g); } return s; };
+  // 바꾸기를 우다다 누르면 그 자리가 그만두기가 되고, 끝나면 폴더 열기가 됨: 아래 버튼이 바뀐 바로 뒤에 이어진 누름은 새 버튼의 것으로 안 침
+  const G = {mode: "", turned: 0, hit: 0}, calm = (fn) => () => { const now = Date.now(), soon_ = G.turned && now - Math.max(G.turned, G.hit) < 500; G.hit = now; if (soon_) return; G.turned = 0; return fn(); };
   const btn = (text, cls, fn, more = {}) => el("button", {type: "button", class: cls, text, onclick: fn, ...more}), secs1 = (x) => `${Math.floor(x / 60)}:${(Math.floor(x * 10 + .001) / 10 % 60).toFixed(1).padStart(4, "0")}`;
   const one = () => good().find((f) => f.id === T.id) || good()[0] || null;                 // 한 파일만 다루는 도구의 그 파일
   const tool = () => { const j = D().job; return T.at && j?.state === "run" ? j.tool : T.at; };
@@ -35,13 +37,13 @@ const TOOLS = (() => {
   const line = (p) => el("div", {class: "tk-tr"}, el("i", {style: `width:${p}%`}));
   function foot(label, can, {hear = false, tail = ""} = {}) {
     const on = T.hear.state !== "off", full = T.room && !T.room.room, bar = el("div", {class: "tk-foot"}, el("div", {class: "where"}, "저장할 곳: ", el("b", {text: D().where || ""}), " ", btn("바꾸기", "tk-link", place, {"data-fk": "place"})));
-    if (hear) bar.append(el("button", {type: "button", class: "btn tk-hear", "data-fk": "hear", disabled: can ? null : "", onclick: () => on ? go("hush") : listen()}, ic(on ? "still" : "play"), el("span", {text: on ? "그만 듣기" : "들어 보기"})));
-    bar.append(btn(label, "btn", start, {"data-fk": "go", disabled: can && !full && !T.busy ? null : ""}));
+    if (hear) bar.append(el("button", {type: "button", class: "btn tk-hear", "data-fk": "hear", disabled: can ? null : "", onclick: calm(() => hearing(T.asking ? !T.want.on : T.hear.state === "off"))}, ic(on ? "still" : "play"), el("span", {text: on ? "그만 듣기" : "들어 보기"})));
+    bar.append(btn(label, "btn", calm(start), {"data-fk": "go", disabled: can && !full && !T.busy ? null : ""}));
     return [full ? say("저장할 곳이 모자라요.", `${sizeText(T.room.need)}쯤 필요한데 ${sizeText(T.room.free)} 남았어요. 다른 곳에 저장해 보세요.${tail}`, null, true) : null, bar];
   }
   // 한 파일만 다루는 도구: 여러 개를 넣었으면 넘겨 가며 고름
   function chosen(f, right) {
-    const all = good(), i = all.indexOf(f), step = (d) => { T.id = all[(i + d + all.length) % all.length].id; T.hear.state !== "off" && go("hush"); paint(); };
+    const all = good(), i = all.indexOf(f), step = (d) => { T.id = all[(i + d + all.length) % all.length].id; T.hear.state !== "off" && hearing(false); paint(); };
     const turn = all.length > 1 ? el("span", {class: "tk-turn"}, el("button", {type: "button", "aria-label": "앞 파일", title: "앞 파일", "data-fk": "prev", onclick: () => step(-1)}, ic("left")), el("span", {text: `${i + 1} / ${all.length}`}), el("button", {type: "button", "aria-label": "다음 파일", title: "다음 파일", "data-fk": "next", onclick: () => step(1)}, ic("right"))) : null;
     return [list([...files().filter((x) => x.error).map((x) => row(x)), row(f, right || turn ? el("span", {class: "tk-side"}, right || null, turn) : null)])];
   }
@@ -109,7 +111,7 @@ const TOOLS = (() => {
     const F = files().filter((f) => f.state);
     return [...head(LIST.find((x) => x[0] === j.tool)[2]), el("div", {class: "tk-all"}, el("p", {}, el("b", {"data-t": "job", text: j.of > 1 ? `${j.of}개 중 ${Math.max(1, j.n)}번째 ${DOING[j.tool]}` : DOING[j.tool]}), el("span", {"data-t": "pct", text: `${j.pct}%`})), line(j.pct)),
       list(F.map((f) => row(f, f.state === "run" ? el("div", {class: "tk-tr", "data-f": f.id}, el("i", {style: `width:${f.pct || 0}%`})) : f.state === "wait" ? el("span", {class: "tk-to", text: "기다리는 중"}) : f.state === "bad" ? el("span", {class: "tk-ok no"}, ic("warn")) : el("span", {class: "tk-ok"}, ic("check")), {out: false, bad: f.state === "bad", sub: f.state === "bad" ? f.note : ""}))),
-      el("p", {class: "tk-lead", text: "다른 화면으로 가도 계속해요. 음악도 그대로 나와요."}), el("div", {class: "tk-foot"}, el("div", {class: "where"}), btn("그만두기", "btn tk-hear", () => go("stop"), {"data-fk": "stop"}))];
+      el("p", {class: "tk-lead", text: "다른 화면으로 가도 계속해요. 음악도 그대로 나와요."}), el("div", {class: "tk-foot"}, el("div", {class: "where"}), btn("그만두기", "btn tk-hear", calm(() => go("stop")), {"data-fk": "stop"}))];
   }
   function finished(j) {
     const F = files().filter((f) => f.state), ok = F.filter((f) => f.state === "ok"), bad = F.filter((f) => f.state === "bad"), [did, not] = DID[j.tool], n = (l) => F.length > 1 ? `${l.length}개를 ` : "";
@@ -117,7 +119,7 @@ const TOOLS = (() => {
     return [...head(LIST.find((x) => x[0] === j.tool)[2]), el("p", {class: "tk-lead tk-did", text}),
       list(F.map((f) => row(f, f.state === "skip" ? null : el("span", {class: `tk-ok ${f.state === "bad" ? "no" : ""}`}, ic(f.state === "bad" ? "warn" : "check")), {out: false, bad: f.state === "bad" || !!f.note, sub: f.state === "bad" ? f.note : f.state === "skip" ? `이미 ${f.fmt}${f.fmt === "FLAC" ? "이" : ""}라서 그대로 뒀어요` : [f.out, sizeText(f.out_bytes), f.note].filter(Boolean).join(" · ")}))),
       el("p", {class: "tk-lead", text: "원래 파일은 그대로 있어요. 같은 이름이 있으면 뒤에 (2)를 붙여요."}), btn("이 파일로 더 하기", "tk-link tk-again", () => go("again"), {"data-fk": "again"}),
-      el("div", {class: "tk-foot"}, el("div", {class: "where"}, "저장한 곳: ", el("b", {text: D().where})), ok.length ? btn("대기열에 넣기", "btn tk-hear", async () => { const r = await go("queue"); if (r.ok) toast(r.message); }, {"data-fk": "queue"}) : null, btn("폴더 열기", "btn", () => go("show"), {"data-fk": "show"}))];
+      el("div", {class: "tk-foot"}, el("div", {class: "where"}, "저장한 곳: ", el("b", {text: D().where})), ok.length ? btn(T.queued ? "대기열에 넣었어요" : "대기열에 넣기", "btn tk-hear", calm(async () => { if (T.queued) return; T.queued = true; const r = await go("queue"); if (r.ok) toast(r.message); T.queued = r.ok; paint(); }), {"data-fk": "queue", disabled: T.queued ? "" : null}) : null, btn("폴더 열기", "btn", calm(() => mashed("tools_show", 1200) ? 0 : go("show")), {"data-fk": "show"}))];
   }
 
   // ---- 자르기: 위는 크게 본 파형과 손잡이, 아래는 곡 전체
@@ -165,16 +167,18 @@ const TOOLS = (() => {
     if (T.same && all.length > 1 && f && T.tags[f.id]) { const g = T.tags[f.id], e = T.edits[f.id] || {}, both = Object.fromEntries(["artist", "album"].map((k) => [k, e.tags?.[k] ?? g.tags[k] ?? ""])), c = e.cover || g.cover || ""; for (const x of all) out[x.id] = {tags: {...out[x.id]?.tags, ...both}, cover: x === f ? e.cover || "" : c}; }
     return out;
   }
-  async function art() { const f = one(), r = await call("pick", {what: "picture"}); if (r.unsupported) return toast("이 창에서는 파일을 고를 수 없어요."); if (r.paths?.[0]) await useArt(f, r.paths[0]); }
+  // 파일 고르는 창은 하나만: 창이 뜨기 전에 여러 번 눌러도
+  const choose = async (what) => { if (T.picking) return {}; T.picking = true; try { return await call("pick", {what}); } finally { T.picking = false; } };
+  async function art() { const f = one(), r = await choose("picture"); if (r.unsupported) return toast("이 창에서는 파일을 고를 수 없어요."); if (r.paths?.[0]) await useArt(f, r.paths[0]); }
   async function useArt(f, path) { const r = await go("picked", {path}); if (r.ok) cov(f, r.cover); }
 
   // ---- 하기
   const opts = () => { const f = one(); if (T.at === "convert") return {fmt: T.fmt, q: T.q}; if (T.at === "loud") return {target: T.target}; if (T.at === "tag") return {edits: edits()}; if (!f) return {}; if (T.at === "speed") return {id: f.id, ...T.sp, wet: T.sp.wet / 100}; const c = cutOf(f); return {id: f.id, use: T.use, ring: T.ring, fade: T.fade, a: c?.a, b: c?.b}; };
   async function start() { if (T.busy) return; T.busy = true; paint(); const r = await go("run", {tool: T.at, opts: opts()}); T.busy = false; if (r.ok) $("main").scrollTop = 0; T.key = ""; paint(); }
-  async function pick() { const r = await call("pick", {what: "tools"}); if (r.unsupported) return toast("이 창에서는 파일을 고를 수 없어요."); if (r.paths?.length) await add(r.paths); }
+  async function pick() { const r = await choose("tools"); if (r.unsupported) return toast("이 창에서는 파일을 고를 수 없어요."); if (r.paths?.length) await add(r.paths); }
   async function add(paths) { const r = await go("add", {files: paths}); if (r.ok) { if (r.message) toast(r.message); if (r.ids?.length) T.id = good().some((f) => f.id === r.ids[0]) ? r.ids[0] : T.id; T.key = ""; paint(); } return r; }
-  async function place() { const r = await call("pick", {what: "folder"}); if (r.unsupported) return toast("이 창에서는 폴더를 고를 수 없어요."); if (r.paths?.[0]) go("place", {path: r.paths[0]}); }
-  function open(v) { if (T.hear.state !== "off") go("hush"); const j = D().job; if (["done", "stopped"].includes(j?.state) && (v !== j.tool || T.at === j.tool)) go("again"); T.at = v; T.key = ""; T.room = null; paint(); $("main").scrollTop = 0; }
+  async function place() { const r = await choose("folder"); if (r.unsupported) return toast("이 창에서는 폴더를 고를 수 없어요."); if (r.paths?.[0]) go("place", {path: r.paths[0]}); }
+  function open(v) { if (T.hear.state !== "off") hearing(false); const j = D().job; if (["done", "stopped"].includes(j?.state) && (v !== j.tool || T.at === j.tool)) go("again"); T.at = v; T.key = ""; T.room = null; paint(); $("main").scrollTop = 0; }
   // 그 도구를 여는 데 필요한 것을 받아 옴: 파형, 곡 정보, 소리 크기
   async function load() {
     if (S.view !== "tools" || D().job?.state === "run") return; const f = one(); if (T.at === "loud") return D().loud || !good().some((x) => x.lufs === undefined) ? undefined : void call("tools_do", {what: "measure"}); if (!f) return;
@@ -188,7 +192,9 @@ const TOOLS = (() => {
   // ---- 들어 보기
   const where = () => { const h = T.hear; return h.state === "on" ? h.a + (h.b - h.a) * Math.min(1, (Date.now() - h.at) / h.ms) : null; };
   async function listen() { const f = one(); if (!f) return; const o = opts(); if (T.at === "speed") { const t = cur(), p = S.snap.player; o.at = where() ?? T.spots[f.id] ?? (t?.kind === "file" && t.title === f.name && !p.at_end ? p.position_ms / 1000 : 0); } T.hear = {...T.hear, state: "load"}; hearBtn(); await go("hear", {tool: T.at, opts: o}); }
-  let againT; const again = () => { if (T.hear.state === "off") return; clearTimeout(againT); againT = setTimeout(() => { if (T.hear.state !== "off") listen(); }, 250); };       // 듣는 도중에 바꾸면 그 자리에서 바뀐 소리로
+  // 듣기와 그만 듣기를 번갈아 빨리 눌러도 부탁은 하나씩 차례로, 마지막에 고른 대로
+  async function hearing(on) { T.want = {on}; if (on && T.hear.state === "off") T.hear = {...T.hear, state: "load"}; else if (!on) T.hear = {...T.hear, state: "off"}; hearBtn(); if (T.asking) return; T.asking = true; try { let did; while (did !== T.want) { did = T.want; if (did.on) await listen(); else await go("hush"); } } finally { T.asking = false; } }
+  let againT; const again = () => { if (T.hear.state === "off") return; clearTimeout(againT); againT = setTimeout(() => { if (T.hear.state !== "off") hearing(true); }, 250); };       // 듣는 도중에 바꾸면 그 자리에서 바뀐 소리로
   function heard(d) { const spot = where(), f = one(); if (d.state === "off" && spot !== null && f) T.spots[f.id] = spot >= f.ms / 1000 - 2 ? 0 : spot; T.hear = d.state === "on" ? {...d, at: Date.now()} : {...T.hear, state: d.state}; hearBtn(); if (d.state === "on") requestAnimationFrame(pin); }
   function hearBtn() { const b = box().querySelector('[data-fk="hear"]'), on = T.hear.state !== "off"; if (b) b.replaceChildren(ic(on ? "still" : "play"), el("span", {text: on ? "그만 듣기" : "들어 보기"})); if (T.hear.state !== "on") { const p = box().querySelector(".tk-pin"); if (p) p.hidden = true; } }
   function pin() { const p = box().querySelector(".tk-pin"), f = one(), c = f && T.cuts[f.id], x = where(); if (x === null || !p || !c || S.view !== "tools") return; p.hidden = false; p.style.left = `${Math.max(0, Math.min(100, (x - c.v0) / (c.v1 - c.v0) * 100))}%`; requestAnimationFrame(pin); }
@@ -198,7 +204,7 @@ const TOOLS = (() => {
     const v = box(); note(); if (!v || S.view !== "tools" || !S.snap?.tools) return; const d = D(), j = d.job || {}, at = tool();
     for (const m of [T.shapes, T.tags, T.cuts, T.edits]) for (const k of Object.keys(m)) if (!d.files.some((f) => f.id === k)) { delete m[k]; T.asks.delete(k); }
     if (j.state === "stopped" && !d.files.some((f) => f.state === "ok") && !T.back) { T.back = true; toast("그만뒀어요."); go("again").then(() => { T.back = false; }); return; }
-    const mode = at && at === j.tool && j.state ? j.state : "", key = JSON.stringify([at, mode, d.where, d.formats, T.busy, T.hear.state === "off", T.room && !T.room.room, d.files.map((f) => ({...f, pct: 0})), mode ? j.n : 0]) + (mode ? "" : JSON.stringify([T.id, T.fmt, T.all, T.q, T.use, T.ring, T.fade, T.target, T.sp, T.same, T.more, T.edits[one()?.id]?.cover, Object.keys(T.shapes).map((k) => !!T.shapes[k]), Object.keys(T.tags)]));
+    const mode = at && at === j.tool && j.state ? j.state : ""; if (G.mode !== mode) { G.mode = mode; G.turned = Date.now(); } if (mode !== "done") T.queued = false; const key = JSON.stringify([at, mode, d.where, d.formats, T.busy, T.hear.state === "off", T.room && !T.room.room, d.files.map((f) => ({...f, pct: 0})), mode ? j.n : 0, !!T.queued]) + (mode ? "" : JSON.stringify([T.id, T.fmt, T.all, T.q, T.use, T.ring, T.fade, T.target, T.sp, T.same, T.more, T.edits[one()?.id]?.cover, Object.keys(T.shapes).map((k) => !!T.shapes[k]), Object.keys(T.tags)]));
     if (T.key !== key || T.force) { T.key = key; T.force = false; const at0 = $("main").scrollTop; redraw(v, (b) => { b.append(...(mode === "run" ? running(j) : mode ? finished(j) : V[at]()).flat().filter(Boolean)); for (const i of b.querySelectorAll("[data-v]")) i.value = i.dataset.v; }); $("main").scrollTop = at0; }
     if (mode === "run") { const p = v.querySelector(".tk-all .tk-tr i"); if (p) p.style.width = `${j.pct}%`; const t = v.querySelector('[data-t="pct"]'); if (t) t.textContent = `${j.pct}%`; for (const f of d.files) if (f.state === "run") { const i = v.querySelector(`[data-f="${f.id}"] i`); if (i) i.style.width = `${f.pct || 0}%`; } }
     else if (!at && j.state === "run") { const t = v.querySelector(".tk-now"); if (t) t.textContent = `${DOING[j.tool]} ${j.pct}%`; }
@@ -218,7 +224,7 @@ const TOOLS = (() => {
     const r = await go("dropped", {n}); if (!r.ok) return; const art_ = r.paths.filter((p) => PICS.includes(p.split(".").pop().toLowerCase())), f = one();
     if (T.at === "tag" && f && art_.length === r.paths.length) return useArt(f, art_[0]); add(r.paths);
   });
-  return {paint, open, add, heard, done, T,
+  return {paint, open, add, heard, done, T, G,
     enter() { T.key = ""; paint(); },
     // 곡 줄의 '도구로 열기': 그 파일을 넣고 도구를 고르게
     async openWith(paths) { T.at = ""; setView("tools"); const j = D().job; if (["done", "stopped"].includes(j?.state)) await go("again"); return add(paths); }};

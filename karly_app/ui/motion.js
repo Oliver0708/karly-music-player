@@ -42,6 +42,7 @@ const P = {
   translate: {x: [0, 0], eps: .3, f: (x) => `${x[0].toFixed(2)}px ${x[1].toFixed(2)}px`},
   scale: {x: [1, 1], eps: .002, f: (x) => `${Math.max(0, x[0]).toFixed(4)} ${Math.max(0, x[1]).toFixed(4)}`},
   rotate: {x: [0], eps: .06, f: (x) => x[0].toFixed(3) + "deg"},
+  clipPath: {x: [-60, -60], eps: .3, f: (x) => `inset(0px ${x[1].toFixed(2)}px 0px ${x[0].toFixed(2)}px)`},      // [왼쪽, 오른쪽]에서 자를 만큼. -60은 그림자까지 안 자름
   opacity: {x: [1], eps: .01, f: (x) => clamp(x[0], 0, 1).toFixed(3)},
   transform: {x: [1], eps: .002, f: (x) => `scale(${Math.max(0, x[0]).toFixed(4)})`},      // 누르기. 마우스를 올렸을 때 커지는 것(scale)과 안 부딪치게 따로
 };
@@ -474,16 +475,41 @@ document.addEventListener?.("click", (e) => {
 // ---- 채팅과 메뉴를 접고 펼 때: 칸 나누기는 한 번에 끝나 있고, 바뀐 만큼 거꾸로 밀어 놓은 뒤 풀어 줌. 연달아 눌러도 보이던 자리에서 이어짐
 const moves = () => [document.querySelector(".rec-box"), ...["np-info", "lyrics", "up-next"].map($)];      // 레코드는 바늘까지 든 칸째로
 const place = (n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.width]; }, folds = () => (S.view === "now" ? moves() : [$(`view-${S.view}`)]).filter((n) => n?.offsetParent);
-const sheet = () => document.querySelector(".aside");
-function folding() { let was = null; if (on("fold") && S.snap && !S.snap.video?.on) guard("fold", () => { flyOff(); was = {aside: place(sheet()), list: folds().map((n) => [n, place(n)])}; }); return was; }
+function folding() { let was = null; if (on("fold") && S.snap && !S.snap.video?.on) guard("fold", () => { flyOff(); was = folds().map((n) => [n, place(n)]); }); return was; }
 function folded(was) {
   if (!was) return; play("fold", () => {
-    hush(500); const o = {r: .34}, a = sheet(); still(a); for (const [n] of was.list) still(n); const d = was.aside[0] - place(a)[0]; if (a.offsetParent && Math.abs(d) > 1) mv(a, "translate").set([d, 0]).to(0, o);
-    for (const [n, [x, y, w]] of was.list) { if (!n.offsetParent) continue; const [x1, y1, w1] = place(n), box = n.classList.contains("rec-box"), dx = box || n.id !== "lyrics" ? x - x1 : x + w / 2 - x1 - w1 / 2;
+    hush(500); const o = {r: .34}; for (const [n] of was) still(n);
+    for (const [n, [x, y, w]] of was) { if (!n.offsetParent) continue; const [x1, y1, w1] = place(n), box = n.classList.contains("rec-box"), dx = box || n.id !== "lyrics" ? x - x1 : x + w / 2 - x1 - w1 / 2;
       if (box && w1 && Math.abs(w - w1) > 1) { mv(n, "scale").set(w / w1).to(1, o); mv(n, "translate").set([x + w / 2 - x1 - w1 / 2, y + w / 2 - y1 - w1 / 2]).to(0, o); } else if (Math.abs(dx) > 1 || Math.abs(y - y1) > 1) mv(n, "translate").set([dx, y - y1]).to(0, o); }
   });
 }
-fix.fold = () => { still(sheet()); for (const n of moves()) still(n); };
+// 칸(채팅, 메뉴)은 나온 옆에서 밀려 나오고 그 옆으로 다시 들어감. 들어가는 동안에는 접기 전 모습(outs → -out)으로 그려 두고, 다 들어간 뒤에 접은 모습으로 바꿈.
+// < 와 > 는 같은 자리에 있는 것이라, 움직이는 동안에는 그 자리에 하나(turner)만 두고 돌림. 무엇으로 닫든(버튼, 어두운 곳, Esc, 다른 화면) applyPanels가 부름
+const outs = {}, THIN = {side: 56, aside: 44}, SHADE = 60, paneOf = (n) => document.querySelector(`.${n}`); let turner = null, veil = null;
+const dusk = () => veil ||= new Mover($("shell"), "opacity", "::after");
+function paneMark(name, from) { if (from && on("fold")) outs[name] = from; else delete outs[name]; }
+function paneGo(name, open) {
+  const a = paneOf(name), sh = $("shell"), ok = a?.offsetParent && play("fold", () => {
+    const slim = window.innerWidth < SLIM, left = name === "side" || sh.classList.contains("chat-left"), W = a.offsetWidth, far = slim ? W + SHADE : W - THIN[name], roll = left && !slim, ride = !roll || name === "aside", o = {r: .34};      // roll: 옆 칸 밑에서 나옴 → 그 칸에 안 겹치게 자름
+    const t = mv(a, "translate"), c = mv(a, "clipPath"), lead = ride ? t : c, going = !!lead.a && live.has(lead.a), hid = [ride ? (left ? -far : far) : 0, 0], cut = roll ? (ride ? [far, -SHADE] : [-SHADE, far]) : -SHADE, peek = (open ? S.peek === name : outs[name] === "peek");
+    if (name === "aside" && !roll) turnTo(a, open); if (open && !going) { t.set(hid); c.set(cut); if (peek) run(a, {boxShadow: ["0 0 0 #0000", getComputedStyle(a).boxShadow]}, {duration: 220}); }
+    const done = () => { if (open) turnOff(); else paneEnd(name); }; if (ride) t.to(open ? 0 : hid, {...o, done}); if (roll) c.to(open ? -SHADE : cut, ride ? o : {...o, done});
+    if (peek) { const d = dusk(); if (open && !(d.a && live.has(d.a))) d.set(0); d.to(open ? 1 : 0, {r: .3}); }
+    if (!peek) { const m = mv($("main-wrap"), "clipPath"); if (open) m.set(-SHADE); else { if (!going) m.set(left ? [far, -SHADE] : [-SHADE, far]); m.to(-SHADE, o); } }      // 넓은 창에서 접을 때: 넓어진 가운데 칸이 나가는 채팅 밑에 비치지 않게, 칸이 비킨 만큼만 드러남
+  });
+  if (!ok) paneEnd(name);
+}
+function paneEnd(name) {
+  const a = paneOf(name), shut = !!outs[name]; if (a) still(a); still($("main-wrap")); turnOff(); if (!shut) return; delete outs[name]; if (!S.peek) veil?.stop(); applyPanels(); if (window.innerWidth >= SLIM && name === "aside") play("fold", () => run($("aside-rail"), {opacity: [0, 1]}, {duration: 160}));
+}
+function paneStop() { for (const n of ["side", "aside"]) { delete outs[n]; const a = paneOf(n); if (a) still(a); } still($("main-wrap")); veil?.set(1); turnOff(); }
+function turnTo(a, open) {
+  if (!turner) { const b = [...a.querySelectorAll(".fold-btn")].find((x) => x.offsetParent && !x.closest(".rail")), sh = $("shell"); if (!b) return; const r = b.getBoundingClientRect(), s = sh.getBoundingClientRect(), svg = a.querySelector(".rail .fold-btn svg").cloneNode(true);
+    turner = el("button", {type: "button", class: "fold-btn fold-ghost", "data-act": "fold_aside", tabindex: "-1", "aria-hidden": "true"}, svg); turner.style.cssText = `left:${r.left - s.left - moved(a)[0][0]}px;top:${r.top - s.top}px`; sh.append(turner); sh.classList.add("fold-turn"); mv(svg, "rotate").set(open ? 0 : 180); }
+  mv(turner.firstChild, "rotate").to(open ? 180 : 0, {r: .34});
+}
+function turnOff() { const t = turner; if (!t) return; if (t.matches?.(":active")) { after(120, turnOff); return; } turner = null; still(t.firstChild); t.remove(); $("shell").classList.remove("fold-turn"); }      // 누르고 있는 동안 치우면 그 누름이 사라짐
+fix.fold = () => { paneStop(); for (const n of moves()) if (n) still(n); if (S.snap) applyPanels(true); };
 
 // ---- 카드와 목록을 바꿀 때: 곡마다 커버가 옛 자리에서 새 자리로 가며 크기가 맞춰지고, 글은 따라가며 나타남. 화면에 보이는 줄만. 도중에 또 누르면 보이던 자리에서 이어짐
 const songOfRow = (li) => li.dataset.id || li.dataset.sel || li.dataset.song, rowsIn = (box) => { const o = box.getBoundingClientRect(), m = $("main").getBoundingClientRect(), t = Math.max(m.top, box.id === "up-list" ? o.top : m.top), b = Math.min(m.bottom, box.id === "up-list" ? o.bottom : m.bottom), out = [];
@@ -605,6 +631,6 @@ const SHOWN = (() => {
 function demo(id, stage) { for (const x of stage.querySelectorAll("*")) still(x); stage.replaceChildren(); return level() > 0 && !!SHOWN[id] && !bad.has("demo") && guard("demo", () => SHOWN[id](stage)); }
 
 const tune = (x) => { Object.assign(U, x); if (can && S.snap) guard("rec", () => { ring.w = 0; ring.size(); deck(); }); };      // 새긴 홈은 색이 바뀌었을 수 있으니 다시 그림
-const API = {tune, U, zz, demo, notes, nudge, shapes, shaped, glideTop, folding, folded, opened, share, theme, wash, cine, C, before, song, glow, leave, arrive, came, flyOff, SONG, deck, line, bars, look, disc, ring, D, LINE, has, enter, room, say, L, gone: 0, tick, relabel, icon, navTo, vol, heart, lyric, roll, pop, tween, NAMES, bad, live, clocks, level, on, off, play, guard, after, drop, run, mv, moved, still, settle, Q, G};
+const API = {tune, U, zz, demo, notes, nudge, shapes, shaped, glideTop, folding, folded, outs, paneMark, paneGo, paneStop, opened, share, theme, wash, cine, C, before, song, glow, leave, arrive, came, flyOff, SONG, deck, line, bars, look, disc, ring, D, LINE, has, enter, room, say, L, gone: 0, tick, relabel, icon, navTo, vol, heart, lyric, roll, pop, tween, NAMES, bad, live, clocks, level, on, off, play, guard, after, drop, run, mv, moved, still, settle, Q, G};
 return API;
 })();

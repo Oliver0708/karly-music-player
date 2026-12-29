@@ -83,7 +83,7 @@ function connect() {
 }
 function handle({kind, data}) {
   const s = S.snap;
-  if (kind === "snapshot") { const first = !S.snap; S.snap = data; renderAll(); if (first) MO.opened(); return; }
+  if (kind === "snapshot") { const first = !S.snap; kept(data.settings); S.snap = data; renderAll(); if (first) MO.opened(); return; }
   if (!s) return;
   switch (kind) {
     case "video": s.video = data; VD.at = Date.now(); markPos(); renderVideo(); renderNow(); renderMore(); renderParty(); break;
@@ -127,7 +127,7 @@ function handle({kind, data}) {
     case "outputs": if (!$("out-panel").hidden) loadOut(); break;
     case "beside": s.app.beside = data; renderBeside(); break;
     case "bar": s.app.bar = data.on; applyLook(); renderSettings(); break;
-    case "settings": { const was = s.settings?.recent_view; s.settings = data; if (was !== data.recent_view) renderPick(); } applyLook(); if (S.view === "fine") FINER.draw(); renderSettings(); renderMore(); renderConn(); renderUpdate(); if (s.video) { s.video.ok = !!data.video_ok; renderVideo(); } S.upStay = true; try { renderNow(); } finally { S.upStay = false; } break;
+    case "settings": { const was = s.settings?.recent_view; s.settings = kept(data); if (was !== data.recent_view) renderPick(); } applyLook(); if (S.view === "fine") FINER.draw(); renderSettings(); renderMore(); renderConn(); renderUpdate(); if (s.video) { s.video.ok = !!data.video_ok; renderVideo(); } S.upStay = true; try { renderNow(); } finally { S.upStay = false; } break;
     case "busy": s.busy = data.text; $("busy-line").textContent = data.text || ""; findNote(); renderNow(); break;
     case "unopened": songFailed(data); break;
     case "toast": toast(data.text, "", null, "", true); break;
@@ -424,7 +424,10 @@ function allLists() { const l = lib(); return [...(l.karly.playlists || []).map(
 const LIB_NOTE = {login: "로그인하면 디스코드에서 담아 둔 목록이 여기에도 보여요. 지금 담는 곡은 이 PC에만 남아요.", old: "칼리 쪽을 새로 넣으면 디스코드의 목록이 여기에도 보여요. 지금 담는 곡은 이 PC에만 남아요.",
   offline: "칼리에 연결되지 않아서 마지막으로 본 목록이에요. 틀 수는 있고, 고치는 건 연결된 뒤에 할 수 있어요.", loading: "칼리에게서 목록을 받는 중…", ok: ""};
 async function act(op, args, done) { if (/remove|del/.test(op)) MO.gone = Date.now(); const r = await call("lib_act", {op, ...args}); toast(r.ok ? done : r.message); return r; }
-async function playSongs(songs, mode, home = "") { const r = await call("lib_play", {songs, mode, home}); toast(r.ok ? (mode === "next" ? "다음 곡으로 넣었어요." : mode === "queue" ? `${r.added}곡을 대기열에 넣었어요.` : "") + (r.missing ? ` ${r.missing}곡은 파일이 없어졌어요.` : "") : r.message); }
+// 우다다 누름: 방금 한 그 일을 또 부르면 true(안 함). 누르는 것이 이어지는 동안은 계속 안 하고, ms쯤 쉬었다 누르면 다시 함
+const MASH = new Map(); function mashed(key, ms = 600) { const now = Date.now(), was = MASH.get(key) || 0; if (MASH.size > 60) MASH.clear(); MASH.set(key, now); return now - was < ms; }
+const putFile = async (path, play) => mashed(`${play}|${path}`) ? undefined : call("add_files", play ? {files: [path], play: true} : {files: [path]});
+async function playSongs(songs, mode, home = "") { if (mashed(`${mode}|${songs.length}|${songs[0]?.url || songs[0]?.path || songs[0]?.title}`)) return; const r = await call("lib_play", {songs, mode, home}); toast(r.ok ? (mode === "next" ? "다음 곡으로 넣었어요." : mode === "queue" ? `${r.added}곡을 대기열에 넣었어요.` : "") + (r.missing ? ` ${r.missing}곡은 파일이 없어졌어요.` : "") : r.message); }
 // 곡을 누르면 바로 틀지 않고 그 줄 아래에 할 일을 펼침(한 번에 한 곡). S.openSong은 펼친 줄의 이름이라, 목록이 새로 와도 그대로 펼쳐짐
 function onEnter(node, label, fk, fn) {
   for (const [k, v] of Object.entries({role: "button", tabindex: "0", "aria-label": label})) node.setAttribute(k, v);
@@ -650,7 +653,7 @@ const PICKS = {
       el("ol", {class: "track-list"}, ...(l.mine.genres.length ? l.mine.genres.map((x) => groupRow(`genre|${x.name}`, title(x), `${x.count}곡`, x.songs[0], () => { S.openGenre = x.name; renderPick(); $("main").scrollTop = 0; }))
         : [el("li", {class: "muted", text: "아직 없어요. 링크 곡을 들으면 장르별로 나눠서 여기에 만들어 둬요."})])));
     const names = l.karly.genres || []; if (!names.length) return;
-    box.append(el("h3", {class: "pick-h", text: "칼리가 골라 주는 장르"}), el("div", {class: "genres"}, ...names.map((n) => el("button", {class: "genre", text: n, disabled: l.state === "ok" ? null : "", onclick: async () => { toast("칼리가 곡을 고르는 중이에요."); const r = await call("lib_genre", {name: n}); toast(r.ok ? `${n} ${r.added}곡을 넣었어요.` : r.message); }}))));
+    box.append(el("h3", {class: "pick-h", text: "칼리가 골라 주는 장르"}), el("div", {class: "genres"}, ...names.map((n) => el("button", {class: "genre", text: n, disabled: l.state === "ok" ? null : "", onclick: async () => { if (mashed("genre", 1200)) return; toast("칼리가 곡을 고르는 중이에요."); const r = await call("lib_genre", {name: n}); toast(r.ok ? `${n} ${r.added}곡을 넣었어요.` : r.message); }}))));
   },
   // 애플뮤직에서 많이 듣는 곡. 받는 간격과 안 될 때 보여 줄 것은 charts.py가 정함
   chart(box) {
@@ -1463,8 +1466,9 @@ function msgNode(m, report, r) {
 // ---- 채팅 속 곡 카드(rooms.py가 songs를 붙임)와 신청곡
 const wishes = () => (S.snap?.party?.role === "host" && S.snap.party.wishes) || [], canWish = () => guest() && !!S.snap.party.wish;
 const WISH_SAY = {yes: "곧 나와요", now: "지금 나와요", done: "나왔어요"};
-async function askWish(song) { const r = await call("wish", {song}); toast(r.message, "", null, r.ok ? "wish" : ""); return r.ok; }
-async function answerWish(ids, ok) { const r = await call("wish_answer", {ids, ok}); if (r.message) toast(r.message, "", null, r.ok ? "wish" : ""); }
+async function askWish(song) { if (mashed(`wish|${song.url}`, 1200)) return false; const r = await call("wish", {song}); toast(r.message, "", null, r.ok ? "wish" : ""); return r.ok; }
+// 받거나 거절하면 그 줄이 없어지고 다음 신청이 그 자리로 올라옴: 이어진 누름이 그것까지 받아 버리지 않게
+async function answerWish(ids, ok) { if (mashed("answer")) return; const r = await call("wish_answer", {ids, ok}); if (r.message) toast(r.message, "", null, r.ok ? "wish" : ""); }
 const cardSong = (x) => ({title: x.title, artist: x.artist, url: x.url, duration_ms: x.duration_ms || 0, thumb: x.thumb});
 function songCard(x, m, r) {
   const w = m.wish, song = cardSong(x), host = S.snap.party?.role === "host" && r?.id === "party", site = /soundcloud/.test(x.url) ? "사운드클라우드" : "유튜브", sub = x.wait && !x.title ? site : [x.artist, x.duration_ms ? fmt(x.duration_ms) : ""].filter(Boolean).join(" · ") || site;
@@ -1831,8 +1835,8 @@ function showFade() {
 function renderLib() {
   const list = $("lib-list"); list.replaceChildren(); const q = $("lib-filter").value.trim().toLowerCase();
   const rows = S.lib.filter((f) => !q || f.name.toLowerCase().includes(q) || (f.folder || "").toLowerCase().includes(q)).slice(0, 500);
-  for (const f of rows) { const li = trackRow({title: f.name, folder: f.folder, path: f.path}, 0, false, () => call("add_files", {files: [f.path], play: true}),
-    el("span", {class: "row-acts"}, S.snap.app?.tools ? el("button", {class: "btn ghost small", text: "도구로", title: "도구로 열기", onclick: () => TOOLS.openWith([f.path])}) : null, el("button", {class: "btn ghost small", text: "대기열에", onclick: () => call("add_files", {files: [f.path]}).then(() => toast("대기열에 넣었어요."))}))); li.file = f; list.append(li); }
+  for (const f of rows) { const li = trackRow({title: f.name, folder: f.folder, path: f.path}, 0, false, () => putFile(f.path, true),
+    el("span", {class: "row-acts"}, S.snap.app?.tools ? el("button", {class: "btn ghost small", text: "도구로", title: "도구로 열기", onclick: () => TOOLS.openWith([f.path])}) : null, el("button", {class: "btn ghost small", text: "대기열에", onclick: () => putFile(f.path, false).then(() => toast("대기열에 넣었어요."))}))); li.file = f; list.append(li); }
   markPlaying();
 }
 
@@ -1936,7 +1940,15 @@ function applyBar(vars, img, sky) {
   S.bar = tells ? look : "";
 }
 function near6(a, b) { const [x, y] = [a, b].map((v) => v.split(" ").flatMap(rgb)); return x.every((v, i) => Math.abs(v - y[i]) < 4); }
-function look(changes) { Object.assign(S.snap.settings, changes); const put = () => { applyLook(); renderSettings(); renderUpdate(); if (S.view === "fine") FINER.values(); }; if (!MO.theme(changes, put)) put(); if ("chat_tip" in changes) { renderChat(); renderRooms(); } return call("set_look", {changes}); }
+function look(changes) { Object.assign(S.snap.settings, changes); const put = () => { applyLook(); renderSettings(); renderUpdate(); if (S.view === "fine") FINER.values(); }; if (!MO.theme(changes, put)) put(); if ("chat_tip" in changes) { renderChat(); renderRooms(); } return saveLook(changes); }
+// 우다다 눌러도 마지막에 고른 대로: 저장은 한 번에 하나씩 보내고, 그사이 바뀐 것은 모아서 마지막 값만. 아직 저장 중인 값은 서버가 먼저 알려 온 옛값으로 되돌아가지 않게 지킴
+const LOOK_W = {keep: new Map(), next: null, busy: null};
+const kept = (s) => { if (s) for (const [k, x] of LOOK_W.keep) s[k] = x.v; return s; };
+async function saveLook(changes) {
+  for (const [k, v] of Object.entries(changes)) LOOK_W.keep.set(k, {v}); if (LOOK_W.busy) { Object.assign(LOOK_W.next ||= {}, changes); return LOOK_W.busy; }
+  LOOK_W.busy = (async () => { let r = {ok: false}, go = changes, all = Object.keys(changes); try { while (go) { LOOK_W.next = null; r = await call("set_look", {changes: go}); go = LOOK_W.next; all.push(...Object.keys(go || {})); } } finally { LOOK_W.busy = LOOK_W.next = null; const mine = all.map((k) => [k, LOOK_W.keep.get(k)]); setTimeout(() => { for (const [k, x] of mine) if (LOOK_W.keep.get(k) === x) LOOK_W.keep.delete(k); }, 400); } return r; })();
+  return LOOK_W.busy;
+}
 
 // ---- 메뉴와 칸 옮기기. 순서는 이름의 목록으로만 적음(메뉴의 생김새가 바뀌어도 같은 순서를 씀)
 const MENUS = {menu: ["now", "find", "pick", "queue", "mine", "library", "tools"], tabs: ["fav", "pl", "recent", "today", "genre", "chart"]};
@@ -2077,14 +2089,15 @@ function panels(w, wantSide, wantAside) {
 }
 function wants() { const s = S.snap?.settings || {}; return [s.side_open !== false, s.aside_open !== false && s.chat_side !== "off"]; }
 function asideVisible() { return !!S.panels?.aside || S.peek === "aside"; }
-function applyPanels() {
+function applyPanels(quiet) {                                                   // quiet: 창 크기가 바뀐 것이라 밀고 당기지 않고 바로
   const w = window.innerWidth, sh = $("shell"), [ws, wa] = wants(), p = S.panels = panels(w, ws, wa);
   if (S.peek && panels(w, ws || S.peek === "side", wa || S.peek === "aside")[S.peek]) S.peek = null;      // 넓어지면 겹쳐 뜬 창은 닫음
-  sh.classList.toggle("side-rail", !p.side && S.peek !== "side"); sh.classList.toggle("side-peek", S.peek === "side");
-  sh.classList.toggle("aside-rail", !p.aside && S.peek !== "aside"); sh.classList.toggle("aside-peek", S.peek === "aside");
+  const was = S.paneAt || {}, at = S.paneAt = Object.fromEntries(["side", "aside"].map((n) => [n, S.peek === n ? "peek" : p[n] ? "open" : "rail"])), turn = quiet ? [] : ["side", "aside"].filter((n) => was[n] && was[n] !== at[n] && [was[n], at[n]].includes("rail"));
+  if (quiet) MO.paneStop(); for (const n of turn) MO.paneMark(n, at[n] === "rail" ? was[n] : ""); const out = MO.outs;      // out: 접었지만 아직 밀려 나가는 중인 칸
+  for (const n of ["side", "aside"]) for (const [k, on] of [["rail", at[n] === "rail" && !out[n]], ["peek", at[n] === "peek"], ["out", !!out[n]]]) sh.classList.toggle(`${n}-${k}`, on); sh.classList.toggle("dim-out", !S.peek && Object.values(out).includes("peek"));
   const t = p.side || S.peek === "side" ? "메뉴 접기" : "메뉴 펼치기"; $("side-fold").title = t; $("side-fold").setAttribute("aria-label", t);
   if (asideVisible()) { $("rail-chat-dot").hidden = true; const up = [roomNow()].filter((i) => S.unread[i]); if (up.length) { for (const i of up) delete S.unread[i]; renderRooms(); } }
-  renderSlim(); if (S.boxOpen) openShareBox(false); if (S.bell && !asideVisible()) openBell(null); tellLooking(); fitSide(); fitNow();
+  renderSlim(); if (S.boxOpen) openShareBox(false); if (S.bell && !asideVisible()) openBell(null); tellLooking(); fitSide(); fitNow(); for (const n of turn) MO.paneGo(n, at[n] !== "rail");
 }
 // 디스코드 옆 좁은 창(너비 480 밑): 메뉴는 재생바 위에 앞의 네 개와 채팅, '더 보기'. 나머지와 연결 칸은 더 보기 안에. 도구는 직접 앞으로 옮겼을 때만(전에 적어 둔 순서를 새 메뉴가 밀어내지 않게)
 const NAV_SHORT = {now: "듣는 곡", pick: "고르기", mine: "기록", library: "폴더", lock: "로그인"};
@@ -2655,7 +2668,7 @@ $("emg-form").addEventListener("submit", async (e) => { e.preventDefault(); cons
 let verTaps = [];
 $("version-line").addEventListener("click", () => { verTaps = [...verTaps, Date.now()].filter((t) => Date.now() - t < 3000); if (verTaps.length >= 5) { $("emg").hidden = false; $("emg").scrollIntoView({block: "center"}); $("emg-input").focus(); } });
 $("bg-file").addEventListener("change", () => { const f = $("bg-file").files[0]; $("bg-file").value = ""; useImage(f); });
-window.addEventListener("resize", () => { EMO.close(); openMore(false); openOut(false); openBell(null); openShareBox(false); applyPanels(); });
+window.addEventListener("resize", () => { EMO.close(); openMore(false); openOut(false); openBell(null); openShareBox(false); applyPanels(true); });
 if (window.ResizeObserver) { const ro = new ResizeObserver(() => fitNow()), eo = new ResizeObserver(listEnd); for (const v of [$("main"), ...document.querySelectorAll(".view")]) eo.observe(v); ro.observe($("main")); ro.observe($("np-info")); const lo = new ResizeObserver(() => { if (S.view === "lyrics" && !LY.hold) lyGo(true); }); lo.observe($("ly-box")); lo.observe($("ly-lines"));      // 창이나 글자 크기가 바뀌면 지금 줄을 다시 그 자리로
   const so = new ResizeObserver(() => requestAnimationFrame(fitSide)); so.observe($("side")); so.observe($("side-list")); so.observe($("upd")); so.observe($("conn-card")); }
 // 막대의 채운 길이. 값은 여러 곳에서 정하므로 값을 넣는 자리를 한 번 감싸서 빠뜨리지 않게
