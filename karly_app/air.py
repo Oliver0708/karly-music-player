@@ -23,7 +23,7 @@ DELAY_MS = 2000                 # 친구에게는 이만큼 늦게 들림: 섞�
 WAIT_S = 0.3                    # 귀에 들린 뒤 이만큼 있다가 섞음(목소리가 여기까지 오는 시간)
 BITRATE_K = 160
 KEEP_S = 8                      # 통의 길이
-PULL, JUMP_S = 0.004, 0.06      # 목소리를 읽는 빠르기를 바꾸는 한계, 이보다 어긋나면 한 번에 옮김
+PULL, JUMP_S = 0.004, 0.025     # 목소리를 읽는 빠르기를 바꾸는 한계, 이보다 어긋나면 한 번에 옮김
 VOL_MIN = 0.3                   # 반주를 아주 작게 해 두었어도 목소리가 너무 커지지 않게
 
 
@@ -40,7 +40,7 @@ class Line:
         self.np, self.rate, self.size = np, rate, rate * KEEP_S
         self.b = np.zeros((self.size, 2), np.float32)
         self.end = self.first = -1                           # 넣은 끝, 처음 번호
-        self.off: deque = deque(maxlen=15)                   # 0번 샘플이 마이크에 들어온 시각. 섞는 자리(0.3초 전)의 앞뒤만
+        self.off: deque = deque(maxlen=41)                   # 조각마다 (처음 번호, 0번 샘플이 마이크에 들어온 시각)
         self.p: Optional[float] = None                       # 읽던 자리
 
     def put(self, i: int, at: float, a) -> None:
@@ -55,14 +55,18 @@ class Line:
             self.b[np.arange(k, min(i, k + 4800)) % self.size] = 0
         self.b[np.arange(i, i + len(a)) % self.size] = a
         self.end = i + len(a)
-        self.off.append(at - i / self.rate)
+        self.off.append((i, at - i / self.rate))
 
     def read(self, at: float, n: int, rate: int):
         """마이크에 at초에 들어온 것부터 n샘플(rate로). 없으면 조용함."""
         np, out = self.np, self.np.zeros((n, 2), self.np.float32)
         if not self.off:
             return out
-        want, step = (at - middle(self.off)) * self.rate, self.rate / rate
+        want, step, off = 0.0, self.rate / rate, list(self.off)
+        for k in range(len(off) - 1, -1, -1):                # 그때 소리가 든 조각과 그 둘레의 시각을 따름: 마이크가 끊겼다 이어지면 그 앞뒤가 다름
+            want = (at - middle(o for _, o in off[max(0, k - 2):k + 3])) * self.rate
+            if want >= off[k][0]:
+                break
         fresh = self.p is None or abs(want - self.p) > JUMP_S * self.rate
         if fresh:
             self.p = want

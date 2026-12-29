@@ -223,6 +223,7 @@ class Voice:
         self.mute = False
         self.air = None                                             # 친구에게 들려주기: (나간 자리, 마이크에 들어온 시각, 소리)를 받는 곳. 없으면 아무 데도 안 줌
         self.came, self.in_s = (0.0, 0), 0.0                        # 마지막 조각이 들어온 시각과 그때 통의 끝, 마이크가 말한 늦음(초)
+        self.zero = 0.0                                             # 0번으로 나간 샘플이 마이크에 들어온 시각
         self.starts: deque = deque(maxlen=100)                      # 0번 샘플이 들어온 시각을 조각마다 셈한 것
 
     def hear(self, x) -> None:
@@ -253,7 +254,9 @@ class Voice:
         air = self.air
         if air:                                                     # 친구에게는 '에코만'으로 부르는 중에도 바로 소리까지
             at, w = self.came
-            air(first, at - (w - start) / r.ri - self.in_s, np.stack((0.95 * x + self.wet * a, 0.95 * x + self.wet * b), 1))
+            if r.on:                                                # 끊긴 조각은 자리를 모르므로 앞 조각에 이어 셈
+                self.zero = at - (w - start) / r.ri - self.in_s - first / r.ro
+            air(first, self.zero + first / r.ro, np.stack((0.95 * x + self.wet * a, 0.95 * x + self.wet * b), 1))
         y = np.empty((n, 2), F)
         y[:, 0], y[:, 1] = self.dry * x + self.wet * a, self.dry * x + self.wet * b
         for at, c in self.click:

@@ -68,6 +68,20 @@ async def main():
     wav = os.path.join(H, "a.wav")
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "aevalsrc=0.6*sin(2*PI*500*t)*lt(mod(t\\,0.5)\\,0.05)|0:d=60:s=48000", wav], check=True)
 
+    # ---- 컴퓨터가 버거워 마이크 조각이 자꾸 늦게 와도(끊겨도) 부른 때를 안 놓침
+    from karly_app import voice; now = [0.0]; real, voice.time = voice.time, types.SimpleNamespace(monotonic=lambda: now[0], perf_counter=lambda: 0.0)
+    def slow(seed, stall, B=256, at0=100):
+        g = np.random.default_rng(seed); v = voice.Voice(48000, 48000); v.wet = 0.; L = Line(48000); v.air = lambda i, at, y: L.put(i, at, y); v.in_s = .02; ev = []; late = 0.; out = []; r = at0
+        for k in range(48000 * 14 // B):
+            t = at0 + (k + 1) * B / 48000; late = max(late, t + g.uniform(.02, .12)) if g.random() < stall else late; ev += [(max(t, late), 0, k), (t + 1e-4, 1, k)]
+        for now[0], out_side, k in sorted(ev):
+            t = np.arange(k * B, k * B + B) / 48000 + at0 - .02
+            v.say(B) if out_side else v.hear(np.where(t % .7 < .05, np.sin(2 * np.pi * 1900 * t) * .25, 0).astype(np.float32))
+            while r < now[0] - .3: out.append(L.read(r, 960, 48000)[:, 0]); r += .02
+        d = [((u + at0 + .35) % .7 - .35) * 1000 for u in bursts(np.concatenate(out), 1900) if u > 3]; return min(d), float(np.median(d)), max(d), v.ring.gaps
+    d = [slow(k, 0) for k in range(2)]; check("한가하면 목소리가 1ms 안", all(-1 < a and b < 1 for a, _, b, _ in d), d)
+    d = [slow(k, x) for x in (.003, .02) for k in range(4)]; check("마이크가 자꾸 끊겨도 제때(앞머리가 잘린 소리만 늦음)", all(-6 < a and abs(m) < 4 and b < 60 for a, m, b, _ in d) and d[-1][3] > 20, d); voice.time = real
+
     # ---- 통: 시계가 조금 다르고 들쭉날쭉해도 제때 읽힘
     g = np.random.default_rng(3); L = Line(48000); t0 = 1000.0; got = []
     for i in range(0, 48000 * 6, 1920):
@@ -122,7 +136,7 @@ async def main():
     def sound(rows):
         w = OggOpusWriter(); return np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "ogg", "-i", "pipe:0", "-f", "f32le", "-ac", "1", "-ar", "48000", "pipe:1"], input=w.head() + b"".join(w.packet(r[3]) for r in rows), capture_output=True).stdout, np.float32)
     x = sound(now); back = [t + seqs[0] * .02 for t in bursts(x, 500)]; mine = [t + seqs[0] * .02 + b for t in bursts(x, 1900)]; d1 = [((t + .25) % .5 - .25) * 1000 for t in back[2:-1]]; d2 = [((t + .35) % .7 - .35) * 1000 for t in mine[2:-1]]
-    print("   재는 기준의 밀림 ms", round((base() - b) * 1000, 1), "들려주던 목소리를 읽는 자리의 밀림 ms", round(((time.monotonic() - 1 - np.median(s.air.line.off)) * s.air.line.rate - s.air.line.p) / s.air.line.rate * 1000) if s.air and s.air.line and s.air.line.p else "")
+    print("   재는 기준의 밀림 ms", round((base() - b) * 1000, 1), "들려주던 목소리를 읽는 자리의 밀림 ms", round(((time.monotonic() - 1 - s.air.line.off[-1][1]) * s.air.line.rate - s.air.line.p) / s.air.line.rate * 1000) if s.air and s.air.line and s.air.line.p else "")
     print("   반주의 어긋남 ms", np.round(np.median(d1), 1), " 목소리의 어긋남 ms", np.round(np.median(d2), 1), np.round([min(d2), max(d2)], 1)); timed("반주가 제자리", len(d1) > 5 and max(map(abs, d1)) < 16, d1, born); timed("목소리가 부른 때에 맞음(±30ms)", len(d2) > 3 and max(map(abs, d2)) < 30, d2, born)
     check("보내는 양", 120 < sum(len(r[3]) for r in now) * 8 / len(now) / 20 < 200, sum(len(r[3]) for r in now) * 8 / len(now) / 20)
 
