@@ -69,7 +69,7 @@ function vdFit() {
 async function vdBig(on) {
   on = on && !!watching() && !!watching().ok; if (on === VD.big) return; VD.big = on; const turn = VD.turn = (VD.turn || 0) + 1;
   if (on && S.view !== "now") setView("now"); if (on) { S.peek = null; openMore(false); VD.open = ""; VD.held = roomNow(); }
-  VD.chat = on && !!watching().together && window.innerWidth > 999 && S.snap.settings?.video_chat !== false; document.body.classList.toggle("vd-big", on); $("vd-ctl").hidden = !on; if (VD.chat && roomOf("party")) setRoom("party"); vdSides(); vdFull(); applyPanels(true); vdFit(); vdPut(); (on ? $("vc-out") : $("vd-big")).focus({preventScroll: true});
+  VD.chat = on && !!watching().together && window.innerWidth > 999 && S.snap.settings?.video_chat !== false; document.body.classList.toggle("vd-big", on); $("vd-ctl").hidden = !on; if (VD.chat && roomOf("party")) { setTab("chat"); setRoom("party"); } vdSides(); vdFull(); applyPanels(true); vdFit(); vdPut(); (on ? $("vc-out") : $("vd-big")).focus({preventScroll: true});
   const r = await call("video_full", {on}); if (VD.turn !== turn) return; VD.real = on && !!r.real; VD.fullAt = Date.now(); if (on) { VD.chat ||= !!watching()?.together && window.innerWidth > 999 && S.snap.settings?.video_chat !== false && VD.real; vdSides(); applyPanels(true); vdFull(); vdPut(); }
 }
 function vdSides() { document.body.classList.toggle("vd-chat", VD.big && VD.chat); for (const id of ["side", "main-wrap", "player"]) $(id).inert = VD.big; $("aside").inert = VD.big && !VD.chat; }
@@ -206,7 +206,7 @@ Object.assign(ACTIONS, {
   video_say: () => { const v = watching(), y = v?.say; if (!y) return; if (y.k === "from") { VD.saidOff = `${v.load}|${y.k}`; vdSay(); call("seek", {pos_ms: 0}); } else if (y.k === "maybe") call("video_pick", {id: y.id}); else vdLink(y.id); },
   video_mute: () => call("save_settings", {changes: {reacts: S.snap.settings.reacts === false}}),
 });
-function vdChat(on, keep) { VD.chat = on && !!watching()?.together; if (keep) call("save_settings", {changes: {video_chat: VD.chat}}); if (VD.chat && roomOf("party")) setRoom("party"); vdSides(); applyPanels(true); vdFull(); vdPut(); }
+function vdChat(on, keep) { VD.chat = on && !!watching()?.together; if (keep) call("save_settings", {changes: {video_chat: VD.chat}}); if (VD.chat && roomOf("party")) { setTab("chat"); setRoom("party"); } vdSides(); applyPanels(true); vdFull(); vdPut(); }
 window.addEventListener("resize", () => { if (VD.big && VD.real && Date.now() - VD.fullAt > 1500 && window.innerHeight < window.screen?.height * .85) return vdBig(false); vdFit(); vdPut(); vdFull(); });      // 창의 버튼으로 전체 화면에서 나왔을 때
 window.addEventListener("keydown", (e) => { if (e.key === "Escape" && (VD.big || VD.open) && watching() && !document.querySelector(".modal:not([hidden])")) { e.preventDefault(); if (VD.big) vdBig(false); else ACTIONS.video_shut(); } });
 document.addEventListener("visibilitychange", () => { if (S.snap?.video) call("video_shown", {on: !document.hidden}); });

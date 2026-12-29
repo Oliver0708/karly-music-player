@@ -65,6 +65,10 @@ async def main():
         for v in ("9,<b>", "party,7", None, ["7"], "1" * 6001):
             check(f"서버 차례 {str(v)[:12]!r}: 거절하고 그대로", not (await api("set_look", changes={"room_order": v}))["ok"] and Settings().get("room_order") == "9,7,8")
         await api("set_look", changes={"room_order": ""}); check("서버 차례 비우기", Settings().get("room_order") == "")
+        check("별표 친구: 저장하고 다시 켜도 남음", core.settings.get("friends_star") == "" and (await api("set_look", changes={"friends_star": "12,34"}))["ok"] and Settings().get("friends_star") == "12,34" and core.public_settings()["friends_star"] == "12,34")
+        check("별표 친구: 이상한 값은 거절하고 그대로", all([not (await api("set_look", changes={"friends_star": v}))["ok"] for v in ("a,b", "1;2", "9" * 9001)]) and Settings().get("friends_star") == "12,34")
+        check("별표 친구: 설정 폴더 안에만 있어서 모두 지우고 닫기에 같이 지워짐", Settings().path.parent in paths.all_dirs() and "12,34" in Settings().path.read_text("utf-8"))
+        await api("set_look", changes={"friends_star": ""})
         await api("set_look", changes={"menu": "library,-now,x,library,--find,<b>,pick", "tabs": "chart,-fav", "parts_off": "next,-today,bogus", "chat_side": "left"}); got = {k: Settings().get(k) for k in ("menu", "tabs", "parts_off", "chat_side")}
         check("메뉴 순서: 아는 이름만 한 번씩 적음", got == {"menu": "library,-now,pick", "tabs": "chart,-fav", "parts_off": "next", "chat_side": "left"}, got)
         await api("set_look", changes={"fine": {"r": 180, "row": 48, "bw": 9, "glow": True, "speed": 1.4000001, "spring": 100, "turn": float("nan"), "vinyl": "#E9E4D4", "groove": "heard", "bars": "dots", "nb": 4, "x": 1}, "motion_off": "queue,<b>,queue,drop, mix"}); got = [Settings().get("fine"), Settings().get("motion_off")]

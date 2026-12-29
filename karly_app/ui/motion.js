@@ -382,13 +382,15 @@ wire("click", (e) => {
 });
 fix.tab = () => { unmark("seg-on"); still($("pick-body")); };
 
-// ---- 서버 채팅을 옮길 때: 고른 표시가 미끄러지고, 그 방이 옆에서 들어옴
+// ---- 서버 채팅을 옮길 때: 그 방이 옆에서 들어옴
 function room(was, id) {
   const bar = $("room-bar"), all = [...bar.children], a = all.find((b) => b.dataset.room === was), b = all.find((x) => x.dataset.room === id), d = a && b && all.indexOf(a) > all.indexOf(b) ? -1 : 1, c = S.roomEls.get(id); if (!b) return;
-  if (a) slide(b, a, "ring", {r: .3, z: .8});
   if (!c || c.root.hidden) return; mv(c.name, "translate").set([d * 22, 0]).to(0, {r: .3}); mv(c.name, "opacity").set(0).to(1, {r: .22}); mv(c.body, "translate").set([d * Math.min(90, c.body.offsetWidth * .35), 0]).to(0, {r: .32, z: .95}); mv(c.body, "opacity").set(0).to(1, {r: .2});
 }
-fix.room = () => unmark("ring");
+fix.room = () => { for (const c of S.roomEls.values()) { still(c.name); still(c.body); } };
+// 오른쪽 창의 탭과 목록이 바뀔 때: 새 것이 가는 쪽에서 조금 밀려 들어옴
+function page(box, d) { if (!box || box.hidden) return; mv(box, "translate").set([d * 26, 0]).to(0, {r: .3}); mv(box, "opacity").set(0).to(1, {r: .2}); }
+const PAGES = ["rooms", "tab-chat", "tab-servers", "tab-friends", "tab-people", "sheet"], tabWas = fix.tab; fix.tab = () => { tabWas(); for (const id of PAGES) still($(id)); };
 
 // ---- 채팅에 글이 올 때: 앞의 글이 한 덩어리로 올라가고, 내 글은 입력 칸 쪽에서. 맨 아래를 보고 있을 때만(그건 app.js가 봄)
 function say(log, n, mine) {
@@ -658,6 +660,6 @@ const SHOWN = (() => {
 function demo(id, stage) { for (const x of stage.querySelectorAll("*")) still(x); stage.replaceChildren(); return level() > 0 && !!SHOWN[id] && !bad.has("demo") && guard("demo", () => SHOWN[id](stage)); }
 
 const tune = (x) => { Object.assign(U, x); if (can && S.snap) guard("rec", () => { ring.w = 0; ring.size(); deck(); }); };      // 새긴 홈은 색이 바뀌었을 수 있으니 다시 그림
-const API = {tune, U, zz, demo, notes, nudge, shapes, shaped, glideTop, folding, folded, outs, paneMark, paneGo, paneStop, opened, share, theme, wash, cine, C, before, song, glow, leave, arrive, came, flyOff, SONG, deck, line, bars, look, disc, ring, D, LINE, has, enter, room, say, L, gone: 0, tick, relabel, icon, navTo, vol, heart, lyric, roll, pop, tween, NAMES, bad, live, clocks, level, on, off, play, guard, after, drop, run, mv, moved, still, settle, Q, G};
+const API = {tune, U, zz, demo, notes, nudge, shapes, shaped, glideTop, folding, folded, outs, paneMark, paneGo, paneStop, opened, share, theme, wash, cine, C, before, song, glow, leave, arrive, came, flyOff, SONG, deck, line, bars, look, disc, ring, D, LINE, has, enter, room, page, say, L, gone: 0, tick, relabel, icon, navTo, vol, heart, lyric, roll, pop, tween, NAMES, bad, live, clocks, level, on, off, play, guard, after, drop, run, mv, moved, still, settle, Q, G};
 return API;
 })();

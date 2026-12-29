@@ -74,7 +74,7 @@ summary{list-style:none}summary::-webkit-details-marker{display:none}summary::be
 /* ---- 내 기록 */
 .m-tag{color:var(--muted)}.m-title{font-size:30px;letter-spacing:-.045em;line-height:1.2}.m-time{font-size:38px;font-weight:700;letter-spacing:-.055em;line-height:1.15}.main.narrow .m-title{font-size:22px}.main.narrow .m-time{font-size:27px}@media (min-width:1500px){.main:not(.narrow) .m-title{font-size:36px}}
 /* ---- 채팅 */
-.aside{background:none}:is(.rooms-top,.room-line,.tabs,.chat-form,.chat-head,.replying,.player):is(*){border-color:transparent}:root.lined :is(.rooms-top,.room-line,.tabs,.chat-form,.chat-head,.player){border-color:var(--line)}
+.aside{background:none}:is(.tabs,.chat-form,.chat-head,.replying,.player):is(*){border-color:transparent}:root.lined :is(.tabs,.chat-form,.chat-head,.player){border-color:var(--line)}
 .chat-form{padding:10px 12px 14px}.chat-log{padding:8px 16px 12px;gap:0}.mark{border-color:transparent;background:var(--ink08)}.mark.me{border-color:var(--accent-text)}.now-ask{border-color:transparent;background:var(--ink05)}.preview{border-left:0;padding:8px 12px;background:var(--ink05);border-radius:calc(12px*var(--r))}
 /* 같은 사람이 이어서 쓴 글은 한 덩어리로(app.js chatRun): 얼굴, 이름, 때는 첫 글에만 */
 .chat-log .msg{margin-top:16px}.chat-log .msg:first-child{margin-top:2px}.chat-log .msg.run{margin-top:3px}.msg.run .av{visibility:hidden;height:0}.msg.run .msg-meta{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.msg.run .acts{top:-14px}.acts{background:linear-gradient(var(--card),var(--card)),var(--bg)}      /* 밝은 배경에서 밑의 글이 비치지 않게 */.msg-text{line-height:1.5}.msg-meta b{font-size:13px;letter-spacing:-.01em}.msg-meta span{font-size:11px}

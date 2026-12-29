@@ -96,7 +96,7 @@ OPEN_FAILS = 3               # 잇달아 이만큼 못 열면 멈춤
 AGAIN_MS = 30_000            # 끊긴 곡을 새 주소로 다시 연 뒤 이만큼은 더 나와야 또 다시 열어 봄(끝없이 되풀이하지 않게)
 COVER_JOBS, COVER_ASK, COVER_WAIT = 3, 60, 200     # 목록 커버: 한 번에 받는 수, 화면이 한 번에 묻는 수, 기다리는 줄
 COVER_REST_S = 600           # 커버가 없던 곡은 이만큼 다시 찾지 않음
-LOOK_KEYS = ("bg_mode", "bg_color", "bg_blur", "sky", "sky_clock", "side_open", "aside_open", "ticker", "rooms_open", "room_order", "up_split", "up_look", "recent_view", "pick_cards",
+LOOK_KEYS = ("bg_mode", "bg_color", "bg_blur", "sky", "sky_clock", "side_open", "aside_open", "ticker", "rooms_open", "room_order", "friends_star", "up_split", "up_look", "recent_view", "pick_cards",
              "accent", "now_shape", "motion", "title_size", "lyric_size", "app_icon", "chat_tip", "own_bar", "share_way", "menu", "tabs", "parts_off", "chat_side", "fine", "motion_off", "moods")    # 화면 모양만 바꾸는 설정
 LOOK_CHOICES = {"now_shape": ("record", "square", "cover"), "up_look": ("cards", "list"), "recent_view": ("list", "covers"), "motion": ("off", "normal", "more"),
                 "title_size": ("s", "m", "l", "xl"), "lyric_size": ("s", "m", "l", "xl"), "app_icon": ("violet", "pink", "bright"),
@@ -3062,6 +3062,8 @@ class Core:
             return {"ok": False, "message": "배경은 기본, 색, 하늘, 사진 가운데 하나예요."}
         if "room_order" in ch and not re.fullmatch(r"[0-9,]{0,6000}", str(ch["room_order"])):
             return {"ok": False, "message": "서버 순서를 읽지 못했어요."}
+        if "friends_star" in ch and not re.fullmatch(r"[0-9,]{0,9000}", str(ch["friends_star"])):
+            return {"ok": False, "message": "별 붙인 친구를 읽지 못했어요."}
         if "bg_color" in ch and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(ch["bg_color"])):
             return {"ok": False, "message": "색을 읽지 못했어요."}
         if "accent" in ch and ch["accent"] not in ("", "cover") and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(ch["accent"])):

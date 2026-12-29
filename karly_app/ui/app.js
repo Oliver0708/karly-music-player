@@ -103,7 +103,7 @@ function handle({kind, data}) {
     case "room_set": { const r = roomOf(data.room); if (r) { const by = new Map(data.messages.map((m) => [m.id, m])); r.messages = r.messages.map((m) => by.get(m.id) || m); renderRooms(); } break; }
     case "edit_no": { const c = S.roomEls.get(data.room); if (c?.edit?.id === data.id) c.edit.sent = 0; break; }
     case "wish": wishCame(data); break;
-    case "party": { const was = theirNext(), list = JSON.stringify(theirList()), on = guest(), ask = !!s.party?.wish; s.party = data; if (on !== guest()) S.pastOpen = false; renderWishes(); if (ask !== !!data.wish) { renderPick(); renderFind(); renderQueue(); } if (was?.id !== theirNext()?.id || was?.cover !== theirNext()?.cover || list !== JSON.stringify(theirList()) || on !== guest()) renderQueue(); } if (!data.role) { S.partyShut = false; delete S.unread.party; } renderParty(); renderNow(); renderRooms(); renderMore(); renderConn(); SING.draw(); break;
+    case "party": { const was0 = s.party?.role, was = theirNext(), list = JSON.stringify(theirList()), on = guest(), ask = !!s.party?.wish; s.party = data; if (on !== guest()) S.pastOpen = false; if (data.role && !was0) setTab("chat"); renderWishes(); if (ask !== !!data.wish) { renderPick(); renderFind(); renderQueue(); } if (was?.id !== theirNext()?.id || was?.cover !== theirNext()?.cover || list !== JSON.stringify(theirList()) || on !== guest()) renderQueue(); } if (!data.role) { S.partyShut = false; delete S.unread.party; } renderParty(); renderNow(); renderRooms(); renderMore(); renderConn(); SING.draw(); break;
     case "together": s.together = data && data.guild_id ? data : null; markPos();   // 끝나면 빈 값이 옴: 있다고 보면 막대가 안 사라짐
       renderTogether(); renderNow(); renderConn(); break;
     case "rest": s.rest = data?.guild_id ? data : null; renderRest(); break;
@@ -1547,7 +1547,7 @@ function songCard(x, m, r) {
   card.song = song; return card;
 }
 // 만든 사람에게: 신청이 왔을 때의 알림. 그 방이나 대기열을 보고 있으면 거기 이미 보임
-const wishSeen = () => S.view === "queue" || asideVisible() && roomNow() === "party";
+const wishSeen = () => S.view === "queue" || chatSeen() && roomNow() === "party";
 function wishNote() { const n = NOTES.get("wish"); if (n?.label && wishSeen()) endNote(n); }                // 알림을 안 누르고 그리로 갔으면 거둠
 function wishCame(d) {
   if (wishSeen()) return;
@@ -1581,65 +1581,86 @@ function roomPick(saved, rooms, partyShut) {
   const own = ids.filter((i) => i !== "party"); return (saved || "").split(",").find((i) => own.includes(i)) ?? own[0] ?? ids[0] ?? null;      // 0.1.8은 펼친 서버를 쉼표로 여럿 적었음
 }
 const roomNow = () => roomPick(S.openNow ?? S.snap?.settings?.rooms_open, roomList(), S.partyShut);
+// 채팅 탭이 정말로 보이는지. 서버나 친구 탭을 보는 동안 온 글은 새 글로 세고, 알림 소리도 남
+const chatSeen = () => asideVisible() && S.tab === "chat" && !S.sheet;
 function setRoom(id) {
-  const was = roomNow(); delete S.unread[id]; S.peopleUp = null; S.partyShut = id !== "party" && !!roomOf("party");
+  const was = roomNow(); if (chatSeen()) delete S.unread[id]; S.partyShut = id !== "party" && !!roomOf("party");
   if (id !== "party" && id !== (S.openNow ?? S.snap.settings?.rooms_open)) { S.openNow = id; look({rooms_open: id}); }
-  renderRooms(); if (was !== id) MO.play("room", () => MO.room(was, id));
+  renderRooms(); if (was !== id && chatSeen()) MO.play("room", () => MO.room(was, id));
 }
 function takeRoomMsg(m) {
   const r = roomOf(m.room); if (!r) return;
   r.messages.push(m); if (r.messages.length > 200) r.messages.shift();
   if (m.line) return renderRooms();                                             // 누가 들어오고 나간 줄은 새 글로 안 셈
   S.roomEls.get(m.room)?.at.came(m); if (m.room === "party") SING.say(m);
-  if (!m.mine && !(asideVisible() && roomNow() === m.room)) S.unread[m.room] = (S.unread[m.room] || 0) + 1;
+  if (!m.mine && !(chatSeen() && roomNow() === m.room)) S.unread[m.room] = (S.unread[m.room] || 0) + 1;
   if (!asideVisible() && !m.mine) $("rail-chat-dot").hidden = false;
   renderSlim(); renderRooms();
 }
-// 사람 한 줄(서버의 방도, 고른 사람끼리의 방도 같은 모양): 얼굴과 이름은 왼쪽에, 무엇을 하는지는 늘 이름 아래에, 버튼은 오른쪽 끝에
+// 사람 한 줄: 얼굴과 이름은 왼쪽에, 무엇을 하는지는 이름 아래에, 버튼이나 고르는 동그라미는 오른쪽 끝에
 const whoText = (p, say, song) => el("span", {class: "who"}, el("b", {text: p.name || "?"}), say ? el("small", {class: song ? "hears" : "", text: say}) : null);
-// 같이 듣기를 연 사람: 고르는 대신 입장을 요청함. 내가 이미 듣는 중이면 표시만
-function hostChip(p, party) {
-  const mine = (party?.asked || []).includes(p.user_id), can = !party?.role && (S.snap.features || []).includes("party_ask");
-  return el("div", {class: "person hosting" + (mine ? " waiting" : ""), title: p.name || null}, avatar(p), whoText(p, mine ? "대답을 기다리는 중" : "같이 듣는 중"), can ? askButton(p, mine) : null);
-}
 function askButton(p, mine) {
   const go = async (a) => { a.disabled = true; const r = await call(mine ? "party_unask" : "party_ask", {user_id: p.user_id}); a.disabled = false; if (r.message) toast(r.message); };
   return el("button", {type: "button", class: "ask", text: mine ? "취소" : "입장 요청", "aria-label": `${p.name || "?"}님에게 ${mine ? "넣은 입장 요청 취소" : "입장 요청"}`, onclick: (e) => go(e.currentTarget)});
 }
-// 서버 한 칸의 사람들. 바뀐 것이 없으면 다시 만들지 않음(누르는 사이에 버튼이 바뀌지 않게)
-function drawPeople(c, people, s) {
-  const key = JSON.stringify([people, s.party?.role, s.party?.asked, s.party?.members?.map((m) => [m.user_id, m.state === "invited"]), s.party?.supported, s.features, [...S.picks], S.imgGen]); if (c.pk === key) return; c.pk = key;
-  const spot = (n) => n && c.people.contains(n) ? [[...c.people.children].find((x) => x.contains(n))?.dataset.u, n.className === "ask"] : null, at = spot(document.activeElement);
-  const rows = people.map((p) => { const n = p.song && !p.party ? friendRow(p, s.party) : personChip(p, s.party); n.dataset.u = p.user_id; return n; }), top = c.people.scrollTop;
-  // 차례: 같이 듣는 중, 곡을 듣는 중, 앱만 켬, 통화방에만 있음(부를 수 없음)
-  const rank = (n) => ["hosting", "inroom", "song"].findIndex((x) => n.classList.contains(x)) + 1 || (n.classList.contains("away") ? 5 : 4); c.people.replaceChildren(...[1, 2, 3, 4, 5].flatMap((k) => rows.filter((n) => rank(n) === k))); c.people.scrollTop = top;
-  if (at) { const n = rows.find((x) => x.dataset.u === at[0]); (at[1] && n?.querySelector(".ask") || (n?.matches("button") ? n : n?.querySelector("button")))?.focus({preventScroll: true}); }
-}
-// 같이 듣는 방의 사람. 만든 사람이 맨 앞이고, 아직 안 들어왔거나 끊긴 사람은 흐리게. 위의 한 줄에는 얼굴만 있고(drawRoomLine), 이름은 그 줄을 누르면 펼쳐짐
+// 같이 듣는 방의 사람. 만든 사람이 맨 앞
 function insiders(p) { return p?.role && p.host?.name ? [{...p.host, lead: true}, ...(p.members || []).filter((m) => m.user_id !== p.host.user_id)] : []; }
 const outside = (m) => m.state === "invited" || m.state === "away";
-function drawInside(c, s) {
-  const list = insiders(s.party), key = JSON.stringify([list.map((m) => [m.user_id, m.name, m.img, m.avatar, m.state]), S.imgGen]), top = c.people.scrollTop; if (c.pk === key) return; c.pk = key;
-  c.people.replaceChildren(...list.map((m) => { const why = MEMBER[m.state] || ""; return el("div", {class: "person" + (why ? " away" : ""), title: m.name || null}, avatar(m), whoText(m, why || (m.lead ? "만든 사람" : ""))); })); c.people.scrollTop = top;
+// 사람 목록 넷: 친구 탭(앱을 켠 친구 모두), 서버 이름을 누르면 그 서버의 사람, '함께 듣는 중'을 누르면 듣는 사람, 초대를 누르면 부를 수 있는 사람.
+// 친구 탭 말고는 채팅 자리에 잠깐 펼쳐지는 장(S.sheet = [종류, 방 번호, 연 단추]). < 나 탭, Esc로 돌아감
+const MANY_FRIENDS = 12, MANY_SERVERS = 8, finds = (q, name) => !q || String(name || "").toLowerCase().includes(q), STAR = "M12 4.200l2.400 4.900 5.400.8-3.900 3.800.9 5.400-4.800-2.500-4.800 2.500.9-5.400-3.900-3.800 5.400-.8z";
+const starred = () => new Set((S.snap?.settings?.friends_star || "").split(",").filter(Boolean));
+function setStar(u) { const all = starred(); all.delete(u) || all.add(u); look({friends_star: [...all].slice(-300).join(",")}); renderRooms(); }
+// 모든 서버의 사람을 한 번씩만. 입장을 요청한 사람, 같이 듣는 중, 곡을 듣는 중, 앱만 켬, 통화방의 차례
+function everyone(rooms) {
+  const asks = new Set((S.snap.party?.asks || []).map((p) => String(p.user_id))), all = new Map(), rank = (p) => asks.has(String(p.user_id)) ? 0 : p.party ? 1 : p.song ? 2 : p.app ? 3 : 4;
+  for (const r of rooms) if (r.id !== "party") for (const p of r.people || []) { const o = all.get(p.user_id); if (!o) all.set(p.user_id, {...p, at: [r.name], in: [r.id]}); else { o.at.push(r.name); o.in.push(r.id); o.app ||= p.app; o.song ||= p.song; o.party ||= p.party; o.join ||= p.join; } }
+  return [...all.values()].sort((x, y) => rank(x) - rank(y));
 }
+function openSheet(kind, id, from) { dropSheet(); S.sheet = [kind, id, from || null]; openBell(null); EMO.close(); $("sh-q").value = ""; S.folkKey = {}; if (kind === "invite") S.picks.clear(); renderRooms(); if (!S.sheet) return; $("sh-list").scrollTop = 0; $("sheet-back").focus({preventScroll: true}); MO.play("tab", () => MO.page($("sheet"), 1)); }
+function dropSheet() { const s = S.sheet; S.sheet = null; if (s?.[0] === "invite") S.picks.clear(); if (chatSeen()) delete S.unread[roomNow()]; return s; }      // 고르던 것은 그 목록과 같이 사라짐
+function closeSheet() { const s = dropSheet(); if (!s) return; renderRooms(); MO.play("tab", () => MO.page($(pageNow()), -1)); if (s[2]?.isConnected) s[2].focus({preventScroll: true}); }
+const pageNow = () => S.sheet ? "sheet" : S.tab === "servers" ? "tab-servers" : S.snap?.rooms?.on || roomList().length ? {chat: "rooms", people: "tab-friends"}[S.tab] : `tab-${S.tab}`;
+// 한 사람. pick: 고르는 목록이면 오른쪽 끝에 동그라미, 아니면 할 수 있는 일과 별
+function folkLine(p, x) {
+  const id = String(p.user_id), mine = x.asked.includes(p.user_id), song = p.song && !p.party, say = p.say || (mine ? "대답을 기다리는 중" : p.party ? "같이 듣는 중" : song ? `♪ ${heard(p.song)}` : p.app ? "접속 중" : "통화방"), tip = [song && !p.song.own ? heard(p.song) : p.name, (p.at || []).join(", ")].filter(Boolean).join("\n"), face = [avatar(p), whoText(p, say, song && !mine)];
+  if (x.pick) { const on = S.picks.has(p.user_id); return el("button", {type: "button", class: "person" + (on ? " on" : ""), role: "checkbox", "aria-checked": String(on), "data-u": id, title: tip, onclick: () => pickOne(p, !S.picks.has(p.user_id))}, ...face, el("i", {class: "tick", "aria-hidden": "true"})); }
+  const star = x.stars.has(id), ask = p.app && (mine || x.ask && (p.party || p.join));
+  return el("div", {class: "person" + (p.party ? " hosting" : "") + (mine ? " waiting" : "") + (p.off || !p.say && !p.app ? " away" : ""), "data-u": id, title: tip}, ...face, ask ? askButton(p, mine) : null,
+    x.star && p.app ? el("button", {type: "button", class: "star", "aria-pressed": String(star), title: star ? "별표 빼기" : "별표를 누르면 맨 위에 나와요", "aria-label": `${p.name || "?"}, ${star ? "별표 빼기" : "별표 붙이기"}`, onclick: () => setStar(id)}, lineIcon(STAR)) : null);
+}
+// 목록 하나를 그림. 바뀐 것이 없으면 그대로(누르는 사이에 줄이 안 바뀌게), 굴린 자리와 초점은 지킴
+function drawFolks(name, parts, x, none) {
+  const box = $(`${name}-list`), find = $(`${name}-find`), total = parts.reduce((n, p) => n + p[1].length, 0); find.hidden = total <= MANY_FRIENDS; const q = find.hidden ? "" : $(`${name}-q`).value.trim().toLowerCase(), key = JSON.stringify([parts, {...x, stars: [...x.stars]}, [...S.picks], q, none, S.imgGen]);
+  if ((S.folkKey ||= {})[name] === key) return; S.folkKey[name] = key; const at = document.activeElement, held = box.contains(at) ? [at.closest("[data-u]")?.dataset.u, at.className] : null, top = box.scrollTop;
+  const seen = parts.map(([title, list]) => [title, list.filter((p) => finds(q, p.name))]).filter((p) => p[1].length);
+  box.replaceChildren(...seen.flatMap(([title, list]) => [...(title ? [el("p", {class: "fr-head"}, el("span", {text: title}), el("small", {text: String(list.length)}))] : []), ...list.map((p) => folkLine(p, x))]), ...(seen.length ? [] : [q ? el("p", {class: "as-none", text: "그런 이름의 친구가 없어요."}) : el("p", {class: "as-none"}, el("b", {text: none[0]}), el("span", {text: none[1]}))]));
+  box.scrollTop = top; if (held) { const n = [...box.children].find((n) => n.dataset.u === held[0]); (n?.matches("button") ? n : n?.querySelector(`.${held[1].split(" ")[0]}`) || n?.querySelector("button"))?.focus({preventScroll: true}); }
+}
+function folkRules() { const s = S.snap, pt = s.party; return {ask: !pt?.role && (s.features || []).includes("party_ask") && s.conn?.state === "online", asked: pt?.asked || [], stars: starred(), star: true, pick: false}; }
+const inParty = () => new Set((S.snap.party?.role ? insiders(S.snap.party) : []).map((m) => String(m.user_id)));
+function renderFriends() {
+  const x = folkRules(), here = everyone(roomList()).filter((p) => p.app), inn = inParty(), list = here.map((p) => inn.has(String(p.user_id)) ? {...p, party: false, song: null, join: false, say: "나와 같이 듣는 중"} : p), near = list.filter((p) => x.stars.has(String(p.user_id))), rest = list.filter((p) => !x.stars.has(String(p.user_id)));
+  $("fr-invite").hidden = !!partyWhy() || !list.length; drawFolks("fr", [["별표 친구", near], [near.length ? "접속 중" : "", rest]], x, ["지금은 아무도 없어요", "같은 서버의 친구가 {앱}를 켜면 여기에 저절로 나와요."]);
+}
+function renderSheet() {
+  const box = $("sheet"), [kind, id] = S.sheet || [], r = roomOf(id); if (S.sheet && (!r || S.tab === "chat" && id !== roomNow() || kind === "invite" && partyWhy())) dropSheet(); box.hidden = !S.sheet; if (!S.sheet) return;
+  const s = S.snap, x = folkRules(), go = $("sh-go"), all = everyone([r]), inn = inParty(), mine = (p) => inn.has(String(p.user_id)) ? {...p, party: false, song: null, join: false, say: "나와 같이 듣는 중"} : p; let title = "", sub = "", parts = [], none = ["지금은 아무도 없어요", ""]; go.hidden = true;
+  if (kind === "members") { title = r.name; sub = "이 서버의 사람"; parts = [["접속 중", all.filter((p) => p.app).map(mine)], ["통화방에만 있음", all.filter((p) => !p.app)]]; none[1] = "친구가 {앱}를 켜거나 칼리가 있는 통화방에 들어오면 나와요."; }
+  if (kind === "session") { title = "함께 듣는 사람"; sub = r.name; parts = id === "party" ? [["", insiders(s.party).map((m) => ({...m, app: true, say: MEMBER[m.state] || (m.lead ? "만든 사람" : "같이 듣는 중"), off: !!MEMBER[m.state], at: []}))]] : [["", all.filter((p) => p.party)]]; none = ["지금은 함께 듣는 사람이 없어요", ""]; x.star = false; }
+  if (kind === "invite") {
+    const home = id === "party" ? null : id, list = everyone(roomList()).filter((p) => p.app && !p.party && !inn.has(String(p.user_id))), near = list.filter((p) => x.stars.has(String(p.user_id))), rest = list.filter((p) => !x.stars.has(String(p.user_id))), here = rest.filter((p) => home && p.in.includes(home)), far = rest.filter((p) => !here.includes(p)), sel = picked();
+    title = "함께 들을 친구 초대"; x.pick = true; parts = [["별표 친구", near], [here.length && (near.length || far.length) ? r.name : "", here], [here.length || near.length ? "다른 친구" : "", far]]; none = ["지금 부를 수 있는 친구가 없어요", "친구가 {앱}를 켜면 여기에 나와요."]; go.hidden = !list.length; go.disabled = !sel.length; go.textContent = callLabel(sel);
+  }
+  $("sheet-title").textContent = title; $("sheet-title").title = title; $("sheet-sub").textContent = sub; drawFolks("sh", parts, x, none);
+}
+for (const n of ["fr", "sh"]) $(`${n}-q`).addEventListener("input", () => (n === "fr" ? renderFriends() : renderSheet()));
+$("sheet-back").addEventListener("click", () => closeSheet()); $("fr-invite").addEventListener("click", (e) => openSheet("invite", roomNow(), e.currentTarget));
+$("srv-q").addEventListener("input", () => { S.barKey = ""; drawRoomBar(roomList(), roomNow()); });
 function renderNowAsk() {             // 듣는 곡을 보여 줄지 한 번만 물어봄. 고르기 전에는 아무것도 보내지 않음
   const s = S.snap, set = s.settings || {}; $("now-ask").hidden = !(s.rooms?.on && (s.features || []).includes("now_song") && set.show_me && !set.now_asked);
 }
 const heard = (song) => song.own ? "PC에 있는 곡" : [song.title, song.artist].filter(Boolean).join(" · ");
-// 듣는 곡을 보여 주기로 한 친구: 한 줄을 다 씀. 왼쪽을 누르면 고르고, 오른쪽은 같이 듣자는 요청
-function friendRow(p, party) {
-  const chip = personChip({...p, song: null}, party), mine = (party?.asked || []).includes(p.user_id), can = p.join && !party?.role && (S.snap.features || []).includes("party_ask"), text = heard(p.song);
-  chip.className = "pick"; chip.title = p.song.own ? chip.title : text; chip.replaceChildren(avatar(p), whoText(p, mine ? "대답을 기다리는 중" : `♪ ${text}`, true));
-  return el("div", {class: "person song" + (S.picks.has(p.user_id) && !chip.disabled ? " on" : "") + (mine ? " waiting" : "")}, chip, can || mine ? askButton(p, mine) : null);
-}
-const sameRoom = (party, uid) => party?.role ? (party.members || []).find((x) => String(x.user_id) === String(uid)) : null;
-function personChip(p, party) {
-  if (p.party) return hostChip(p, party);
-  const m = sameRoom(party, p.user_id), here = !!m && m.state !== "invited", guest = party?.role === "guest", on = S.picks.has(p.user_id), can = p.app && !m && !guest && S.snap.party?.supported;      // 부르는 것은 만든 사람만
-  const why = here ? "나와 같은 방에서 듣고 있어요" : m ? "이미 불렀어요" : guest ? "만든 사람만 부를 수 있어요" : p.app ? "눌러서 고르면 같이 들을 수 있어요" : "{앱}를 켜지 않았거나 로그인하지 않아서 고를 수 없어요", say = here ? "같이 듣는 중" : m ? "부르는 중" : p.voice ? "통화방" : "";
-  return el("button", {type: "button", class: "person" + (on && can ? " on" : "") + (here ? " inroom" : "") + (p.app || here ? "" : " away"), title: why, "aria-pressed": String(on && !!can), disabled: can ? null : "",
-    onclick: () => pickOne(p, !on)}, avatar(p), whoText(p, say));
-}
 function pickOne(p, on) { on ? S.picks.add(p.user_id) : S.picks.delete(p.user_id); S.pickNames.set(p.user_id, p.name || "?"); renderRooms(); }
 function picked() {                                                              // 고른 사람 가운데 지금도 부를 수 있는 사람만. 앱을 끄고 나간 사람은 뺐다고 말함. 남의 방에 들어가 있으면 아무도 못 부르므로 비움
   if (S.snap?.party?.role === "guest") { S.picks.clear(); return []; }
@@ -1649,17 +1670,17 @@ function picked() {                                                             
 }
 function callLabel(sel) { return !sel.length ? "사람을 골라 주세요" : `${sel.length === 1 ? S.pickNames.get(sel[0]) || "1명" : `${sel.length}명`} 초대하기`; }
 function roomCard(id) {
-  const name = el("b"), num = el("small"), faces = el("span", {class: "faces", "aria-hidden": "true"}), log = el("div", {class: "chat-log", "aria-live": "polite", tabindex: "0", "aria-label": "채팅 글. 위아래 화살표로 글을, 왼쪽 오른쪽 화살표로 버튼을 골라요"}), toEnd = el("button", {type: "button", class: "to-end", hidden: ""}), people = el("div", {class: "persons"}),
-    go = el("button", {class: "btn small room-go", type: "button", "data-act": "party_start"}), note = el("p", {class: "muted small room-note"}),
+  const name = el("b"), title = el("button", {type: "button", class: "room-name", title: "이 서버의 사람 보기", onclick: (e) => openSheet("members", id, e.currentTarget)}, name, el("span", {class: "room-arrow", "aria-hidden": "true", text: "›"})), num = el("small"), faces = el("span", {class: "faces", "aria-hidden": "true"}), log = el("div", {class: "chat-log", "aria-live": "polite", tabindex: "0", "aria-label": "채팅 글. 위아래 화살표로 글을, 왼쪽 오른쪽 화살표로 버튼을 골라요"}), toEnd = el("button", {type: "button", class: "to-end", hidden: ""}), note = el("p", {class: "muted small room-note"}),
     input = el("input", {type: "text", maxlength: "500", autocomplete: "off"}), emo = EMO.field(input, () => id),
-    head = el("button", {type: "button", class: "room-head", onclick: () => { S.peopleUp = S.peopleUp === id ? null : id; renderRooms(); }}, name, faces, num, el("span", {class: "room-arrow", "aria-hidden": "true", text: "›"})),
+    head = el("button", {type: "button", class: "room-head", onclick: (e) => openSheet(id === "party" || serverSay(roomOf(id))[1] ? "session" : "members", id, e.currentTarget)}, faces, num, el("span", {class: "room-arrow", "aria-hidden": "true", text: "›"})),
+    add = el("button", {type: "button", class: "btn ghost small room-add", title: "초대", "aria-label": "함께 들을 친구 초대", onclick: (e) => openSheet("invite", id, e.currentTarget)}, lineIcon("M9 11.500a3.300 3.300 0 1 0 0-6.600 3.300 3.300 0 0 0 0 6.600M3 19c.3-3.200 2.700-5 6-5 1.400 0 2.600.3 3.600.9M18 13.500v6M15 16.500h6"), el("span", {text: "초대"})),
     send = el("button", {class: "btn small", type: "submit", text: "보내기"}),
     form = el("form", {class: "chat-form", onsubmit: (e) => { e.preventDefault(); sendRoom(id); }}, emo.box, send),
     who = el("b"), what = el("span"), replying = el("div", {class: "replying"}, who, what, el("button", {type: "button", "aria-label": "그만두기", class: "tip-x", title: "그만두기", onclick: () => { endEdit(c); c.reply = null; c.answer(); input.focus(); }}, crossIcon())),
     bell = el("button", {type: "button", class: "icon-btn bell", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: () => openBell(S.bell === id ? null : id)}),
-    wish = el("button", {type: "button", class: "btn ghost small room-wish", hidden: "", onclick: () => setView("find")}, lineIcon(ROW_ICON.wish), el("span", {text: "곡 신청하기"})),
-    body = el("div", {class: "room-body"}, people, go, note, wish, log, toEnd, replying, form), root = el("section", {class: "room"}, el("div", {class: "room-line"}, head, bell), body); bell.append(bellIcon());
-  replying.hidden = true; const c = {wish, root, head, bell, name, num, faces, body, people, go, note, log, input, emo, draw: emo.paint, at: chatLog(log, toEnd, input), reply: null, edit: null, send, replying, who, what, answer: () => drawReply(c, roomOf(id))};
+    wish = el("button", {type: "button", class: "btn ghost small room-wish", hidden: "", onclick: () => setView("find")}, lineIcon(ROW_ICON.wish), el("span", {text: "곡 신청"})),
+    body = el("div", {class: "room-body"}, note, log, toEnd, wish, replying, form), root = el("section", {class: "room"}, el("div", {class: "room-top"}, title, bell, head, add), body); bell.append(bellIcon());
+  replying.hidden = true; const c = {wish, root, head, title, add, bell, name, num, faces, body, note, log, input, emo, draw: emo.paint, at: chatLog(log, toEnd, input), reply: null, edit: null, send, replying, who, what, answer: () => drawReply(c, roomOf(id))};
   input.addEventListener("keydown", (e) => { if (e.key === "Escape" && (c.reply || c.edit)) { e.stopPropagation(); endEdit(c); c.reply = null; c.answer(); }
     else if (e.key === "ArrowUp" && !e.defaultPrevented && !e.isComposing && !input.value && !c.edit) { const r = roomOf(id), m = [...(r?.messages || [])].reverse().find((x) => canEdit(x, r)); if (m) { e.preventDefault(); startEdit(id, m.id); c.at.go(m.id); } } });      // 빈 칸에서 위쪽 화살표: 방금 쓴 내 글
   return c;
@@ -1693,21 +1714,19 @@ async function sendRoom(id) {
 }
 function renderRooms() {
   const s = S.snap; if (!s) return;
-  const on = !!s.rooms?.on || roomList().length > 0, list = roomList(), now = roomNow(), box = $("rooms"), muted = (s.rooms?.muted_until || 0) * 1000 > Date.now(), sel = picked();
-  $("rooms").hidden = $("rooms-top").hidden = !on; $("aside-tabs").hidden = on; $("tab-chat").hidden = on || S.tab !== "chat"; $("tab-people").hidden = on || S.tab !== "people";
+  const on = !!s.rooms?.on || roomList().length > 0, list = roomList(), now = roomNow(), box = $("rooms"), muted = (s.rooms?.muted_until || 0) * 1000 > Date.now(); picked();      // 이제 부를 수 없는 사람은 고른 것에서 뺌
+  if (!on) dropSheet(); renderSheet(); const at = S.sheet ? "" : S.tab; $("rooms").hidden = !on || at !== "chat"; $("tab-friends").hidden = !on || at !== "people"; $("tab-servers").hidden = at !== "servers"; $("tab-chat").hidden = on || at !== "chat"; $("tab-people").hidden = on || at !== "people";
   if (on) $("rail-people").textContent = String(new Set(list.flatMap((r) => r.people || []).filter((p) => p.app).map((p) => p.user_id)).size || "");
-  renderNowAsk();
+  $("rooms-none").hidden = !!list.length; renderNowAsk();
   for (const [id, c] of S.roomEls) if (!roomOf(id)) { c.root.remove(); S.roomEls.delete(id); }
-  drawRoomBar(list, now); let changed = false;
+  drawRoomBar(list, now); if (S.tab === "people" && on) renderFriends(); drawTabs(list, now); let changed = false;
   for (const r of list) {
     let c = S.roomEls.get(r.id); if (!c) { S.roomEls.set(r.id, c = roomCard(r.id)); changed = true; }
     const up = now === r.id, party = r.id === "party";
     if (up && !party && s.conn?.state === "online" && !S.roomAsked.has(r.id)) { S.roomAsked.add(r.id); call("room_open", {room: r.id}); }
     c.root.classList.toggle("open", up); c.root.hidden = !up; if (!up) { c.at.follow = true; c.at.fresh = c.at.last = 0; continue; }      // 다시 고르면 최근 글부터
     drawRoomLine(c, r, s, party); drawBell(c, r.id);
-    party ? drawInside(c, s) : drawPeople(c, r.people || [], s); c.people.hidden = S.peopleUp !== r.id;      // 펼친 방의 번호를 적어 둠: 펼친 채로 같이 듣기가 시작되거나 끝나도 다른 방은 접혀 있음
-    const inHere = sel.filter((u) => (r.people || []).some((p) => p.user_id === u)).length; c.go.hidden = party || !inHere; c.go.textContent = callLabel(sel);
-    chatLine(c.note, muted ? `채팅이 ${new Date(s.rooms.muted_until * 1000).toLocaleString()}까지 막혀 있어요. 듣기는 그대로 돼요.` : party || S.peopleUp !== r.id || (r.people || []).length ? "" : "이 서버에는 지금 {앱}를 켠 사람이 없어요.", party ? "같이 듣는 사람끼리만 보이는 채팅이에요" : "");
+    chatLine(c.note, muted ? `채팅이 ${new Date(s.rooms.muted_until * 1000).toLocaleString()}까지 막혀 있어요. 듣기는 그대로 돼요.` : "", party ? "같이 듣는 사람끼리만 보이는 채팅이에요" : "");
     c.wish.hidden = !party || !canWish();
     c.at.draw(r.messages, (m) => [m.songs ? `${s.party?.role}${canWish()}` : "", S.imgGen || 0, !!s.rooms?.marks, !!s.rooms?.edits, muted, S.pop?.id === m.id].join(), (m) => msgNode(m, () => call("report", {msg_id: m.id, room: r.id}), r), party || s.settings?.chat_tip === false ? "아직 나눈 말이 없어요." : CHAT_TIP); c.answer();
     c.input.disabled = muted; c.emo.able(!muted); c.input.placeholder = "메시지 보내기"; c.input.setAttribute("aria-label", party ? "같이 듣는 사람에게 메시지 보내기" : `${r.name}에 메시지 보내기`);
@@ -1723,6 +1742,11 @@ function bellIcon() {
   s.append(make("path", {d: "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21h4"}), make("path", {class: "slash", d: "M4 4l16 16"})); return s;
 }
 const quietRooms = () => (S.snap?.settings?.chat_sound_off || "").split(",").filter(Boolean);
+// 탭 옆의 새 글 숫자: 채팅은 보고 있는 방의 것(다른 탭을 볼 때만), 서버는 나머지 방의 것
+function drawTabs(list, now) {
+  const put = (id, n) => { const b = $(id), was = b.textContent; b.hidden = !n; b.textContent = !n ? "" : n > 99 ? "99+" : String(n); if (n && was !== b.textContent && was !== undefined) MO.play("badge", () => MO.pop(b, !was)); };
+  const rest = list.reduce((x, r) => x + (r.id === now ? 0 : S.unread[r.id] || 0), 0); put("tab-n-chat", S.unread[now] || 0); put("tab-n-servers", rest); $("rail-servers-dot").hidden = !rest;
+}
 function drawBell(c, id) {
   const mode = S.snap.settings?.chat_sound || "mine", off = mode === "off" || quietRooms().includes(id), text = `채팅 알림 소리: ${off ? "꺼짐" : mode === "all" ? "모두" : "나에게 온 것만"}`;
   if (c.bell.title !== text) { c.bell.title = text; c.bell.setAttribute("aria-label", text); } c.bell.classList.toggle("off", off);
@@ -1739,34 +1763,35 @@ function renderBell() {
 }
 // 창이 맨 앞이고 채팅이 펼쳐져 있을 때만 '보고 있는 방'. 다시 앞으로 온 때에는 같아도 알림(앱이 창을 내리며 지웠을 수 있음)
 function tellLooking(again) {
-  if (!S.snap) return; const room = document.hasFocus?.() && !document.hidden && asideVisible() && !locked() ? roomNow() || "" : "";
+  if (!S.snap) return; const room = document.hasFocus?.() && !document.hidden && chatSeen() && !locked() ? roomNow() || "" : "";
   if (S.looking === room && !again) return; S.looking = room; call("looking", {room});
 }
 window.addEventListener("focus", () => tellLooking(true)); window.addEventListener("blur", () => tellLooking()); document.addEventListener("visibilitychange", () => tellLooking(!document.hidden));
 $("bell-here").addEventListener("change", (e) => { const id = S.bell; if (id) call("save_settings", {changes: {chat_sound_off: [...quietRooms().filter((x) => x !== id), ...(e.target.checked ? [] : [id])].slice(-200).join(",")}}); });
 $("s-chat_sound_vol").addEventListener("input", () => { DIRTY.add("chat_sound_vol"); $("chime-num").textContent = `${$("s-chat_sound_vol").value}%`; });
 $("s-chat_sound_vol").addEventListener("change", async (e) => { await call("save_settings", {changes: {chat_sound_vol: Number(e.target.value) / 100}}); DIRTY.delete("chat_sound_vol"); call("chime_test"); });
-// 맨 위의 서버 아이콘 줄. 고른 서버에는 테두리, 새 글이 있으면 숫자
+// 서버 탭의 목록. 고른 서버에는 바탕, 새 글이 있으면 숫자
 function drawRoomBar(list, now) {
-  const bar = $("room-bar"), key = JSON.stringify([now, S.imgGen, list.map((r) => [r.id, r.name, r.img, S.unread[r.id] || 0])]); if (S.barKey === key) return;
+  const bar = $("room-bar"), q = srvQ(), lines = new Map(list.map((r) => [r.id, serverSay(r)])), key = JSON.stringify([now, S.imgGen, q, !!S.snap.me?.name, list.map((r) => [r.id, r.name, r.img, S.unread[r.id] || 0, lines.get(r.id)])]); if (S.barKey === key) return;
   if (S.rd?.on) { if (S.rd.order === list.map((r) => r.id).join()) { S.rd.late = true; return; } S.rd.late = false; tabEnd(false); if (list.length) toast("그사이 서버가 바뀌어서 끌던 아이콘은 그대로 뒀어요."); }      // 끄는 동안의 새 글 숫자와 그림은 놓은 뒤에
   const was = S.barKey && JSON.parse(S.barKey)[0]; S.barKey = key;
-  const held = bar.contains(document.activeElement) ? document.activeElement.dataset.room : null, x = bar.scrollLeft;
-  bar.replaceChildren(...list.map((r) => { const n = S.unread[r.id] || 0, name = r.id === "party" ? "같이 듣는 사람" : r.name;
-    return el("button", {type: "button", class: "room-tab" + (r.id === now ? " on" : ""), "data-room": r.id, "data-id": r.id, "aria-pressed": String(r.id === now), title: name, "aria-label": `${name}${n ? `, 새 메시지 ${n}개` : ""}`, onclick: () => setRoom(r.id)},
-      el("span", {class: "room-icon"}, avatar({img: r.img, name: r.id === "party" ? "♪" : r.name})), n ? el("span", {class: "room-new", text: n > 99 ? "99+" : String(n)}) : null); }));
+  const held = bar.contains(document.activeElement) ? document.activeElement.dataset.room : null, x = bar.scrollTop; $("srv-find").hidden = list.length <= MANY_SERVERS;
+  const shown = list.filter((r) => finds(q, r.name)); $("srv-none").hidden = !!shown.length; $("srv-none").textContent = q ? "그런 이름의 서버가 없어요." : S.snap.me?.name ? "칼리가 있는 서버가 여기에 저절로 나와요." : "로그인하면 칼리가 있는 서버가 여기에 나와요.";
+  bar.replaceChildren(...shown.map((r) => { const n = S.unread[r.id] || 0, [say, hot] = lines.get(r.id);
+    return el("button", {type: "button", class: "room-tab" + (r.id === now ? " on" : ""), "data-room": r.id, "data-id": r.id, "aria-pressed": String(r.id === now), title: r.name, "aria-label": `${r.name}, ${say}${n ? `, 새 메시지 ${n}개` : ""}`, onclick: (e) => { setRoom(r.id); setTab("chat"); if (e.detail === 0) S.roomEls.get(r.id)?.input.focus(); }},
+      el("span", {class: "room-icon"}, avatar({img: r.img, name: r.id === "party" ? "♪" : r.name})), el("span", {class: "room-text"}, el("b", {text: r.name}), el("small", {class: hot ? "hot" : "", text: say})), n ? el("span", {class: "room-new", text: n > 99 ? "99+" : String(n)}) : null); }));
   const had = new Map(S.barKey0 || []); S.barKey0 = list.map((r) => [r.id, S.unread[r.id] || 0]); for (const b of bar.children) { const n = S.unread[b.dataset.room] || 0, was = had.get(b.dataset.room); if (n && was !== undefined && n > was) MO.play("badge", () => MO.pop(b.querySelector(".room-new"), !was)); }
   const at = (id) => [...bar.children].find((b) => b.dataset.room === id); if (held) at(held)?.focus({preventScroll: true});
-  bar.scrollLeft = x; barFit(); if (was !== now) barSee(at(now)); barEdge();
+  bar.scrollTop = x; if (was !== now) barSee(at(now));
 }
-// 아이콘은 늘 한 줄. 넘치면 사이를 조금 좁히고, 그래도 넘치면 옆으로 밀어 봄. 더 있는 쪽은 흐려지고, 안 보이는 곳에 새 글이 있으면 그 끝에 점
-function barFit() { const bar = $("room-bar"); bar.classList.remove("tight"); if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.add("tight"); }
-function barSee(b) { const bar = $("room-bar"); if (!b || !bar.clientWidth) return; const l = b.offsetLeft - 30, r = b.offsetLeft + b.offsetWidth + 30 - bar.clientWidth; if (l < bar.scrollLeft) bar.scrollLeft = l; else if (r > bar.scrollLeft) bar.scrollLeft = r; }
-function barEdge() {
-  const bar = $("room-bar"), x = bar.scrollLeft, w = bar.clientWidth, l = x > 3, r = x + w < bar.scrollWidth - 3, fresh = [...bar.children].filter((b) => S.unread[b.dataset.room]).map((b) => b.offsetLeft + b.offsetWidth / 2); bar.classList.toggle("l", l); bar.classList.toggle("r", r);
-  $("room-out-l").hidden = !(l && fresh.some((c) => c < x + 12)); $("room-out-r").hidden = !(r && fresh.some((c) => c > x + w - 12));
+// 서버 이름 아래의 한 줄: [글, 같이 듣는 사람이 있는지]
+function serverSay(r) {
+  const p = S.snap.party; if (r.id === "party") { const n = insiders(p).filter((m) => !outside(m)).length; return [n > 1 ? `${n}명 함께 듣는 중` : "친구를 기다리는 중", true]; }
+  const people = r.people || [], both = people.filter((x) => x.party).length, on = people.filter((x) => x.app).length; return both ? [both > 1 ? `${both}명 함께 듣는 중` : "1명이 같이 듣는 중", true] : on ? [`접속 ${on}명`, false] : people.length ? [`통화방 ${people.length}명`, false] : ["지금은 아무도 없어요", false];
 }
-// ---- 서버 아이콘을 끌어서 순서를 바꿈. 하는 일은 다음 곡 카드와 같고(upCell, MO.G), 차례는 이 컴퓨터의 설정에만. 고른 사람끼리의 방은 안 움직임. 손가락은 줄을 굴려야 해서 마우스만
+function barSee(b) { const bar = $("room-bar"); if (!b || !bar.clientHeight) return; const l = b.offsetTop - 30, r = b.offsetTop + b.offsetHeight + 30 - bar.clientHeight; if (l < bar.scrollTop) bar.scrollTop = l; else if (r > bar.scrollTop) bar.scrollTop = r; }
+// ---- 서버 줄을 끌어서 순서를 바꿈. 하는 일은 다음 곡 카드와 같고(upCell, MO.G), 차례는 이 컴퓨터의 설정에만. 고른 사람끼리의 방은 안 움직임. 손가락은 줄을 굴려야 해서 마우스만
+const srvQ = () => roomList().length > MANY_SERVERS ? $("srv-q").value.trim().toLowerCase() : "";      // 찾는 동안에는 순서를 안 바꿈(안 보이는 서버가 있어서)
 const tabsOf = () => [...$("room-bar").children].filter((b) => b.dataset.room && b.dataset.room !== "party");
 function moveTab(from, to) {
   const ids = tabsOf().map((b) => b.dataset.room), bar = $("room-bar"), k = MO.G.shot(bar, "queue"); ids.splice(to, 0, ...ids.splice(from, 1));
@@ -1789,29 +1814,27 @@ function tabEnd(drop) {
   const go = drop && d.to !== d.from; if (d.mo && !MO.play("queue", () => MO.G.end(d, go))) MO.G.put(d); if (go) moveTab(d.from, d.to); else { d.li.classList.remove("drag"); if (d.late) renderRooms(); }
 }
 { const bar = $("room-bar");
-  bar.addEventListener("scroll", barEdge); bar.addEventListener("focusin", (e) => { if (e.target.matches?.(".room-tab:focus-visible")) barSee(e.target); });
-  if (window.ResizeObserver) new ResizeObserver(() => { if (!bar.clientWidth) return; barFit(); if (!S.rd?.on) barSee([...bar.children].find((b) => b.dataset.room === roomNow())); barEdge(); }).observe(bar);
-  bar.addEventListener("pointerdown", (e) => { const li = e.target.closest(".room-tab"); if (!li || li.dataset.room === "party" || e.button || e.pointerType !== "mouse" || S.rd || tabsOf().length < 2) return; S.rd = {li, room: li.dataset.room, id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false}; });
+  bar.addEventListener("focusin", (e) => { if (e.target.matches?.(".room-tab:focus-visible")) barSee(e.target); });
+  if (window.ResizeObserver) new ResizeObserver(() => { if (bar.clientWidth && !S.rd?.on) barSee([...bar.children].find((b) => b.dataset.room === roomNow())); }).observe(bar);
+  bar.addEventListener("pointerdown", (e) => { const li = e.target.closest(".room-tab"); if (!li || li.dataset.room === "party" || e.button || e.pointerType !== "mouse" || S.rd || tabsOf().length < 2 || srvQ()) return; S.rd = {li, room: li.dataset.room, id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false}; });
   window.addEventListener("pointermove", (e) => { const d = S.rd; if (!d || e.pointerId !== d.id) return; if (!e.buttons) return tabEnd(false); d.x = e.clientX; d.y = e.clientY; if (!d.on) { if (Math.hypot(d.x - d.x0, d.y - d.y0) < 6) return; d.li = tabsOf().find((b) => b.dataset.room === d.room); if (!d.li) { S.rd = null; return; } tabStart(d); } if (!d.frame) d.frame = requestAnimationFrame(() => tabShow(d)); });      // 누르고 있는 사이 새 글이 와서 줄을 다시 그렸으면 같은 서버의 새 아이콘으로
   window.addEventListener("pointerup", (e) => { const d = S.rd; if (!d || e.pointerId !== d.id) return; if (d.on) { if (d.frame) cancelAnimationFrame(d.frame); d.x = e.clientX; d.y = e.clientY; tabShow(d); } tabEnd(true); });
   for (const ev of ["pointercancel", "blur"]) window.addEventListener(ev, () => tabEnd(false));
   window.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.rd?.on) { e.preventDefault(); e.stopPropagation(); tabEnd(false); } }, true);
   bar.addEventListener("click", (e) => { if (S.qClick && performance.now() - S.qClick < 80) { e.preventDefault(); e.stopPropagation(); } S.qClick = 0; }, true); bar.addEventListener("dragstart", (e) => e.preventDefault());      // 끌고 놓은 것은 누른 것이 아님
   bar.addEventListener("keydown", (e) => {                                      // 화살표는 고르기(아래쪽의 room-bar), Shift와 같이면 순서 바꾸기
-    const step = {ArrowLeft: -1, ArrowRight: 1}[e.key], all = tabsOf(), from = all.indexOf(document.activeElement), to = from + step; if (!e.shiftKey || !step || from < 0 || S.rd?.on) return; e.preventDefault(); if (to < 0 || to >= all.length) return;
+    const step = {ArrowUp: -1, ArrowDown: 1}[e.key], all = tabsOf(), from = all.indexOf(document.activeElement), to = from + step; if (!e.shiftKey || !step || from < 0 || S.rd?.on || srvQ()) return; e.preventDefault(); if (to < 0 || to >= all.length) return;
     moveTab(from, to); barSee(document.activeElement);
   });
 }
-// 아이콘 줄 아래의 한 줄: 방 이름, 겹친 얼굴 몇, 몇 명. 누르면 사람들이 펼쳐짐. 접혀 있어도 같이 듣는 중이거나 입장을 요청한 사람은 먼저, 색으로 보임
-// 고른 사람끼리의 방도 같음: 사람이 아홉이어도 한 줄이라 채팅 자리가 그대로. 방 이름이 늘 짧아서 얼굴이 다섯까지 들어감(가장 좁은 창에서도)
+// 채팅 위의 두 줄: 방 이름과 종, 겹친 얼굴 셋과 몇 명, 초대. 사람이 몇이든 높이가 같음. 이름을 누르면 그 서버의 사람, 얼굴을 누르면 함께 듣는 사람
 function drawRoomLine(c, r, s, party) {
-  const up = S.peopleUp === r.id, asks = new Set((s.party?.asks || []).map((p) => p.user_id)), rank = (p) => party ? (outside(p) ? 4 : 3) : asks.has(p.user_id) ? 0 : p.party ? 1 : p.song ? 2 : p.app ? 3 : 4;
-  const people = [...(party ? insiders(s.party) : r.people || [])].sort((a, b) => rank(a) - rank(b)), hot = people.filter((p) => rank(p) < 2), say = hot.length ? `${rank(hot[0]) ? "같이 듣는 중" : "입장 요청"}${hot.length > 1 ? ` ${hot.length}` : ""}` : "";
-  const out = party ? people.filter(outside).length : 0, count = party || people.length ? `${people.length - out}명` : "아무도 없어요", faces = people.slice(0, party ? 5 : 3);
-  c.name.textContent = r.name; c.name.title = r.name; c.num.textContent = say || count; c.num.className = say ? "hot" : ""; c.head.classList.toggle("up", up); c.head.setAttribute("aria-expanded", String(up));
-  c.head.setAttribute("aria-label", `${r.name}, ${count}${out ? `, 아직 없는 사람 ${out}명` : ""}${say ? `, ${say}` : ""}. 누르면 사람들이 ${up ? "접혀요" : "보여요"}`);
+  const asks = new Set((s.party?.asks || []).map((p) => p.user_id)), rank = (p) => party ? (outside(p) ? 4 : 3) : asks.has(p.user_id) ? 0 : p.party ? 1 : p.song ? 2 : p.app ? 3 : 4;
+  const people = [...(party ? insiders(s.party) : r.people || [])].sort((a, b) => rank(a) - rank(b)), ask = people.filter((p) => !rank(p)).length, out = party ? people.filter(outside).length : 0, top = people.filter((p) => party ? !outside(p) : rank(p) < 2), faces = (top.length ? top : people).slice(0, 3);      // 글이 말하는 사람들의 얼굴만
+  const [say, hot] = ask ? [`입장 요청 ${ask}`, true] : serverSay(r); c.name.textContent = r.name; c.title.title = party ? "" : `${r.name}의 사람 보기`; c.title.disabled = party; c.num.textContent = say; c.num.dataset.n = say.match(/\d+/)?.[0].concat("명") || ""; c.num.className = hot ? "hot" : ""; c.add.hidden = !!partyWhy();
+  c.head.setAttribute("aria-label", `${r.name}, ${say}${out ? `, 아직 없는 사람 ${out}명` : ""}. 누르면 누구인지 보여요`);
   const key = JSON.stringify([faces.map((p) => [p.user_id, p.name, p.avatar, p.img, rank(p)]), S.imgGen]); if (c.fk === key) return; c.fk = key;
-  c.faces.replaceChildren(...faces.map((p) => { const a = avatar(p); if (rank(p) < 2) a.classList.add("hot"); if (rank(p) > 3) a.classList.add("away"); return a; }));
+  c.faces.replaceChildren(...faces.map((p) => { const a = avatar(p); if (rank(p) > 3) a.classList.add("away"); return a; }));
 }
 // 공유 창의 '고른 사람하고만': {앱}를 켜 둔 사람만 한 번씩. 통화방에만 있는 사람은 몇 명인지만
 function partyWhy() {
@@ -1868,7 +1891,7 @@ function renderInvites() {
 }
 function renderPeople() {
   const c = S.snap.chat, list = $("people-list"); list.replaceChildren();
-  $("people-count").textContent = $("rail-people").textContent = c.listeners.length ? String(c.listeners.length) : "";
+  $("rail-people").textContent = c.listeners.length ? String(c.listeners.length) : "";
   $("people-note").textContent = c.joined ? (c.listeners.length ? "칼리가 있는 통화방에서 같이 듣는 사람이에요." : "아직 아무도 없어요.")
     : (S.snap.features.includes("listeners") || !S.snap.me?.name ? "다 같이 듣기를 시작하면 보여요." : "칼리 쪽 접속구를 새로 넣으면 보여요.");
   for (const p of c.listeners) list.append(el("li", {}, avatar(p), el("span", {text: p.name})));
@@ -2185,7 +2208,7 @@ function applyPanels(quiet) {                                                   
   if (quiet) MO.paneStop(); for (const n of turn) MO.paneMark(n, at[n] === "rail" ? was[n] : ""); const out = MO.outs;      // out: 접었지만 아직 밀려 나가는 중인 칸
   for (const n of ["side", "aside"]) for (const [k, on] of [["rail", at[n] === "rail" && !out[n]], ["peek", at[n] === "peek"], ["out", !!out[n]]]) sh.classList.toggle(`${n}-${k}`, on); sh.classList.toggle("dim-out", !S.peek && Object.values(out).includes("peek"));
   const t = p.side || S.peek === "side" ? "메뉴 접기" : "메뉴 펼치기"; $("side-fold").title = t; $("side-fold").setAttribute("aria-label", t);
-  if (asideVisible()) { $("rail-chat-dot").hidden = true; const up = [roomNow()].filter((i) => S.unread[i]); if (up.length) { for (const i of up) delete S.unread[i]; renderRooms(); } }
+  if (asideVisible()) { $("rail-chat-dot").hidden = true; const up = [roomNow()].filter((i) => chatSeen() && S.unread[i]); if (up.length) { for (const i of up) delete S.unread[i]; renderRooms(); } }
   renderSlim(); if (S.boxOpen) openShareBox(false); if (S.bell && !asideVisible()) openBell(null); tellLooking(); fitSide(); fitNow(); for (const n of turn) MO.paneGo(n, at[n] !== "rail");
 }
 // 디스코드 옆 좁은 창(너비 480 밑): 메뉴는 재생바 위에 앞의 네 개와 채팅, '더 보기'. 나머지와 연결 칸은 더 보기 안에. 도구는 직접 앞으로 옮겼을 때만(전에 적어 둔 순서를 새 메뉴가 밀어내지 않게)
@@ -2472,10 +2495,14 @@ $("main").addEventListener("wheel", () => { S.scrolled = true; }, {passive: true
 // 목록 아래의 스며드는 끝: 아래에 더 있을 때만
 function listEnd() { const m = $("main"), on = !["now", "lock", "lyrics", "tools"].includes(S.view) && m.scrollHeight - m.clientHeight - m.scrollTop > 6; if (S.endOn !== on) { S.endOn = on; $("list-end").classList.toggle("on", on); } }
 $("main").addEventListener("scroll", listEnd, {passive: true});
+// 오른쪽 창의 세 탭. 채팅은 채팅만, 서버와 친구는 따로
+const TABS = ["chat", "servers", "people"];
 function setTab(t) {
-  S.tab = t;
-  for (const b of document.querySelectorAll(".tab")) b.classList.toggle("active", b.dataset.tab === t);
-  for (const id of ["chat", "people"]) $(`tab-${id}`).hidden = id !== t || !!S.snap?.rooms?.on;
+  if (!TABS.includes(t)) t = "chat"; const was = S.tab, had = dropSheet(); S.tab = t;
+  for (const b of document.querySelectorAll(".tab")) { b.classList.toggle("active", b.dataset.tab === t); b.setAttribute("aria-selected", String(b.dataset.tab === t)); }
+  if (was !== t || had) { openBell(null); EMO.close(); } if (chatSeen()) delete S.unread[roomNow()];
+  renderRooms(); if (t === "servers") barSee([...$("room-bar").children].find((b) => b.dataset.room === roomNow()));
+  if (was !== t || had) MO.play("tab", () => MO.page($(pageNow()), had && was === t ? -1 : TABS.indexOf(t) < TABS.indexOf(was) ? -1 : 1));
 }
 // 비상 칸에 넣은 한 줄을 설정으로
 function gateChange(addr, pin, s) {
@@ -2603,7 +2630,7 @@ const ACTIONS = {
   open_share: () => { const t = cur(); if (!t) return toast("먼저 곡을 골라 주세요.");
     clearTimeout(S.linkT); S.linkT = 0; S.linkKey = ""; S.shareFrom = document.activeElement; renderGuilds(); show("share-modal"); renderShare(); refreshShareState(); $(`way-${shareWay()}-in`).focus({preventScroll: true}); },
   party_start: async () => { const users = picked(); if (!users.length) return; const more = S.snap.party?.role === "host", r = await call("party_start", {users}); if (!r.ok) return toast(r.message);
-    S.picks.clear(); hide("share-modal"); renderRooms(); toast(r.message || (more ? "초대를 더 보냈어요." : watching() ? "초대를 보냈어요. 받으면 같이 봐요." : "초대를 보냈어요. 받으면 같이 들려요.")); },
+    S.picks.clear(); hide("share-modal"); dropSheet(); if (roomOf("party")) { setTab("chat"); setRoom("party"); } renderRooms(); toast(r.message || (more ? "초대를 더 보냈어요." : watching() ? "초대를 보냈어요. 받으면 같이 봐요." : "초대를 보냈어요. 받으면 같이 들려요.")); },
   party_leave: () => call("party_leave"),
   now_yes: async () => { const r = await call("save_settings", {changes: {now_shown: true}}); toast(r.ok ? "켰어요. 이제 듣는 곡이 친구에게 보여요." : r.message); },
   now_no: async () => { const r = await call("save_settings", {changes: {now_shown: false}}); toast(r.ok ? "안 보여 줄게요. 설정의 친구에게 보이는 것에서 켤 수 있어요." : r.message); },
@@ -2639,7 +2666,7 @@ const ACTIONS = {
   slim_more: () => togglePanel("side"),
   beside: async () => { const small = !!S.snap.app.beside?.small; openMore(false); if (S.peek) { S.peek = null; applyPanels(); } const r = await call("beside", {on: !small}); if (!r.ok) toast(r.message); },
   beside_again: async () => { S.peek = null; applyPanels(); const r = await call("beside", {on: true}); if (!r.ok) toast(r.message); },
-  fold_side: () => togglePanel("side"), fold_aside: () => (S.singChat ? SING.chat(false) : VD.big ? vdChat(false, true) : togglePanel("aside")),
+  fold_side: () => togglePanel("side"), fold_aside: (b) => (b?.id === "chat-open" && setTab("chat"), S.singChat ? SING.chat(false) : VD.big ? vdChat(false, true) : togglePanel("aside")),
   bg_mode: (a) => { const m = a.dataset.mode, s = S.snap.settings; if (m === "image" && !s.bg_image) return $("bg-file").click();
     look(m === "color" ? {bg_mode: m, bg_color: s.bg_color || COLORS[1][0]} : m === "sky" ? {bg_mode: m, sky: s.sky || SKY.near().id} : {bg_mode: m}); },
   taste: (a) => { const k = a.dataset.set, v = a.dataset.v; look({[k]: k === "accent" && v === "color" ? POINTS[0][0] : v, ...(k === "motion" && v !== "off" ? {fine: without("spring")} : {})}); if (S.view === "fine") FINER.draw(); },
@@ -2725,8 +2752,9 @@ $("share-ways").addEventListener("change", (e) => { look({share_way: e.target.va
 $("share-guild").addEventListener("change", refreshShareState);
 $("share-guild-id").addEventListener("change", refreshShareState);
 $("lib-filter").addEventListener("input", renderLib);
-$("room-bar").addEventListener("keydown", (e) => { const b = [...$("room-bar").children], i = b.indexOf(document.activeElement), d = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (d && i >= 0 && !e.shiftKey) { e.preventDefault(); b[(i + d + b.length) % b.length].focus(); } });
-$("room-bar").addEventListener("wheel", (e) => { const b = $("room-bar"); if (b.scrollWidth > b.clientWidth && e.deltaY) { b.scrollLeft += e.deltaY; e.preventDefault(); } }, {passive: false});
+$("room-bar").addEventListener("keydown", (e) => { const b = [...$("room-bar").children], i = b.indexOf(document.activeElement), d = {ArrowDown: 1, ArrowUp: -1}[e.key]; if (d && i >= 0 && !e.shiftKey) { e.preventDefault(); b[(i + d + b.length) % b.length].focus(); } });
+$("aside-tabs").addEventListener("keydown", (e) => { const b = [...document.querySelectorAll(".tab")], i = b.indexOf(document.activeElement), d = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (d && i >= 0) { e.preventDefault(); const to = b[(i + d + b.length) % b.length]; to.focus(); setTab(to.dataset.tab); } });
+for (const id of ["fr-list", "sh-list"]) $(id).addEventListener("keydown", (e) => { const b = [...$(id).querySelectorAll("button")], i = b.indexOf(document.activeElement), d = {ArrowDown: 1, ArrowUp: -1}[e.key]; if (d && i >= 0) { e.preventDefault(); b[i + d]?.focus(); } });
 document.addEventListener("keydown", (e) => {
   if (S.ask) {
     if (e.key === "Escape") { e.preventDefault(); return endAsk(); }
@@ -2741,6 +2769,7 @@ document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === "KeyA" || e.key === "a") && !typing && selOn()) { e.preventDefault(); if (!modal && !e.repeat) selAll(); return; }      // 한글 자판이어도 되게 code로
   if (delKey(e) && !e.repeat && !modal && !S.bell && !S.boxOpen && !S.pop && !S.peek && !EMO.W && !MENU.box && ["more-panel", "out-panel"].every((id) => $(id).hidden) && (!typing || /^(range|checkbox|radio)$/.test(document.activeElement.type)) && !document.activeElement.isContentEditable && (S.sel ? selOn() : S.openRow)) { e.preventDefault(); return pressDrop(); }
   if (e.key === "Escape" && S.sel && !modal && !typing && !S.bell && !S.boxOpen && ["more-panel", "out-panel"].every((id) => $(id).hidden)) return selEnd();      // 떠 있는 칸이 있으면 그것부터 닫고, 다음 Esc에
+  if (e.key === "Escape" && S.sheet && asideVisible() && !modal && !S.bell && ["more-panel", "out-panel"].every((id) => $(id).hidden)) { if ($("sh-q").value && document.activeElement === $("sh-q")) { $("sh-q").value = ""; return renderSheet(); } return closeSheet(); }
   if (e.key === "Escape") { const bell = S.bell && S.roomEls.get(S.bell)?.bell; if (bell) { openBell(null); return bell.focus(); }
     const free = !modal && !typing && !S.boxOpen && ["more-panel", "out-panel"].every((id) => $(id).hidden);      // 열려 있는 것이 없을 때만 가사 화면을 닫음
     if (S.openRow && ![...document.querySelectorAll(".modal")].some((m) => !m.hidden)) openSong(null); EMO.close(); openMore(false); if (!$("out-panel").hidden) { openOut(false); $("out-btn").focus(); } if (S.boxOpen) { openShareBox(false); $("share-pill").focus(); } ACTIONS.close_modal(); if (S.peek) { S.peek = null; applyPanels(); } else if (S.view === "lyrics" && free) { setView("now"); $("lyrics").focus({preventScroll: true}); } else if (S.view === "settings" && S.setAt && !modal && !S.boxOpen && (free || /^(checkbox|range)$/.test(document.activeElement.type))) ACTIONS.set_home(); } });

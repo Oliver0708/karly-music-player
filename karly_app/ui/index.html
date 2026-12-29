@@ -422,17 +422,25 @@
     <div class="rail" id="aside-rail">
       <button class="fold-btn" data-act="fold_aside" aria-label="오른쪽 창 펼치기" title="펼치기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="M14 6.6 8.6 12l5.4 5.4"/></g></svg></button>
       <button class="rail-btn" data-rail="chat" aria-label="채팅" title="채팅"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="o"><path d="M6.4 4.8h11.2A2.6 2.6 0 0 1 20.2 7.4v6.2a2.6 2.6 0 0 1-2.6 2.6H11l-4.2 3.4c-.4.3-1 0-1-.5v-3a2.6 2.6 0 0 1-2-2.5V7.4a2.6 2.6 0 0 1 2.6-2.6z"/></g><g class="d"><path d="M8.2 10.5h7.6"/></g></svg><span class="rail-dot" id="rail-chat-dot" hidden></span></button>
-      <button class="rail-btn" data-rail="people" aria-label="같이 듣는 사람" title="같이 듣는 사람"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="o"><circle cx="9" cy="8.4" r="3.4"/><path d="M3 19.2c.3-3.4 2.8-5.3 6-5.3s5.7 1.9 6 5.3z"/></g><g class="x"><path d="M15.6 5.4a3.3 3.3 0 0 1 0 6M17.9 14.4c1.8.8 2.9 2.4 3.2 4.8"/></g></svg><span class="rail-num" id="rail-people"></span></button>
+      <button class="rail-btn" data-rail="servers" aria-label="서버" title="서버"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="o"><rect x="3.8" y="4.4" width="16.4" height="6.6" rx="2.4"/><rect x="3.8" y="13" width="16.4" height="6.600" rx="2.4"/></g><g class="d"><path d="M7.400 7.700h.01M7.400 16.300h.01M11 7.700h5M11 16.300h5"/></g></svg><span class="rail-dot" id="rail-servers-dot" hidden></span></button>
+      <button class="rail-btn" data-rail="people" aria-label="친구" title="친구"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="o"><circle cx="9" cy="8.4" r="3.4"/><path d="M3 19.2c.3-3.4 2.8-5.3 6-5.3s5.7 1.9 6 5.3z"/></g><g class="x"><path d="M15.6 5.4a3.3 3.3 0 0 1 0 6M17.9 14.4c1.8.8 2.9 2.4 3.2 4.8"/></g></svg><span class="rail-num" id="rail-people"></span></button>
     </div>
-    <div class="rooms-top" id="rooms-top" hidden><div class="room-line1"><div class="room-bar" id="room-bar" data-nobar role="group" aria-label="서버별 채팅. 왼쪽 오른쪽 화살표로 서버를 고르고, Shift와 같이 누르면 순서를 바꿔요"></div><i class="room-out l" id="room-out-l" hidden></i><i class="room-out r" id="room-out-r" hidden></i></div><button class="fold-btn" data-act="fold_aside" aria-label="오른쪽 창 접기" title="접기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="m10 6.6 5.4 5.4-5.4 5.4"/></g></svg></button></div>
-    <div class="now-ask" id="now-ask" role="region" aria-label="듣는 곡 보여 주기" hidden><b>지금 듣는 곡을 친구에게 보여 줄까요?</b><p>같은 서버 사람에게 제목과 가수만 보여요. 설정에서 언제든 바꿀 수 있어요.</p>
-      <div class="row"><button class="btn small" data-act="now_yes">보여 주기</button><button class="btn ghost small" data-act="now_no">안 보여 주기</button></div></div>
-    <div class="rooms" id="rooms" hidden></div>
-    <div class="tabs" id="aside-tabs" role="tablist">
-      <button class="tab active" data-tab="chat" role="tab">채팅</button>
-      <button class="tab" data-tab="people" role="tab">같이 듣는 사람 <span id="people-count" class="count"></span></button>
+    <div class="tabs" id="aside-tabs"><div class="tabs-in" role="tablist" aria-label="채팅, 서버, 친구">
+      <button class="tab active" data-tab="chat" role="tab" aria-selected="true">채팅<i class="tab-n" id="tab-n-chat" hidden></i></button>
+      <button class="tab" data-tab="servers" role="tab" aria-selected="false">서버<i class="tab-n" id="tab-n-servers" hidden></i></button>
+      <button class="tab" data-tab="people" role="tab" aria-selected="false">친구</button></div>
       <button class="fold-btn" data-act="fold_aside" aria-label="오른쪽 창 접기" title="접기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="m10 6.6 5.4 5.4-5.4 5.4"/></g></svg></button>
     </div>
+    <div class="now-ask" id="now-ask" role="region" aria-label="듣는 곡 보여 주기" hidden><b>지금 듣는 곡을 친구에게 보여 줄까요?</b><p>같은 서버 사람에게 제목과 가수만 보여요. 설정에서 언제든 바꿀 수 있어요.</p>
+      <div class="row"><button class="btn small" data-act="now_yes">보여 주기</button><button class="btn ghost small" data-act="now_no">안 보여 주기</button></div></div>
+    <div class="rooms" id="rooms" hidden><p class="as-none" id="rooms-none" hidden><b>아직 채팅할 서버가 없어요</b><span>칼리가 있는 서버에 들어가면 여기에서 이야기할 수 있어요.</span></p></div>
+    <div class="servers" id="tab-servers" hidden><label class="as-find" id="srv-find" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m15.500 15.500 4 4"/></svg><input type="search" id="srv-q" placeholder="서버 찾기" autocomplete="off" aria-label="서버 찾기"></label>
+      <div class="room-bar" id="room-bar" role="group" aria-label="서버별 채팅. 위아래 화살표로 서버를 고르고, Shift와 같이 누르면 순서를 바꿔요"></div><p class="as-none" id="srv-none" hidden></p></div>
+    <div class="friends" id="tab-friends" hidden><div class="fr-top"><b>친구</b><button type="button" class="btn ghost small room-add" id="fr-invite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11.500a3.300 3.300 0 1 0 0-6.600 3.300 3.300 0 0 0 0 6.600M3 19c.3-3.200 2.700-5 6-5 1.400 0 2.600.3 3.600.9M18 13.500v6M15 16.500h6"/></svg><span>초대</span></button></div><label class="as-find" id="fr-find" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m15.500 15.500 4 4"/></svg><input type="search" id="fr-q" placeholder="친구 찾기" autocomplete="off" aria-label="친구 찾기"></label>
+      <div class="fr-list" id="fr-list"></div></div>
+    <div class="friends" id="sheet" role="region" aria-labelledby="sheet-title" hidden><div class="sheet-top"><button type="button" class="icon-btn" id="sheet-back" aria-label="돌아가기" title="돌아가기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g class="x"><path d="M14 6.6 8.6 12l5.4 5.4"/></g></svg></button><div><b id="sheet-title"></b><small id="sheet-sub"></small></div></div><label class="as-find" id="sh-find" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m15.500 15.500 4 4"/></svg><input type="search" id="sh-q" placeholder="친구 찾기" autocomplete="off" aria-label="친구 찾기"></label>
+      <div class="fr-list" id="sh-list"></div>
+      <button class="btn fr-go" id="sh-go" data-act="party_start" hidden></button></div>
     <div class="tab-body chat" id="tab-chat">
       <div class="chat-head" id="chat-head"></div>
       <div class="chat-log" id="chat-log" aria-live="polite" tabindex="0" aria-label="채팅 글. 위아래 화살표로 글을, 왼쪽 오른쪽 화살표로 버튼을 골라요"></div>
