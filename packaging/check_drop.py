@@ -38,6 +38,9 @@ def escape():
     for on in (True, False): Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateKeyboardEvent(None, 53, on))
 
 
+if WIN:                                             # 시험용 윈도우는 움직임이 꺼져 있음(앱은 그 설정을 따름): 켜고 봄
+    import ctypes
+    ctypes.windll.user32.SystemParametersInfoW(0x1043, 0, ctypes.c_void_p(1), 2)
 p = subprocess.Popen([*([sys.executable, "-m", "karly_app"] if sys.argv[1] == "src" else [sys.argv[1]]), "--drop-test", str(out)], env=env)
 seen, end, said = 0, time.time() + 200, {}
 while time.time() < end and (p.poll() is None or out.exists() and len(out.read_text("utf-8").splitlines()) > seen):
@@ -59,6 +62,6 @@ got = [nfc(os.path.normpath(x)) for x in json.loads(said.get("GOT", "[]"))]; ste
 step("화면이 파일로 넘어가지 않음", said.get("STILL") == '["tools", true]', said.get("STILL")); step("폴더 안의 것까지 세 개", len(json.loads(said.get("ADD", "{}")).get("ids", [])) == 3, said.get("ADD")); step("OGG, M4A, AIFF, MP3로 세 개씩", said.get("MADE") == " ".join(["ok"] * 12), said.get("MADE"))
 made = sorted(nfc(x.name) for x in (home / "나온 것").iterdir()); step("새 파일 열둘, 반쪽 없음", len(made) == 12 and not any("karly-part" in x for x in made), made)
 n, items = json.loads(said.get("MENU FIELD", "[-1,[]]")); step("글 칸의 우클릭: " + ("앱의 메뉴에 붙여넣기" if WIN else "맥의 메뉴 그대로(사진으로 봄)"), n == 1 and "붙여넣기" in items if WIN else n == 0, (n, items))
-n, items = json.loads(said.get("MENU ROW", "[-1,[]]")); step("곡 줄의 우클릭: 앱의 메뉴 하나", n == 1 and len(items) >= 1, (n, items)); g = json.loads(said.get("PANE", "{}")); step("채팅은 오른쪽 끝에서 나오고, 24번 눌러도 깨끗함", bool(g) and g.get("first", 0) >= g.get("end", 9e9) - 60 and g.get("shut") and not g.get("css") and not g.get("ghost") and not g.get("live") and "out" not in g.get("cls", "out"), g); step("오류 없이 끝남", p.returncode == 0, p.returncode)
+n, items = json.loads(said.get("MENU ROW", "[-1,[]]")); step("곡 줄의 우클릭: 앱의 메뉴 하나", n == 1 and len(items) >= 1, (n, items)); g = json.loads(said.get("PANE", "{}")); step("채팅은 오른쪽 끝에서 나오고, 24번 눌러도 깨끗함", bool(g.get("level")) and g.get("first", 0) >= g.get("end", 9e9) - 60 and g.get("shut") and not g.get("css") and not g.get("ghost") and not g.get("live") and "out" not in g.get("cls", "out"), g); step("오류 없이 끝남", p.returncode == 0, p.returncode)
 log = next(iter(home.rglob("karly.log")), None); text = log.read_text("utf-8", "replace") if log else ""; step("기록에 오류 없음", " ERROR " not in text and "Traceback" not in text, text[-2500:])
 sys.exit(1 if bad else 0)

@@ -243,7 +243,7 @@ def drops(w, out: str, core, loop) -> bool:
         time.sleep(7)
         say(f"MENU {name} " + json.dumps(js("[document.querySelectorAll('.ctx-menu').length,[].slice.call(document.querySelectorAll('.ctx-menu button')).map(function(b){return b.textContent})]"), ensure_ascii=False))
     # 채팅을 꺼내고 넣기: 이 컴퓨터의 웹 화면에서도 오른쪽 밖에서 시작하고, 우다다 눌러도 끝이 깨끗한지
-    js("(MENU.close(),setView('now'),document.documentElement.dataset.motion='normal',window.PG={n:0,at:[]},0)")
+    js("(MENU.close(),setView('now'),document.documentElement.dataset.motion='normal',window.PG={level:MO.level()},0)")
     w.run_js("(function(){var a=document.querySelector('.aside'),s=document.getElementById('shell');function seen(){return S.peek==='aside'||S.panels.aside}if(seen()){togglePanel('aside')}"
              "setTimeout(function(){togglePanel('aside');PG.first=Math.round(a.getBoundingClientRect().left);PG.end=innerWidth;var i=1;var t=setInterval(function(){togglePanel('aside');if(++i===24)clearInterval(t)},40);"
              "setTimeout(function(){PG.shut=!seen();PG.cls=s.className;PG.css=a.style.cssText+document.getElementById('main-wrap').style.cssText;PG.ghost=document.querySelectorAll('.fold-ghost').length;PG.live=document.getAnimations().filter(function(x){return x.who==='fold'}).length},2600)},1500);return ''})()")
