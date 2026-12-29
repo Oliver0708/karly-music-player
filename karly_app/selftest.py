@@ -256,11 +256,9 @@ def drops(w, out: str, core, loop) -> bool:
     say("PASTED " + json.dumps(js("document.getElementById('find-input').value"), ensure_ascii=False))
     say("CLICKS " + json.dumps(js("[PL,[].slice.call(document.querySelectorAll('.toast')).map(function(t){return t.textContent}),S.snap.app.paste]"), ensure_ascii=False))
     # 지우기 키: 최근에 넣어 둔 네 곡 가운데 펼친 한 곡, 그다음 고른 두 곡. 키는 밖에서 진짜로 누름
-    def recent():
-        core.recent.rows[:] = [{"url": f"https://www.youtube.com/watch?v=karlytest0{i}", "title": f"곡 {i}", "artist": "가수", "duration_ms": 200000, "thumb": "", "at": int(time.time())} for i in range(4)]
-        core.emit("snapshot", core.snapshot())
-    loop.call_soon_threadsafe(recent)
-    js("(MENU.close(),S.pickTab='recent',setView('pick'),0)")
+    # 잠겨 있으면 앱이 빼기를 받지 않으므로(맞는 일), 화면이 부탁한 것을 화면 안에서 대신 받아 줌
+    js("(MENU.close(),window.KC=call,call=function(m,a){if(m!=='lib_bulk')return KC.apply(null,arguments);var l=S.snap.library;l.recent=l.recent.filter(function(s){return !a.songs.some(function(x){return x.url===s.url})});renderPick();return Promise.resolve({ok:true,n:a.songs.length,undo:1})},"
+       "S.snap.library=Object.assign({},S.snap.library,{recent:[0,1,2,3].map(function(i){return {url:'https://www.youtube.com/watch?v=karlytest0'+i,title:'곡 '+i,artist:'가수',duration_ms:200000,thumb:'',at:1e9+i}})}),S.pickTab='recent',setView('pick'),0)")
     rows = "[].slice.call(document.querySelectorAll('#pick-body li.song')).map(function(x){return x.querySelector('.tl-title').textContent})"
     for name, first in (("OPEN", "0"), ("PICKED", "(document.querySelectorAll('#pick-body li.song')[2].querySelector('.tl-main').dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true})),0)")):
         time.sleep(2)
@@ -276,6 +274,7 @@ def drops(w, out: str, core, loop) -> bool:
         say(f"KEY {name} " + json.dumps(js(f"[!!S.openRow,S.sel?S.sel.size:0,{rows}.length]")))
         time.sleep(5)
         say(f"LEFT {name} " + json.dumps(js(rows), ensure_ascii=False))
+    js("(call=KC,0)")
     # 채팅을 꺼내고 넣기: 이 컴퓨터의 웹 화면에서도 오른쪽 밖에서 시작하고, 우다다 눌러도 끝이 깨끗한지
     js("(MENU.close(),setView('now'),document.documentElement.dataset.motion='normal',window.PG={level:MO.level()},0)")
     w.run_js("(function(){var a=document.querySelector('.aside'),s=document.getElementById('shell');function seen(){return S.peek==='aside'||S.panels.aside}if(seen()){togglePanel('aside')}"
