@@ -248,7 +248,7 @@ class Core:
         self.window_ops: dict[str, Callable[[], None]] = {}   # 앱 창: close, hide, icon (main.py가 채움)
         self.bar: Optional[bool] = None                       # 맨 위 줄: 앱이 그림(True), 원래 제목 줄(False), 이 컴퓨터에는 없음(None). frame.py
         self.mini_on = False                                  # 작업표시줄의 작은 플레이어가 있는지(설정에 크기 고르기가 보임)
-        self.beside_on: Optional[dict] = None                 # 디스코드 옆에 붙이기(beside.py): 이 컴퓨터에서 되면 {"on": 따라가는 중, "small": 좁은 창}
+        self.beside_on: Optional[dict] = None                 # 디스코드 옆에 붙이기(beside.py): 이 컴퓨터에서 되면 {"on": 붙어 있음, "narrow": 떨어졌지만 아직 좁은 창}
         self.stay = ""                                        # 창만 닫으면 남는 곳: tray(윈도우), dock(Mac). 비면 X는 늘 끝내기
         self.autostart = None                                 # 디스코드 감시(autostart.py). 앱 창이 있을 때만 main.py가 채움
         self.first = None                                     # 처음 켤 때의 물음(agree.First). main.py가 채움
