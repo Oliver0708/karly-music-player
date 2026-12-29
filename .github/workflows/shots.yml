@@ -2,7 +2,7 @@ name: shots      # 새 화면을 지어낸 곡으로 찍어 눈으로 봄. 앱 �
 on:
   workflow_dispatch:
     inputs:
-      what: {description: "무엇을(tabs: 오른쪽 창의 탭과, 맥에서 디스코드 옆 좁은 창. certs: 묶은 윈도우 앱이 https를 살펴보는 백신이 있어도 되는지)", type: choice, options: [shots, tabs, certs], default: shots}
+      what: {description: "무엇을(tabs: 오른쪽 창의 탭과, 맥에서 디스코드 옆 좁은 창. certs: 묶은 윈도우 앱이 https를 살펴보는 백신이 있어도 되는지)", type: choice, options: [shots, tabs, certs, drop], default: shots}
       where: {description: "어느 맥에서", type: choice, options: [all, intel, none], default: all}
       run: {description: "certs: 앱을 묶은 build의 run 번호", default: ""}
 permissions:
@@ -10,7 +10,7 @@ permissions:
   actions: read
 jobs:
   mac:
-    if: inputs.where != 'none' && inputs.what != 'certs'
+    if: inputs.where != 'none' && inputs.what != 'certs' && inputs.what != 'drop'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     strategy:
@@ -36,6 +36,31 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: "shots-${{ matrix.os }}", path: "shots/*.jpg"}
+  drop:       # 맥에서 끌어다 놓기 검사가 안 될 때 까닭 찾기: 묶은 앱으로(run), 떠 있는 창의 이름과 화면 사진까지
+    if: inputs.what == 'drop'
+    strategy:
+      fail-fast: false
+      matrix: {os: "${{ fromJSON(inputs.where == 'intel' && '[\"macos-15-intel\"]' || '[\"macos-15-intel\", \"macos-15\"]') }}"}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - uses: actions/download-artifact@v8
+        with: {name: "Karly-mac-${{ matrix.os == 'macos-15' && 'apple' || 'intel' }}", path: a, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}"}
+      - run: |
+          python -m pip install -q pyobjc-framework-Quartz pyobjc-framework-Cocoa
+          mkdir t; ditto -x -k a/*.zip t; defaults write com.apple.universalaccess reduceMotion -bool false || true
+          python - <<'P' &
+          import time, Quartz as Q
+          for i in range(9):
+              time.sleep(12); print("창", i, [(w.get("kCGWindowOwnerName"), w.get("kCGWindowLayer"), [round(v) for v in w["kCGWindowBounds"].values()]) for w in Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly, 0) if w.get("kCGWindowOwnerName") not in ("Dock", "Window Server", "Control Center", "SystemUIServer")], flush=True)
+          P
+          code=0; python packaging/check_drop.py "$(ls -d t/*/"Karly Music Player.app")/Contents/MacOS/Karly Music Player" "$PWD/screen-" || code=1
+          for f in screen-*.png; do sips -Z 1200 -s format jpeg "$f" --out "$f.jpg" >/dev/null; echo "@@ $f.jpg"; base64 -i "$f.jpg" | fold -w 4000; echo "@@ end"; done
+          exit $code
   certs:
     if: inputs.what == 'certs'
     runs-on: windows-latest
@@ -55,7 +80,7 @@ jobs:
           $dir = (Get-ChildItem t -Recurse -Filter "Karly Music Player.exe")[0].DirectoryName; Move-Item $dir "김마루의 폴더"      # 한글이 든 폴더에서
           python -u packaging/check_certs.py app "$PWD\김마루의 폴더\Karly Music Player.exe" 됨; exit $LASTEXITCODE
   windows:
-    if: inputs.what != 'certs'
+    if: inputs.what != 'certs' && inputs.what != 'drop'
     runs-on: windows-latest
     timeout-minutes: 15
     env: {PYTHONUTF8: "1"}
