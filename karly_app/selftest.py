@@ -217,7 +217,7 @@ def full(w, core, loop) -> bool:
 
 
 def beside(w, near, name: str, core, loop) -> bool:
-    """이름이 name인 프로그램의 창을 디스코드로 치고 옆에 붙었다가, 20초 뒤에 뗌. 움직이고 재는 것은 밖에서(packaging/check_beside.py). 화면이 좁은 모양인지는 여기서."""
+    """이름이 name인 프로그램의 창을 디스코드로 치고 옆에 붙었다가, 20초 뒤에 뗌. 그다음 두 번 더 붙어서, 밖에서 마우스로 떼는 것을 기다림. 움직이고 재는 것은 밖에서(packaging/check_beside.py). 화면이 좁은 모양인지는 여기서."""
     import asyncio
     import logging
     import time
@@ -233,6 +233,17 @@ def beside(w, near, name: str, core, loop) -> bool:
     time.sleep(17)
     ask(False)
     time.sleep(3)
+    for n in (1, 2):
+        log.info("다시 붙이기 %s: %s", n, ask(True))
+        end = time.time() + 40
+        while time.time() < end and (core.beside_on or {}).get("on"):
+            time.sleep(0.1)
+        time.sleep(4)
+        low = w.native.MinimumSize.Width if hasattr(w.native, "MinimumSize") else w.native.minSize().width
+        log.info("떨어짐 %s: 붙어 있음 %s, 좁음 %s, 가장 작은 폭 %s", n, core.beside_on["on"], core.beside_on["narrow"], "보통" if low >= 480 else "작게")
+        time.sleep(1)
+        ask(False)
+        time.sleep(3)
     return bool(res["ok"]) and "GOOD" in got
 
 

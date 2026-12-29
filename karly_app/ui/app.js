@@ -2213,10 +2213,10 @@ function renderChatOpen() {
   const row = slim && S.view === "now" && (on || !$("slim-live").hidden), old = wrap.className; wrap.classList.toggle("chat-side", on); wrap.classList.toggle("new", on && n > 0); wrap.classList.toggle("top-row", row); if (wrap.className !== old) fitNow();
   if (n > was) MO.play("badge", () => MO.pop(c, !was));
 }
-// 디스코드 옆에 붙이기: 되는 컴퓨터에서만 보임
+// 디스코드 옆에 붙이기: 되는 컴퓨터에서만 보임. on 붙어 있음, narrow 끌어서 떨어졌지만 아직 좁은 창(더 보기에만 넓은 창으로 가는 버튼)
 function renderBeside() {
-  const b = S.snap?.app?.beside, small = !!b?.small; $("more-beside").hidden = !b; $("more-beside-t").textContent = small ? "원래 크기로" : "디스코드 옆에 붙이기"; $("more-beside-s").textContent = b?.on ? "붙어 있어요" : small ? "" : "좁은 창으로";
-  $("slim-beside").hidden = !small; $("slim-again").hidden = !small || b.on; $("beside-row").hidden = !b; $("beside-btn").textContent = small ? "원래 크기로" : "붙이기";
+  const b = S.snap?.app?.beside, on = !!b?.on, narrow = !on && !!b?.narrow; $("more-beside").hidden = !b; $("more-beside-t").textContent = on ? "원래 크기로" : "디스코드 옆에 붙이기"; $("more-beside-s").textContent = on ? "붙어 있어요" : narrow ? "" : "좁은 창으로";
+  $("slim-beside").hidden = !on && !narrow; $("slim-beside-t").textContent = on ? "원래 크기로" : "넓은 창으로"; $("slim-again").hidden = !narrow; $("beside-row").hidden = !b; $("beside-btn").textContent = on ? "원래 크기로" : "붙이기";
 }
 function togglePanel(name) { const was = MO.folding(); turnPanel(name); MO.folded(was); wishNote(); }
 function turnPanel(name) {
@@ -2633,7 +2633,8 @@ const ACTIONS = {
   adv_save: async () => { const ch = {}; for (const k of ADV_KEYS) ch[k] = $(`s-${k}`).value;
     const r = await call("save_settings", {changes: ch}); if (r.ok) setAdv(false); toast(r.ok ? "저장했어요." : r.message); },
   slim_more: () => togglePanel("side"),
-  beside: async () => { const small = !!S.snap.app.beside?.small; openMore(false); if (S.peek) { S.peek = null; applyPanels(); } const r = await call("beside", {on: !small}); if (!r.ok) toast(r.message); },
+  beside: async () => { const on = !!S.snap.app.beside?.on; openMore(false); if (S.peek) { S.peek = null; applyPanels(); } const r = await call("beside", {on: !on}); if (!r.ok) toast(r.message); },
+  beside_off: async () => { S.peek = null; applyPanels(); const r = await call("beside", {on: false}); if (!r.ok) toast(r.message); },
   beside_again: async () => { S.peek = null; applyPanels(); const r = await call("beside", {on: true}); if (!r.ok) toast(r.message); },
   fold_side: () => togglePanel("side"), fold_aside: () => (S.singChat ? SING.chat(false) : VD.big ? vdChat(false, true) : togglePanel("aside")),
   bg_mode: (a) => { const m = a.dataset.mode, s = S.snap.settings; if (m === "image" && !s.bg_image) return $("bg-file").click();

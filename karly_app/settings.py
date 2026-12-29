@@ -84,7 +84,7 @@ DEFAULTS: dict[str, Any] = {
     "now_shape": "record",     # 재생 화면 모양: record | square(네모 커버) | cover(커버만 크게)
     "motion": "normal",        # 움직임: off | normal | more
     "moods": True,             # 플레이리스트에 정해 둔 분위기를 쓰기(moods.py). 정한 것이 없으면 아무 일도 없음
-    "beside_w": 400,           # 디스코드 옆에 붙었을 때의 폭(beside.py). 붙은 채로 폭을 바꾸면 적힘
+    "beside_w": 400,           # 디스코드 옆에 붙었을 때의 폭(beside.py). 붙은 창의 폭을 360~460 안에서 바꾸면 적힘
     "fine": {},                # 세밀하게: 모서리, 줄 간격, 빛, 빠르기, 레코드와 막대처럼 처음 값과 다른 것만(core.py의 FINE)
     "motion_off": "",          # 끌 움직임의 이름들(쉼표로, 이름은 ui/motion.js의 NAMES). 설정의 세밀하게에서 고름
     "title_size": "m",         # 재생 화면의 제목 글자: s | m | l | xl

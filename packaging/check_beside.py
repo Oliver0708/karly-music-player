@@ -1,6 +1,6 @@
 """디스코드 옆 좁은 창(karly_app/beside.py)을 진짜 창 두 개로 봄. 배포 전 검사로만 씀. 디스코드 대신 이 스크립트의 창을 따라다니게 함.
   python packaging/check_beside.py "앱 실행 파일"(또는 src) [화면 사진.png]
-앱 설정은 임시 폴더에 둠. FAIL이 하나라도 있으면 1."""
+마지막에는 진짜 마우스로 끌어서 떼고 크기를 바꿔 뗌(그래서 쓰는 컴퓨터에서는 돌리지 말 것). 앱 설정은 임시 폴더에 둠. FAIL이 하나라도 있으면 1."""
 import json, os, subprocess, sys, tempfile, time, tkinter
 from pathlib import Path
 
@@ -59,6 +59,26 @@ def beside(right=True):
     a, d = app(), me(); return near(a[0], d[0] + d[2]) if right else near(a[0] + a[2], d[0])
 
 
+def mouse(kind, x, y):
+    """kind: 0 옮기기, 1 누르기, 2 누른 채 옮기기, 3 떼기."""
+    if WIN:
+        u.SetCursorPos(round(x), round(y)); u.mouse_event((1, 2, 1, 4)[kind], 0, 0, 0, 0)
+    else:
+        import Quartz as Q
+        Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateMouseEvent(None, (5, 1, 6, 2)[kind], (x, y), 0))
+
+
+def drag(x, y, dx, dy, n=24):
+    """(x, y)를 잡아 (dx, dy)만큼 끎. 이 스크립트의 창을 끌 수도 있어서 마우스는 다른 스레드에서."""
+    import threading
+    def go():
+        mouse(0, x, y); time.sleep(.3); mouse(1, x, y); time.sleep(.15)
+        for i in range(1, n + 1): mouse(2, x + dx * i / n, y + dy * i / n); time.sleep(.03)
+        time.sleep(.2); mouse(3, x + dx, y + dy)
+    t = threading.Thread(target=go); t.start(); wait(lambda: not t.is_alive(), 15); wait(lambda: False, .7)
+
+
+said = lambda what: next((l for l in (home / "logs/karly.log").read_text(encoding="utf-8", errors="replace").splitlines() if what in l), "")
 if step("앱의 창이 뜸", wait(lambda: app()[2] > 500, 60), app()):
     was = app(); step("오른쪽에 좁게 붙음", wait(beside, 20) and app()[2] < was[2] and near(app()[1], me()[1]), (app(), me()))
     late = []
@@ -70,6 +90,17 @@ if step("앱의 창이 뜸", wait(lambda: app()[2] > 500, 60), app()):
     tk.geometry("560x460+20+70"); step("크기를 바꾸면 높이도 같이", wait(lambda: beside() and near(app()[3], me()[3]), 3), (app(), me()))
     stood = app(); tk.iconify(); wait(lambda: False, 0.6); step("최소화해도 앱은 그 자리에", app() == stood, (app(), stood)); tk.deiconify(); step("다시 꺼내면 옆에", wait(beside, 4), (app(), me()))
     step("떼면 처음 크기와 자리로", wait(lambda: app() == was, 30), (app(), was))
+    TOP = 12                                             # 제목 줄의 가운데쯤
+    step("다시 붙음", wait(beside, 20), (app(), me())); wait(lambda: False, 1)
+    a = app(); drag(a[0] + 150, a[1] + TOP, 6, 4); step("제목 줄을 살짝 건드리면 제자리로", wait(lambda: app() == a, 2) and beside(), (app(), a))
+    d = me(); drag(d[0] + 200, d[1] + (10 if WIN else -14), 120, 60); step("디스코드를 마우스로 끌면 따라오고 안 떨어짐", me() != d and wait(beside, 2) and "떨어짐" not in said("떨어짐 1"), (app(), me(), d))
+    a = app(); drag(a[0] + 150, a[1] + TOP, 90, 130); b = app(); step("끌어서 떼면 놓은 자리에 그 크기로", near(b[0], a[0] + 90) and near(b[1], a[1] + 130) and b[2:] == a[2:], (b, a))
+    tk.geometry("560x460+60+90"); wait(lambda: False, 1.5); step("떨어진 뒤에는 안 따라감", app() == b, (app(), b))
+    step("좁은 채로 떨어짐", wait(lambda: said("떨어짐 1"), 60) and "붙어 있음 False, 좁음 True, 가장 작은 폭 작게" in said("떨어짐 1"), said("떨어짐 1")); step("넓은 창으로: 처음 크기와 자리", wait(lambda: app() == was, 10), (app(), was))
+    step("또 붙음", wait(beside, 20), (app(), me())); wait(lambda: False, 1)
+    a = app(); drag(a[0] + a[2] - (0 if WIN else 1), a[1] + a[3] // 2, 160, 0); b = app(); step("옆을 잡아 넓히면 떨어지고 그 크기로", abs(b[2] - a[2] - 160) <= 6 and b[0] == a[0] and b[3] == a[3], (b, a))
+    tk.geometry("520x500+30+80"); wait(lambda: False, 1.5); step("다시 달라붙거나 줄지 않음", app() == b, (app(), b)); step("보통 창으로 돌아옴", wait(lambda: said("떨어짐 2"), 60) and "붙어 있음 False, 좁음 False, 가장 작은 폭 보통" in said("떨어짐 2"), said("떨어짐 2")); wait(lambda: False, 3)
+    if p.poll() is None: step("넓힌 창은 그대로", app() == b, (app(), b))
 try: p.wait(30)
 except subprocess.TimeoutExpired: p.kill()
 log = (home / "logs/karly.log").read_text(encoding="utf-8", errors="replace"); print("\n".join(l for l in log.splitlines() if "옆" in l or "ERROR" in l or "Traceback" in l)); step("앱의 화면도 좁은 모양", "좁은 화면 GOOD" in log); step("오류 없음", "Traceback" not in log and p.returncode == 0, p.returncode)

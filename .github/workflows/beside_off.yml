@@ -1,0 +1,23 @@
+name: beside-off      # 디스코드 옆 좁은 창을 진짜 마우스로 떼어 봄. 앱 파일은 만들지 않음
+on: {push: {branches: [beside-off]}}
+permissions: {contents: read}
+concurrency: {group: beside-off, cancel-in-progress: true}
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: pip install -q -r requirements.txt
+      - run: python tests/run.py beside
+      - shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "display: $_" }
+          python packaging/check_beside.py src "$PWD\screen.png"
+          exit $LASTEXITCODE
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: screen, path: screen.png, if-no-files-found: ignore}
