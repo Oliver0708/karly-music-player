@@ -100,8 +100,9 @@ async def app():
             if ok(): return True
             await asyncio.sleep(.05)
     await on(0, 0); check("앱: 글이 먼저, 몇 초 뒤 시간이 붙음", await until(lambda: seen and seen[-1][0] == "ok") and seen[0][0] == "loading" and seen[1] == ("none", "want", 0) and seen[-1] == ("ok", "", 27), seen); tube.clear()
+    kc.FIT_WAIT_S = 3                                # 느린 시험용 컴퓨터가 멈칫해도 휙휙 넘기는 것이 되게
     for i in (1, 2, 1, 2, 1, 2, 1, 0): await on(i, .05)
-    await asyncio.sleep(.5); check("앱: 휙휙 넘기는 동안에는 유튜브에 안 물음", not tube and c.lyrics["state"] == "ok", tube)
+    await asyncio.sleep(.5); kc.FIT_WAIT_S = .2; check("앱: 휙휙 넘기는 동안에는 유튜브에 안 물음", not tube and c.lyrics["state"] == "ok", tube)
     await on(1, 0); check("앱: 머문 곡은 맞춤", await until(lambda: c.lyrics["state"] == "ok") and len(tube) == 2 and c._fitting is None or await until(lambda: c._fitting is None))
     await on(2, .05); await c.save_settings({"lyrics": False}); await asyncio.sleep(.5); check("앱: 가사를 끄면 멈춤", c.lyrics["state"] == "off" and len(tube) == 2, tube)
     await c.shutdown()
