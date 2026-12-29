@@ -10,7 +10,7 @@ def check(n, ok, d=""): print("통과" if ok else "실패", n, "" if ok else d, 
 
 # 묶은 앱처럼 켠 파이썬 하나: 정해 준 인증서를 '같이 넣은 목록'으로 믿고, 여러 https를 네 길로 열어 봄
 CHILD = r'''
-import asyncio, json, os, ssl, sys, threading, http.server
+import asyncio, json, os, ssl, sys, threading, http.server, socketserver
 sys.path.insert(0, sys.argv[1]); ca, app, sites = sys.argv[2], sys.argv[3] == "app", json.loads(sys.argv[4])
 from karly_app import paths
 if app: paths.windows_certs(ca)
@@ -21,6 +21,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 class S(http.server.ThreadingHTTPServer):
     daemon_threads = True
+    def server_bind(self): socketserver.TCPServer.server_bind(self); self.server_name, self.server_port = self.server_address      # 원래 것은 컴퓨터의 이름을 찾느라 맥이 '로컬 네트워크의 기기 찾기'를 묻고, 그 창이 뒤의 마우스 시험을 막음
     def handle_error(self, *a): pass
 def serve(leaf, key):
     s = S(("127.0.0.1", 0), H); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(leaf, key); s.socket = c.wrap_socket(s.socket, server_side=True, do_handshake_on_connect=False)
