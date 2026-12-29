@@ -52,7 +52,7 @@ def say(c, g, n, base):
 
 
 def begin(c):
-    ff.servers(c)
+    ff.servers(c); c.settings.update({"rooms_open": G(1)}); c.emit("settings", c.public_settings())
     c.guilds = [{"id": G(i), "name": n, "icon": None} for i, n in enumerate(SERVERS)]; c.features = list({*c.features, "now_song"})
     c.emit("me", {"me": c.me, "guilds": c.guilds, "features": c.features}); people(c, 21); say(c, G(1), 12, 2000); say(c, G(0), 3, 3000)
 
@@ -84,8 +84,9 @@ def go():
         look(wins[0], cores[0])
     except Exception as e:
         import traceback; traceback.print_exc(); bad.append(str(e))
-    print("닫음", flush=True); faulthandler.dump_traceback_later(40, exit=True)
-    wins[0].destroy()
+    log = next(Path(H).rglob("karly.log"), None); lines = [l for l in log.read_text(encoding="utf-8", errors="replace").splitlines() if " ERROR " in l or "Traceback" in l] if log else ["기록 없음"]
+    step("앱 기록에 오류 없음", not lines, lines[:5])
+    print("모두 통과" if not bad else f"안 된 것: {bad}", flush=True); os._exit(1 if bad else 0)      # 앱을 끄는 것은 다른 검사가 봄
 
 
 def look(w, c):
@@ -119,6 +120,7 @@ def look(w, c):
     w.move(0, 30); time.sleep(2); c.loop.call_soon_threadsafe(c.access._set, "ok"); w.resize(1200, 780); time.sleep(1)
     art = Path(H) / "a.mp3"; subprocess.run([media.tool("ffmpeg"), "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=220:d=120", "-metadata", "title=봄비가 내리는 오후", "-metadata", "artist=하늘정원", str(art)], check=True)
     asyncio.run_coroutine_threadsafe(c.add_files([str(art)], play=False), c.loop).result(60)
+    js("(setView('settings'),0)"); time.sleep(.5); step("설정을 열자마자 내 테마가 보임", js("$('themes').querySelectorAll('.tm-go').length") >= 2, js("$('themes').innerHTML.length")); js("(setView('now'),0)")
     soon(begin); time.sleep(1)
 
     step("0.2.8의 설정으로 켜도 보던 서버와 정한 차례가 그대로", now()[:2] == ["chat", G(1)] and order()[:2] == "30", (now(), order()))
@@ -177,6 +179,3 @@ def look(w, c):
 
 sys.argv = ["karly"]
 main.main()
-log = next(Path(H).rglob("karly.log"), None); lines = [l for l in log.read_text(encoding="utf-8", errors="replace").splitlines() if " ERROR " in l or "Traceback" in l] if log else ["기록 없음"]
-step("앱 기록에 오류 없음", not lines, lines[:5])
-print("모두 통과" if not bad else f"안 된 것: {bad}"); sys.stdout.flush(); os._exit(1 if bad else 0)

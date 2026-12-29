@@ -2472,7 +2472,7 @@ function setView(v) {
   if (v === "queue") { paintSel(); drawLeft(); }
   if (v === "lyrics") { LY.key = ""; lySync(false); $("main").scrollTop = 0; }
   if ((v === "lyrics" || v === "now") && S.snap) renderLyrics();
-  if (v === "settings") { if (from !== v && from !== "arrange" && from !== "fine") ACTIONS.set_fresh?.(); showCache(); }
+  if (v === "settings") { if (from !== v && from !== "arrange" && from !== "fine") ACTIONS.set_fresh?.(); showCache(); drawThemes(); }
   if (v === "find") { renderFind(); $("find-input").focus(); $("find-input").select?.(); }
   if (v === "mine") { S.openSinger = null; MINE.full = MINE.seen = ""; renderMine(); loadMine(); }
   if (v === "pick") { renderPick(); call("lib_refresh"); if (S.pickTab === "chart") loadChart(); }          // 디스코드에서 바꾼 것도 보이게 열 때 한 번 새로 받음
