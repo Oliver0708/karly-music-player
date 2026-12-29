@@ -57,6 +57,7 @@ async def app():
     core = Core(asyncio.get_running_loop()); s = core.settings; seen = []
     async def sub(m): seen.append(m["kind"])
     core.subscribers.add(sub); check("처음 모양이 쓰는 중", core.public_settings()["theme"] == "start" and core.snapshot()["themes"] == [])
+    core.set_look({"accent": "#38bdf8"}); core.theme_use("start"); check("배경색을 한 번도 안 고른 사람도 되돌아감", s.get("accent") == "" and core.theme_undo()["ok"] and s.get("accent") == "#38bdf8"); core.set_look({"accent": ""})
     core.set_look({"bg_mode": "color", "bg_color": "#f3efe4", "accent": "#38bdf8", "fine": {"r": 180, "row": 56, "speed": 2}, "title_size": "xl", "motion": "off", "menu": "library,now"}); one = core.theme_save("크림"); check("저장하면 쓰는 중", one["ok"] and core.public_settings()["theme"] == one["id"])
     k = core.themes.get(one["id"])["look"]; check("줄 간격, 빠르기, 글자 크기는 테마에 없음", k["fine"] == {"r": 180} and set(k) == {"bg", "color", "accent", "shape", "icon", "fine"})
     r = core.theme_use("start"); check("처음 모양: 글자 크기, 움직임, 줄 간격, 메뉴는 그대로", r["ok"] and s.get("bg_mode") == "default" and s.get("accent") == "" and s.get("fine") == {"row": 56, "speed": 2} and s.get("title_size") == "xl" and s.get("motion") == "off" and s.get("menu") == "library,now" and core.public_settings()["theme"] == "start")

@@ -3182,7 +3182,7 @@ class Core:
             if moved:
                 themes.copy_file(paths.data_dir() / themes.BACK, paths.data_dir() / BG_FILE)
             self.settings.update({k: was[k] for k in ("bg_image", "bg_shade")})
-            self.set_look({k: v for k, v in was.items() if k not in ("bg_image", "bg_shade") and not (k == "sky" and not v)})
+            self.set_look({k: v for k, v in was.items() if k not in ("bg_image", "bg_shade") and not (k in ("sky", "bg_color") and not v)})
         return self._theme(back)
 
     def theme_edit(self, id: str = "", name: str = "") -> dict:
