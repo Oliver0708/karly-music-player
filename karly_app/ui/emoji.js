@@ -8,6 +8,7 @@ const byChar = new Map(), byKey = new Map(), solid = new Map();
 const keyOf = (e) => e.u || `<${e.animated ? "a" : ""}:${e.name}:${e.id}>`;
 function tok(e) { const k = keyOf(e); let c = byKey.get(k); if (!c) { if (byKey.size >= MAX) return `:${e.name}:`; c = String.fromCharCode(BASE + byKey.size); byKey.set(k, c); byChar.set(c, e); } return c; }
 const swap = (v, f) => v.replace(TK, (c) => byChar.has(c) ? f(byChar.get(c)) : ""), wire = (v) => swap(v, keyOf), words = (v) => swap(v, (e) => `:${e.name}:`);      // 모르는 자리 글자는 버림
+const back = (text, imgs) => String(text || "").replace(/\s*\n\s*/g, " ").replace(/<(a?):(\w{2,32}):(\d{5,25})>/g, (k, a, name, id) => { const img = imgs?.[id]; return byKey.get(k) || (img ? tok({id, name, animated: !!a, img}) : k); });      // 보낸 글을 다시 입력 칸의 모양으로(고치기)
 // ---- 그림. 네 귀퉁이가 다 찬 네모 그림(sq)만 모서리를 둥글게. 한 번만 봄
 function face(e, cls = "") {
   const i = el("img", {alt: "", draggable: "false", class: cls, src: imgSrc(e.still || e.img)}); i.emo = e; mark(i, e.id);
@@ -171,5 +172,5 @@ function only(text) {
   const own = (text.match(/<a?:\w{2,32}:\d{5,25}>/g) || []).length, rest = text.replace(/<a?:\w{2,32}:\d{5,25}>/g, "").replace(/\s/g, ""); if (!rest) return own;
   const all = typeof Intl !== "undefined" && Intl.Segmenter ? [...new Intl.Segmenter("ko", {granularity: "grapheme"}).segment(rest)].map((x) => x.segment) : [...rest]; return all.every((x) => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(x)) ? own + all.length : 0;
 }
-return {wire, words, tok, field, open, close, use, keyOf, idOf, mark, pop, born, groups, search, typed, spot, only, fresh, changed, readUsed, ICON, QUICKS, FACES, get W() { return W; }, get win() { return win; }, get find() { return find; }, cells: () => cells, at: () => at, forget() { used = null; }};
+return {wire, words, back, tok, field, open, close, use, keyOf, idOf, mark, pop, born, groups, search, typed, spot, only, fresh, changed, readUsed, ICON, QUICKS, FACES, get W() { return W; }, get win() { return win; }, get find() { return find; }, cells: () => cells, at: () => at, forget() { used = null; }};
 })();

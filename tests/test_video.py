@@ -181,6 +181,8 @@ def choosing():
         ("안무 영상", S, [row("가수A '좋은 날' MV Performance ver.", "라벨", 233, True), row("가수A '좋은 날' MV", "라벨", 240, True)], "바로", 1),
         ("한 시간 반복", S, [row("가수A 좋은 날 MV 1시간", "loop", 3600), row("가수A 좋은 날 M/V", "라벨", 240, True)], "바로", 1),
         ("일본어", {"title": "夜の街", "artist": "Kiri", "ms": 200000}, [row("Kiri「夜の街」Official Music Video", "Kiri", 205, True)], "바로", 0),
+        ("가수가 직접 올렸고 MV라고 안 적음", S, [row("가수A - 좋은 날", "가수A", 240, True), row("가수A - 좋은 날", "가수A 팬", 240)], "바로", 0), ("음악 방송 무대가 먼저", S, [row("가수A - 좋은 날 #엠카운트다운", "방송국", 220, True), row("가수A '좋은 날' MV", "라벨", 240, True)], "바로", 1),
+        ("괄호가 든 가수 이름", {**S, "artist": "(여자)가수들"}, [row("[BE ORIGINAL] '좋은 날' (4K)", "춤", 200, True), row("'좋은 날' Official Music Video", "가수들", 240, True)], "바로", 1),
         ("영어 이름으로만 적힌 뮤비", S, [row("GASUA - Good Day MV", "label", 240, True)], "그대로", None), ("방송 중", S, [row("가수A 좋은 날 MV", "라벨", 0, True, live_status="is_live")], "그대로", None), ("결과 없음", S, [], "그대로", None)]:
         s, good = mv.pick(rows, song); how = "바로" if s >= mv.SURE else "물음" if s >= mv.MAYBE else "그대로"; check(f"고르기: {name}", how == want and (top is None or good[0]["title"] == rows[top]["title"]), (s, good[:1]))
 

@@ -35,7 +35,7 @@ function vdFrame() {
   const v = watching(), need = !!(v && v.ok && v.id);
   if (!need) { if (VD.frame) { clearTimeout(VD.apiT); VD.frame.remove(); VD.frame = null; VD.live = false; } return; }
   if (VD.frame) return;
-  VD.live = false; VD.frame = el("iframe", {id: "vd-frame", title: "유튜브 플레이어", src: `${vdPlace()}/watch`, allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowfullscreen: "", sandbox: VD_BOX});
+  VD.live = false; VD.frame = el("iframe", {id: "vd-frame", "aria-label": "유튜브 플레이어", src: `${vdPlace()}/watch`, allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowfullscreen: "", sandbox: VD_BOX});
   $("vd-box").append(VD.frame); clearTimeout(VD.apiT); VD.apiT = setTimeout(() => { if (VD.frame && watching()) vdSaid("error", {code: -1}); }, 20000);
 }
 function vdAgain() { const v = watching(); if (!v) return; if (VD.frame) { VD.frame.remove(); VD.frame = null; } if (v.together && !v.hosting) return vdFrame(); call("video_open", {video: {id: v.id, title: v.song.title, artist: v.song.artist, ms: v.song.duration_ms}}); }

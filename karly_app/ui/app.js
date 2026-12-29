@@ -101,6 +101,7 @@ function handle({kind, data}) {
     case "room": { const r = roomOf(data.id); if (r) { Object.assign(r, data); renderRooms(); if (data.emojis?.length) EMO.changed(); } break; }
     case "room_msg": takeRoomMsg(data); break;
     case "room_set": { const r = roomOf(data.room); if (r) { const by = new Map(data.messages.map((m) => [m.id, m])); r.messages = r.messages.map((m) => by.get(m.id) || m); renderRooms(); } break; }
+    case "edit_no": { const c = S.roomEls.get(data.room); if (c?.edit?.id === data.id) c.edit.sent = 0; break; }
     case "wish": wishCame(data); break;
     case "party": { const was = theirNext(), list = JSON.stringify(theirList()), on = guest(), ask = !!s.party?.wish; s.party = data; if (on !== guest()) S.pastOpen = false; renderWishes(); if (ask !== !!data.wish) { renderPick(); renderFind(); renderQueue(); } if (was?.id !== theirNext()?.id || was?.cover !== theirNext()?.cover || list !== JSON.stringify(theirList()) || on !== guest()) renderQueue(); } if (!data.role) { S.partyShut = false; delete S.unread.party; } renderParty(); renderNow(); renderRooms(); renderMore(); renderConn(); SING.draw(); break;
     case "together": s.together = data && data.guild_id ? data : null; markPos();   // 끝나면 빈 값이 옴: 있다고 보면 막대가 안 사라짐
@@ -1470,8 +1471,9 @@ function renderChat() {
   EMO_OLD.able(c.joined && !muted);
 }
 // 메시지 하나. r은 서버별 방(이모지, 답장, 지우기가 되는 곳)이고, 칼리 쪽이 옛 버전인 채팅이면 없음
-const ACT_ICON = {emo: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8.5 14.5c1.8 2 5.2 2 7 0M9 9.5v.01M15 9.5v.01", reply: "M10 8 5 13l5 5M5 13h9a5 5 0 0 0 5-5V6", drop: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"};
+const ACT_ICON = {emo: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8.5 14.5c1.8 2 5.2 2 7 0M9 9.5v.01M15 9.5v.01", reply: "M10 8 5 13l5 5M5 13h9a5 5 0 0 0 5-5V6", edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4", drop: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"};
 const GONE = {deleted: "지운 메시지예요", old: "오래된 메시지예요", hidden: "신고해서 가린 메시지예요"};
+const canEdit = (m, r) => m.mine && !m.wish && !!S.snap.rooms?.edits && canMark(m, r) && !chatMuted();
 const canMark = (m, r) => !!r && !!S.snap.rooms?.marks && !m.old && !m.deleted, chatMuted = () => (S.snap.rooms?.muted_until || 0) * 1000 > Date.now();
 const plain = (t) => (t || "").replace(/<a?:(\w{2,32}):\d{5,25}>/g, ":$1:").replace(/\s+/g, " ").trim();
 function actBtn(k, name, go) {
@@ -1512,12 +1514,14 @@ function msgNode(m, report, r) {
     const meta = el("div", {class: "msg-meta"}, el("b", {text: m.name || "?"}), el("span", {text: new Date((m.at || 0) * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}));
     const acts = el("div", {class: "acts"}), txt = el("div", {class: "msg-text", title: new Date((m.at || 0) * 1000).toLocaleString([], {dateStyle: "medium", timeStyle: "short"})});
     if (canMark(m, r) && !chatMuted()) acts.append(actBtn("emo", "이모지 남기기", (e) => openPop(m, r, e)), actBtn("reply", "답장", () => startReply(r.id, m.id)));
+    if (canEdit(m, r)) acts.append(actBtn("edit", "고치기", () => startEdit(r.id, m.id)));
     if (canMark(m, r) && m.mine) acts.append(actBtn("drop", "지우기", () => dropMsg(r.id, m)));
     if (!m.mine) acts.append(el("button", {type: "button", tabindex: "-1", "data-k": "report", text: "신고", onclick: () => ask({title: "이 메시지를 관리자에게 신고할까요?", text: "내 화면에서는 바로 가려져요.", yes: "신고",
       there: () => (r ? roomOf(r.id)?.messages : S.snap.chat?.messages)?.some((x) => x.id === m.id), back: () => (r ? S.roomEls.get(r.id)?.at : oldChat)?.row(m.id), go: report})}));      // 그사이 지운 글도 신고는 됨
     if (m.deleted) { txt.className = "msg-text wiped"; txt.textContent = GONE.deleted; } else renderTextInto(txt, m);
     const re = !!(m.reply && r && !m.deleted); if (re) body.append(quoteLine(m, r));
     body.append(meta, ...(m.songs && !m.say ? [] : [txt])); if (m.songs) body.append(...m.songs.map((x) => songCard(x, m, r)));
+    if (m.edits && !m.deleted) { const n = el("small", {class: "edited", text: "수정됨", title: m.lost ? "연결이 끊긴 사이에 고쳐서, 고친 내용은 받지 못했어요" : null}); (m.songs && !m.say) || txt.classList.contains("only") ? body.append(n) : txt.append(" ", n); }
     if (m.preview) body.append(el("div", {class: "preview", onclick: () => call("open_url", {url: m.preview.url})},
       el("b", {text: m.preview.title}), el("span", {class: "muted", text: [m.preview.site, m.preview.description].filter(Boolean).join(" · ")})));
     if (m.marks?.length) body.append(el("div", {class: "marks"}, ...m.marks.map((x) => markChip(m, r, x))));
@@ -1647,23 +1651,43 @@ function roomCard(id) {
     go = el("button", {class: "btn small room-go", type: "button", "data-act": "party_start"}), note = el("p", {class: "muted small room-note"}),
     input = el("input", {type: "text", maxlength: "500", autocomplete: "off"}), emo = EMO.field(input, () => id),
     head = el("button", {type: "button", class: "room-head", onclick: () => { S.peopleUp = !S.peopleUp; renderRooms(); }}, name, faces, num, el("span", {class: "room-arrow", "aria-hidden": "true", text: "›"})),
-    form = el("form", {class: "chat-form", onsubmit: (e) => { e.preventDefault(); sendRoom(id); }}, emo.box, el("button", {class: "btn small", type: "submit", text: "보내기"})),
-    who = el("b"), what = el("span"), replying = el("div", {class: "replying"}, who, what, el("button", {type: "button", "aria-label": "답장 그만두기", class: "tip-x", title: "답장 그만두기", onclick: () => { c.reply = null; c.answer(); input.focus(); }}, crossIcon())),
+    send = el("button", {class: "btn small", type: "submit", text: "보내기"}),
+    form = el("form", {class: "chat-form", onsubmit: (e) => { e.preventDefault(); sendRoom(id); }}, emo.box, send),
+    who = el("b"), what = el("span"), replying = el("div", {class: "replying"}, who, what, el("button", {type: "button", "aria-label": "그만두기", class: "tip-x", title: "그만두기", onclick: () => { endEdit(c); c.reply = null; c.answer(); input.focus(); }}, crossIcon())),
     bell = el("button", {type: "button", class: "icon-btn bell", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: () => openBell(S.bell === id ? null : id)}),
     wish = el("button", {type: "button", class: "btn ghost small room-wish", hidden: "", onclick: () => setView("find")}, lineIcon(ROW_ICON.wish), el("span", {text: "곡 신청하기"})),
     body = el("div", {class: "room-body"}, people, go, note, wish, log, toEnd, replying, form), root = el("section", {class: "room"}, el("div", {class: "room-line"}, head, bell), body); bell.append(bellIcon());
-  replying.hidden = true; const c = {wish, root, head, bell, name, num, faces, body, people, go, note, log, input, emo, draw: emo.paint, at: chatLog(log, toEnd, input), reply: null, replying, who, what, answer: () => drawReply(c, roomOf(id))};
-  input.addEventListener("keydown", (e) => { if (e.key === "Escape" && c.reply) { e.stopPropagation(); c.reply = null; c.answer(); } }); return c;
+  replying.hidden = true; const c = {wish, root, head, bell, name, num, faces, body, people, go, note, log, input, emo, draw: emo.paint, at: chatLog(log, toEnd, input), reply: null, edit: null, send, replying, who, what, answer: () => drawReply(c, roomOf(id))};
+  input.addEventListener("keydown", (e) => { if (e.key === "Escape" && (c.reply || c.edit)) { e.stopPropagation(); endEdit(c); c.reply = null; c.answer(); }
+    else if (e.key === "ArrowUp" && !e.defaultPrevented && !e.isComposing && !input.value && !c.edit) { const r = roomOf(id), m = [...(r?.messages || [])].reverse().find((x) => canEdit(x, r)); if (m) { e.preventDefault(); startEdit(id, m.id); c.at.go(m.id); } } });      // 빈 칸에서 위쪽 화살표: 방금 쓴 내 글
+  return c;
 }
-function startReply(room, id) { const c = S.roomEls.get(room); if (!c) return; c.reply = id; c.answer(); c.input.focus(); }
-function drawReply(c, r) {                                                       // 입력 칸 위의 '누구에게 답장'. 답하던 글이 지워지면 그렇다고
+function startReply(room, id) { const c = S.roomEls.get(room); if (!c) return; endEdit(c); c.reply = id; c.answer(); c.input.focus(); }
+// 내 글 고치기: 아래 입력 칸에서. 쓰던 글은 두었다가 끝나면 되돌려 놓음. 고친 글이 칼리를 거쳐 돌아와야 끝난 것(c.edit.sent: 보낸 때)
+const EDIT_WAIT = 6000;
+function startEdit(room, id) {
+  const c = S.roomEls.get(room), m = roomOf(room)?.messages.find((x) => x.id === id); if (!c || !m || !canEdit(m, roomOf(room))) return;
+  if (c.edit?.id !== id) { endEdit(c); c.reply = null; EMO.close(); c.edit = {id, was: c.input.value, n: m.edits || 0, sent: 0}; c.input.value = EMO.back(m.text, m.emoji_imgs); c.draw(); c.answer(); }
+  c.input.focus(); const z = c.input.value.length; c.input.setSelectionRange(z, z);
+}
+function endEdit(c) { if (!c.edit) return; c.input.value = c.edit.was; c.edit = null; c.send.textContent = "보내기"; c.draw(); }
+async function sendEdit(id, c) {
+  const e = c.edit; if (Date.now() - e.sent < EDIT_WAIT) return; const text = expandEmojis(c.input.value, roomOf(id)?.emojis); if (text.length > 500) return toast("너무 길어요. 서버 이모지는 하나가 30자쯤으로 세어져요.");
+  e.sent = Date.now(); const r = await call("room_edit", {room: id, msg_id: e.id, text}); if (c.edit !== e) return;
+  if (!r.ok) { e.sent = 0; if (r.message) toast(r.message); } else if (r.same) { endEdit(c); c.answer(); EMO.close(); }
+}
+function drawReply(c, r) {                                                       // 입력 칸 위의 '누구에게 답장', '내 글 고치는 중'. 답하던 글이 지워지면 그렇다고
+  if (c.edit) {
+    const m = r?.messages.find((x) => x.id === c.edit.id), done = c.edit.sent && (m?.edits || 0) > c.edit.n; if (done || !m || !S.snap.rooms?.edits || !canMark(m, r)) { endEdit(c); EMO.close(); if (!done) toast(m?.deleted ? "고치던 글이 지워졌어요." : "이 글은 이제 고칠 수 없어요."); }
+    else { c.replying.hidden = false; c.who.textContent = "내 글 고치는 중"; c.what.textContent = plain(m.text); c.send.textContent = "고치기"; return; }
+  }
   const m = c.reply && S.snap.rooms?.marks && r?.messages.find((x) => x.id === c.reply); if (!m) c.reply = null;
   c.replying.hidden = !m; if (!m) return; c.who.textContent = m.deleted ? "답장" : m.mine ? "내 글에 답장" : `${m.name}님에게 답장`; c.what.textContent = m.deleted ? GONE.deleted : plain(m.text);
 }
 async function sendRoom(id) {
-  const c = S.roomEls.get(id), text = expandEmojis(c.input.value, roomOf(id)?.emojis); if (!text.trim()) return;
+  const c = S.roomEls.get(id); if (c.edit) return sendEdit(id, c); const text = expandEmojis(c.input.value, roomOf(id)?.emojis); if (!text.trim()) return;
   if (text.length > 500) return toast("너무 길어요. 서버 이모지는 하나가 30자쯤으로 세어져요.");
-  const to = c.reply, r = await call("room_send", {room: id, text, ...(to ? {reply_to: to} : {})}); if (r.ok) { c.input.value = ""; c.draw(); EMO.close(); if (c.reply === to) c.reply = null; c.answer(); c.at.end(); } else if (r.message) toast(r.message);
+  const to = c.reply, r = await call("room_send", {room: id, text, ...(to ? {reply_to: to} : {})}); if (r.ok) { if (c.edit) { c.edit.was = ""; return c.at.end(); } c.input.value = ""; c.draw(); EMO.close(); if (c.reply === to) c.reply = null; c.answer(); c.at.end(); } else if (r.message) toast(r.message);
 }
 function renderRooms() {
   const s = S.snap; if (!s) return;
@@ -1683,7 +1707,7 @@ function renderRooms() {
     const inHere = sel.filter((u) => (r.people || []).some((p) => p.user_id === u)).length; c.go.hidden = party || !inHere; c.go.textContent = callLabel(sel);
     chatLine(c.note, muted ? `채팅이 ${new Date(s.rooms.muted_until * 1000).toLocaleString()}까지 막혀 있어요. 듣기는 그대로 돼요.` : party || !S.peopleUp || (r.people || []).length ? "" : "이 서버에는 지금 {앱}를 켠 사람이 없어요.", party ? "같이 듣는 사람끼리만 보이는 채팅이에요" : "");
     c.wish.hidden = !party || !canWish();
-    c.at.draw(r.messages, (m) => [m.songs ? `${s.party?.role}${canWish()}` : "", S.imgGen || 0, !!s.rooms?.marks, muted, S.pop?.id === m.id].join(), (m) => msgNode(m, () => call("report", {msg_id: m.id, room: r.id}), r), party || s.settings?.chat_tip === false ? "아직 나눈 말이 없어요." : CHAT_TIP); c.answer();
+    c.at.draw(r.messages, (m) => [m.songs ? `${s.party?.role}${canWish()}` : "", S.imgGen || 0, !!s.rooms?.marks, !!s.rooms?.edits, muted, S.pop?.id === m.id].join(), (m) => msgNode(m, () => call("report", {msg_id: m.id, room: r.id}), r), party || s.settings?.chat_tip === false ? "아직 나눈 말이 없어요." : CHAT_TIP); c.answer();
     c.input.disabled = muted; c.emo.able(!muted); c.input.placeholder = "메시지 보내기"; c.input.setAttribute("aria-label", party ? "같이 듣는 사람에게 메시지 보내기" : `${r.name}에 메시지 보내기`);
   }
   const order = (s.rooms?.rooms || []).map((r) => r.id).join(); if (changed || S.roomOrder !== order) { S.roomOrder = order; const at = document.activeElement, keep = [...S.roomEls.values()].find((c) => c.input === at); for (const r of list) box.append(S.roomEls.get(r.id).root); if (keep) keep.input.focus(); }      // 하나만 보이므로 아이콘의 차례는 안 따라감(옮기면 읽던 자리가 사라짐)
