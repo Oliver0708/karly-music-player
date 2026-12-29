@@ -2,10 +2,12 @@
   python packaging/check_autostart.py "설치된 앱"      앱: Mac은 .app, 윈도우는 설치 폴더
 가짜 디스코드(이름만 같고 아무것도 안 하는 프로그램)를 켜고 끄며 봄:
 1) 직접 열면 감시가 생김  2) 켜져 있으면 또 안 열림  3) 죽어도 감시가 남고, 디스코드가 켜지면 창 없이 열림(하던 창이 그대로 앞에 있음)
-4) 또 열면 그 창이 나옴  5) 로그아웃이면 감시가 남고, 다음에 켤 때 디스코드가 이미 떠 있어도 열림  6) 직접 끄면 바로 사라지고 다시 안 열림
-7) 설정에서 꺼 두면 안 생김  8) Mac: 앱이 없어지면 감시만 스스로 사라짐. 감시가 쓰는 메모리와 CPU도 적음"""
+4) 또 열면 그 창이 나옴  5) 로그아웃이면 감시가 남고, 다음에 켤 때 디스코드가 이미 떠 있어도 열림  6) 직접 끄면 바로 멈추고(윈도우는 지움, Mac은 쉬는 채로 둠) 다시 안 열림
+7) 설정에서 꺼 두면 안 생김  8) Mac: 앱이 없어지면 감시만 스스로 사라짐. 감시가 쓰는 메모리와 CPU도 적음
+9) Mac: 0.2.6까지의 옛 이름으로 넣은 것이 새 이름 하나로 바뀌고, 앱을 껐다 켜도 Mac이 새 항목으로 보지 않음"""
 import json
 import os
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -21,7 +23,8 @@ tmp = Path(tempfile.mkdtemp())
 if MAC:
     LIB = Path.home() / "Library"
     DATA, LOG = LIB / "Application Support/Karly", LIB / "Logs/Karly/karly.log"
-    PLIST, SCRIPT, ME = LIB / f"LaunchAgents/{LABEL}.plist", DATA / NAME, f"gui/{os.getuid()}/{LABEL}"
+    SHOWN = json.loads((Path(__file__).resolve().parent.parent / "karly_app/name.json").read_text(encoding="utf-8"))["latin"]      # Mac의 알림과 로그인 항목에 보이는 이름
+    PLIST, SCRIPT, OLD, ME = LIB / f"LaunchAgents/{LABEL}.plist", DATA / SHOWN, DATA / NAME, f"gui/{os.getuid()}/{LABEL}"
     DISCORD = tmp / "Discord"
     (tmp / "d.c").write_text("#include <unistd.h>\nint main(void){for(;;)pause();}\n")
     subprocess.run(["cc", str(tmp / "d.c"), "-o", str(DISCORD)], check=True)
@@ -72,14 +75,22 @@ def entry():
         return False
 
 
-def btm(when):
-    """Mac이 이 항목을 어떻게 적어 두는지(껐다 켤 때마다 '백그라운드 항목' 알림이 또 뜰지 보려고). 결과에는 안 넣음."""
-    if MAC:
-        for block in sh("sudo", "-n", "sfltool", "dumpbtm").split("\n #"):
-            if LABEL in block:
-                print(f"  Mac의 백그라운드 항목({when}):", " | ".join(x.strip() for x in block.splitlines() if any(w in x for w in ("Name:", "Disposition", "Generation"))), flush=True)
-                return
-        print(f"  Mac의 백그라운드 항목({when}): 없음", flush=True)
+def loaded():
+    return subprocess.run(["launchctl", "print", ME], capture_output=True).returncode == 0
+
+
+def btm(when, settle=0):
+    """Mac이 적어 둔 이 항목들: [(이름, 번호, 켜고 끔과 알림)]. 번호(UUID)가 바뀌면 새 항목으로 본 것이라 또 알림. settle: Mac이 바뀐 것을 알아챌 때까지 기다림."""
+    if not MAC:
+        return []
+    time.sleep(settle)
+    got = []
+    for block in sh("sudo", "-n", "sfltool", "dumpbtm").split("\n #"):
+        if LABEL in block:
+            row = dict(x.strip().split(": ", 1) for x in block.splitlines() if ": " in x)
+            got.append((row.get("Name"), row.get("UUID"), row.get("Disposition")))
+    print(f"  Mac의 백그라운드 항목({when}):", *(got or ["없음"]), flush=True)
+    return got
 
 
 def front():
@@ -210,8 +221,14 @@ else:
     subprocess.run([str(exe)], timeout=30)
     wait(lambda: shown(me), 15)
     ps(f"$null = (Get-Process -Id {me}).CloseMainWindow()")
-check("6 직접 끄면 감시도 바로 사라짐", wait(lambda: not karly(), 25) and not entry() and wait(lambda: not watcher(), 5), f"{karly()} {entry()} {watcher()} {log()[-800:]}")
-btm("뺀 뒤")
+check("6 직접 끄면 감시도 바로 멈춤", wait(lambda: not karly(), 25) and wait(lambda: not watcher(), 5) and (entry() and not loaded() if MAC else not entry()), f"{karly()} {entry()} {watcher()} {log()[-800:]}")
+if MAC:                                # 앱을 끈 채로 Mac을 다시 켠 것처럼: 한 번 돌고 바로 끝나야 함
+    disc(True)
+    subprocess.run(["launchctl", "bootstrap", ME.rsplit("/", 1)[0], str(PLIST)])
+    time.sleep(8)
+    check("6 앱을 끈 채로 Mac을 다시 켜도 감시가 안 돌고 앱도 안 열림", not watcher() and not karly() and entry())
+    subprocess.run(["launchctl", "bootout", ME])
+btm("끈 뒤")
 off()
 disc(True)
 time.sleep(15)
@@ -222,9 +239,24 @@ kept["discord_start"] = False
 check("7 설정에서 꺼 두면 안 생김", kept.get("volume") == 0.33 and by_hand() and not entry() and not watcher())
 kill()
 if MAC:
-    (DATA / "settings.json").write_text("{}", encoding="utf-8")
+    # 0.2.6이 넣어 두고 새 버전으로 바뀌는 중인 것처럼: 옛 이름의 감시가 돌고 있음
+    (DATA / "settings.json").write_text('{"close_to": "quit"}', encoding="utf-8")
+    OLD.write_text("#!/bin/sh\nwhile :; do sleep 5; done\n")
+    OLD.chmod(0o755)
+    PLIST.write_bytes(plistlib.dumps({"Label": LABEL, "ProgramArguments": [str(OLD)], "RunAtLoad": True, "ProcessType": "Background", "LimitLoadToSessionType": "Aqua"}))
+    subprocess.run(["launchctl", "bootstrap", ME.rsplit("/", 1)[0], str(PLIST)])
+    was = btm("옛 이름", 12)
     ok = by_hand() and entry()
-    btm("다시 넣은 뒤")
+    now = btm("새 이름", 12)
+    check("9 옛 이름이 새 이름 하나로 바뀌고 옛 스크립트는 없음", ok and [x[0] for x in was] == [NAME] and [x[0] for x in now] == [SHOWN] and not OLD.exists() and not sh("pgrep", "-f", str(OLD)) and len(watcher()) == 1, f"{was} {now} {OLD.exists()}")
+    for i in range(2):
+        me = (karly() or ["0"])[0]
+        subprocess.run(["osascript", "-e", f'tell application "System Events" to tell (first process whose unix id is {me})\nset frontmost to true\ndelay 1\nkeystroke "q" using command down\nend tell'], capture_output=True)
+        shut = wait(lambda: not karly(), 25) and not loaded()
+        time.sleep(6)
+        check(f"9 껐다 켜면({i + 1}) 다시 돎", shut and by_hand() and wait(lambda: len(watcher()) == 1))
+        again = btm(f"껐다 켠 뒤 {i + 1}", 12)
+        check(f"9 껐다 켜도({i + 1}) Mac에는 같은 항목이라 또 알리지 않음", again and [x[:2] for x in again] == [x[:2] for x in now] and "not notified" not in again[0][2], f"{now} {again}")
     kill()
     away = app.with_name("치운 앱.app")
     app.rename(away)
@@ -236,5 +268,13 @@ if MAC:
 disc(False)
 text = log()
 check("기록에 오류나 경고가 없음", not any(w in text for w in (" ERROR ", " CRITICAL ", "Traceback", "karly.native WARNING", "디스코드 감시:")), text[-3000:])
+if MAC:                                # 쉬는 것과 옛 이름의 것이 함께 있어도 지우기 스크립트가 다 지우는지. 기록까지 지우므로 맨 끝에
+    ok = by_hand() and entry()
+    me = (karly() or ["0"])[0]
+    subprocess.run(["osascript", "-e", f'tell application "System Events" to tell (first process whose unix id is {me})\nset frontmost to true\ndelay 1\nkeystroke "q" using command down\nend tell'], capture_output=True)
+    ok = ok and wait(lambda: not karly(), 25) and entry()
+    OLD.write_text("#!/bin/sh\n")
+    subprocess.run(["bash", str(Path(__file__).resolve().parent.parent / "uninstall/uninstall_mac.sh"), "--yes"], capture_output=True)
+    check("10 쉬는 채로 지우기 스크립트를 돌리면 남는 것이 없음", ok and not PLIST.exists() and not DATA.exists() and not loaded(), f"{PLIST.exists()} {DATA.exists()}")
 print("RESULT", "FAIL" if bad else "OK")
 sys.exit(1 if bad else 0)

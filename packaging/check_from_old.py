@@ -262,7 +262,7 @@ def main() -> int:
             shown = sh("osascript", "-l", "JavaScript", "-e", f'ObjC.import("AppKit"); $.NSFileManager.defaultManager.displayNameAtPath("{app}").js + "|" + $.NSRunningApplication.runningApplicationWithProcessIdentifier({(pids() or [0])[0]}).localizedName.js')
             check("Finder와 독에 보이는 이름", shown.replace(".app", "") == "|".join([NAMES["name"]] * 2), shown)
             agents = [p.name for p in (lib / "LaunchAgents").glob("*karly*")]
-            check("디스코드 감시는 그대로 하나", agents == ["com.karly.player.discord.plist"] and (data / NAME).is_file(), agents)
+            check("디스코드 감시는 그대로 하나", agents == ["com.karly.player.discord.plist"] and (data / NAMES["latin"]).is_file() and not (data / NAME).exists(), f"{agents} {sorted(p.name for p in data.iterdir())}")
         lines = text().splitlines()
         cut = next((i for i, x in enumerate(lines) if f" {tag.lstrip('v')} 시작 (" in x), len(lines))
         wrong = [[x for x in part if any(w in x for w in (" ERROR ", " CRITICAL ", "Traceback"))] for part in (lines[:cut], lines[cut:])]
