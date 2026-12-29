@@ -1,0 +1,26 @@
+name: lyrics-length      # 진짜 LRCLIB과 유튜브 검색으로 가사가 왜 빠지는지 잼. 앱 파일은 만들지 않음
+on: {push: {branches: [lyrics-length]}}
+permissions: {contents: read}
+jobs:
+  look:
+    strategy: {fail-fast: false, matrix: {n: [0, 1, 2, 3, 4]}}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: pip install -q aiohttp yt-dlp
+      - run: python measure.py ${{ matrix.n }} 5
+      - uses: actions/upload-artifact@v7
+        with: {name: "out-${{ matrix.n }}", path: "out-*.json", retention-days: 2}
+  sound:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: pip install -q aiohttp yt-dlp && (command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)) && python yt.py
