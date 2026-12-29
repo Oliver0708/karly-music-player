@@ -57,7 +57,7 @@ check("시간 없는 가사도 알려 줌", st.load_all(moon) == ([], 0, ["첫 �
 answer["달빛"] = [P("첫 줄"), {**res("달빛", "가수", 201, "[00:01.00]시간"), "id": 10}]; check("다시 찾기: 시간 붙은 것이 있으면 그것", st.load_all(moon)[2] and st.load_all(moon, again=True) == ([[1000, "시간"]], 0, [], False) and "plain" not in json.loads((st.dir / f"{song_key(moon)}.json").read_text(encoding="utf-8")))
 (st.dir / f"{song_key(moon)}.json").unlink(); answer["달빛"] = [P("남의 노래", artistName="다른 사람")]; check("가수가 다르면 시간 없는 가사도 안 보임", st.load_all(moon) == ([], 0, [], False))
 answer["달빛"] = [P(None, instrumental=True)]; check("연주곡", st.load_all(moon, again=True) == ([], 0, [], True)); answer["달빛"] = [P(None, instrumental=True), P("글", id=11)]; check("글이 있으면 연주곡이라고 안 함", st.load_all(moon, again=True) == ([], 0, ["글"], False))
-f = st.dir / f"{song_key(moon)}.json"; f.write_text('{"at": %d, "lines": [], "cuts": [], "cut_ms": 0, "by": 3}' % time.time()); check("0.1.10이 적어 둔 '없음'은 한 번만 다시 물음", st.load_all(moon)[2] == ["글"]); n = len(asked); st.load_all(moon); check("그다음에는 안 물음", len(asked) == n)
+f = st.dir / f"{song_key(moon)}.json"; f.write_text('{"at": %d, "lines": [], "cuts": [], "cut_ms": 0, "by": %d}' % (time.time(), lyrics.FOUND_BY)); check("0.1.10이 적어 둔 '없음'은 한 번만 다시 물음", st.load_all(moon)[2] == ["글"]); n = len(asked); st.load_all(moon); check("그다음에는 안 물음", len(asked) == n)
 f.write_text('{"at": %d, "lines": [], "plain": 3}' % time.time()); check("깨진 칸이어도 다시 찾음", st.load_all(moon)[2] == ["글"]); f.unlink(); del answer["달빛"]
 asked.clear(); no = yt("없는 노래", "누구", v="nnnnnnnnnnn"); check("못 찾은 것도 하루는 기억, 묻는 건 아홉 번까지", st.load(no) == ([], 0) and 0 < len(asked) <= 9 and st.load(no) == ([], 0) and len(asked) <= 9, asked)
 # 아무것도 못 찾으면 몇 번 더. 가수와 길이는 까다롭게 봄
@@ -80,8 +80,9 @@ song = "[00:01.00]가\n[01:29.00]나\n[01:31.00]다"; answer["밤편지"] = [res
 check("뮤직비디오: 구간을 모르면 길이가 달라서 못 씀(전에는 늘 이랬음)", lyrics.find(mv) == ([], 0))
 MV, cut = lyrics.find(mv, CUTS); check("뮤직비디오: 구간을 알면 그 가사를 찾아 영상 시간으로 옮김", MV == [[11_000, "가"], [99_000, "나"], [131_000, "다"]] and cut == 60_000, MV)
 full = yt("아이유 - 밤편지 M/V", "아이유", 250, "fffffffffff"); check("구간이 있어도 영상 길이에 맞는 가사면 안 옮김", lyrics.find(full, [(0, 10_000)]) == ([[1000, "가"], [89_000, "나"], [91_000, "다"]], 0))
-near = yt("아이유 - 밤편지 M/V", "아이유", 256, "eeeeeeeeeee"); check("앞에 6초만 붙은 영상: 전에는 6초 빨리 나오던 것", lyrics.find(near)[0][0][0] == 1000 and lyrics.find(near, [(0, 6000)])[0][0][0] == 7000)
-old = st.dir / f"{song_key(mv)}.json"; old.write_text('{"at": %d, "lines": [], "plain": [], "by": 3}' % time.time()); asked.clear()
+answer["밤편지"] = [{**res("밤편지", "아이유", 310, song.replace("가", "틀린 시간")), "id": 91}, {**res("밤편지", "아이유", 250, song), "id": 92}]; check("길이만 영상에 맞춰 적고 시간은 음반의 것인 가사보다, 음반 길이의 가사를 옮긴 것", lyrics.find(mv, CUTS)[0] == MV)
+answer["밤편지"] = [res("밤편지", "아이유", 250, song)]; near = yt("아이유 - 밤편지 M/V", "아이유", 256, "eeeeeeeeeee"); check("앞에 6초만 붙은 영상: 전에는 6초 빨리 나오던 것", lyrics.find(near)[0][0][0] == 1000 and lyrics.find(near, [(0, 6000)])[0][0][0] == 7000)
+old = st.dir / f"{song_key(mv)}.json"; old.write_text('{"at": %d, "lines": [], "plain": [], "by": %d}' % (time.time(), lyrics.FOUND_BY)); asked.clear()
 check("전에 못 찾았다고 적어 둔 것이 새 답을 막지 않음", st.load(mv, None) == ([], 0) and not asked and st.load(mv, CUTS)[1] == 60_000 and asked); asked.clear()
 check("다음부터는 캐시, 구간을 모를 때도 옮긴 것 그대로", st.load(mv, CUTS)[0] == MV and st.load(mv, None) == (MV, 60_000) and not asked)
 (st.dir / f"{song_key(near)}.json").write_text('{"at": 0, "lines": [[1000, "옛"]]}'); check("옛 캐시: 구간이 없는 곡은 그대로 쓰고, 있으면 다시 찾음", st.load(near, []) == ([[1000, "옛"]], 0) and not asked and st.load(near, [(0, 6000)])[0][0] == [7000, "가"])

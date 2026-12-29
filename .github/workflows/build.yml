@@ -36,7 +36,7 @@ jobs:
         run: |
           export PATH="$PWD/ff:$PATH"
           python -m pip install -q -r requirements.txt
-          python tests/run.py --again covers login speaker quit look order fade along sound loudness hearts taste speed related plays days years find titles themes moods beside lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video guest sing presence sturdy links parts wishes tools many
+          python tests/run.py --again covers login speaker quit look order fade along sound loudness hearts taste speed related plays days years find titles themes moods beside lyrics lyric_tongue fit library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video guest sing presence sturdy links parts wishes tools many
           for j in tests/test_*.js; do echo "--- $j"; node "$j"; done
       - name: sound follows the output device
         timeout-minutes: 4
@@ -151,7 +151,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           # choco의 ffmpeg.exe는 껍데기라 멈춰도 속의 것이 남음: 앱에 넣는 것과 같은 진짜로 시험
           $env:PATH = (Get-ChildItem C:\ProgramData\chocolatey\lib\ffmpeg* -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName + ";" + $env:PATH
-          python tests/run.py --again covers login speaker quit look order fade along sound loudness hearts taste speed related plays days years find titles themes moods beside lyrics lyric_tongue library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video guest sing presence sturdy links parts wishes tools many; if ($LASTEXITCODE) { exit 1 }
+          python tests/run.py --again covers login speaker quit look order fade along sound loudness hearts taste speed related plays days years find titles themes moods beside lyrics lyric_tongue fit library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video guest sing presence sturdy links parts wishes tools many; if ($LASTEXITCODE) { exit 1 }
           python packaging/check_sound.py; if ($LASTEXITCODE) { exit 1 }
       - name: release address
         run: python packaging/set_release.py $env:GITHUB_REPOSITORY

@@ -20,7 +20,7 @@ _TAIL = re.compile(r"(?:\s*[-|/]?\s*(?:official\s*)?(?:music\s*video|lyrics?\s*v
 # 가수 '제목', 가수「제목」: 케이팝과 일본 뮤직비디오에 흔한 모양
 _QUOTED = re.compile(r"^\s*(?:[\[【][^\]】]*[\]】]\s*)*([^'‘\"“「『]{1,80}?)\s*(?:'([^']+)'|‘([^’]+)’|\"([^\"]+)\"|“([^”]+)”|「([^」]+)」|『([^』]+)』)")
 _DASH = re.compile(r"[\s\-–—|:~·]+$")             # 가수 - '제목'의 가운데 줄
-_SPLIT = re.compile(r"\s+[-–—|ㅣᅵ]\s+|\s*[|｜]\s*| _ ")
+_SPLIT = re.compile(r"\s+[-–—|ㅣᅵ]\s+|\s*[|｜]\s*|\s*_\s+|\s+_\s*|(?<=[)\]])_|\s+::\s+")      # '씨스타(SISTAR)_곡'처럼 붙여 쓴 밑줄도
 
 
 def joined(text):
@@ -132,8 +132,11 @@ def guesses(title: str, artist: str) -> list[tuple[str, str]]:
         glued = [p.strip() for p in t.split("-")]
         if len(glued) == 2 and all(len(key(p)) >= 2 for p in glued):
             parts = glued
+    if len(parts) >= 3 and re.search(r"\bOST\b", parts[0], re.I):      # '드라마 OST Part.2 - 가수 - 곡'
+        parts = parts[1:]
     if len(parts) >= 2:
         who, name = (outside(p) or p for p in parts[:2])
+        name = _trim(name)                          # '곡 뮤직비디오 | 올린 곳'
         out += [(who, name)] + ([(who, inside(parts[1]))] if inside(parts[1]) else []) + ([(inside(parts[0]), name)] if inside(parts[0]) else []) + [(name, who)]
     out.append((a, outside(t) or t))
     return list(dict.fromkeys(g for g in out if g[1]))

@@ -38,6 +38,12 @@ Ado - 新時代 / 가사 / 발음 / 해석;일본노래;Ado;新時代
 YOASOBI - 夜に駆ける 歌詞;歌詞動画;YOASOBI;夜に駆ける
 [MV] IU(아이유) _ Through the Night(밤편지);1theK (원더케이);IU;Through the Night
 BTS (방탄소년단) 'Dynamite' Official MV;HYBE LABELS;BTS;Dynamite
+[MV] SISTAR(씨스타)_Touch my body(터치 마이 바디);STARSHIP;SISTAR;Touch my body
+[MV] K.will(케이윌)_ Please don't...(이러지마 제발);1theK (원더케이);K.will;Please don't...
+숀 (SHAUN) - Way Back Home 뮤직비디오 Music Video | TEO;Teo Video;숀;Way Back Home
+[M/V] Lim Young Woong - Love Always Run Away :: Young Lady and Gentleman OST Part.2;모스트콘텐츠;Lim Young Woong;Love Always Run Away
+[MV] 해를 품은 달 The Moon That Embraces The Sun OST Part.2 - 린 Lyn - 시간을 거슬러 Back In Time;RIAK OFFICIAL;린 Lyn;시간을 거슬러 Back In Time
+my_song_file;누구;누구;my_song_file
 로이킴 - 봄봄봄 MV;CJ ENM;로이킴;봄봄봄
 Crush - 가끔 (Sometimes) 가사;노래가사;Crush;가끔
 헤이즈 (Heize) - 비도 오고 그래서 (You, Clouds, Rain) (Feat. 신용재) / 가사;가사집;헤이즈;비도 오고 그래서

@@ -77,6 +77,7 @@ RELATED_GAP_S = 6.0          # 저절로 찾을 때는 앞의 물음에서 이�
 RELATED_BEHIND = 30          # 다 들은 연관 곡은 이만큼만 대기열에 남겨 둠
 SKIPS_WAIT_S = 1.5           # 음원이 준비된 뒤 광고 구간 답을 더 기다리는 시간
 CUTS_WAIT_S = 4.0            # 가사를 찾기 전에 음악 아닌 구간의 답을 기다리는 시간. 더 늦으면 가사부터 보이고 답이 오면 다시 맞춤
+FIT_WAIT_S = 4                      # 곡이 나오고 이만큼 뒤에 가사 시간을 맞추기 시작: 소리가 먼저 나오게
 SPONSOR_REST_S = 300         # 광고 구간 서비스가 안 되면 이만큼 묻지 않음(곡마다 늦어지지 않게)
 LIB_WAIT_S, GENRE_WAIT_S = 10, 45     # 칼리에게 목록을 부탁하고 기다리는 시간. 장르는 칼리가 곡을 모으느라 오래 걸릴 수 있음
 BACK_TEXT = "칼리가 이 곡을 이어서 틀고 있어요. 다시 송출하기를 누르면 지금 나오는 자리부터 내 PC에서 보내요."
@@ -196,9 +197,11 @@ class Core:
         self._worn: Optional[tuple] = None         # 테마를 쓰기 전의 화면(되돌리기 한 번)
         self.charts = Charts()
         self._charting = asyncio.Lock()            # 차트에 한 번에 하나씩만 물음
-        self.lyrics: dict = {"track_id": None, "state": "off", "lines": [], "offset_ms": 0, "plain": [], "instrumental": False, "picked": False, "bent": False}
+        self.lyrics: dict = {"track_id": None, "state": "off", "lines": [], "offset_ms": 0, "plain": [], "instrumental": False, "picked": False, "bent": False, "fit": ""}
         self._lyric_track: Optional[Track] = None
         self._lyric_rows: tuple = ("", {})         # 직접 찾기에서 마지막으로 찾은 것
+        self._fitting: Optional[asyncio.Future] = None      # 소리를 견줘 가사 시간을 맞추는 일
+        self._fit_stop = threading.Event()
         self._lyric_cut = 0                        # 지금 가사를 영상 시간으로 옮길 때 끼운 길이
         self._cut_jobs: dict[str, asyncio.Future] = {}       # 음악 아닌 구간을 묻는 중인 곡
         self._mp3_stop: Optional[threading.Event] = None     # MP3로 저장하는 중이면 그만두라는 신호
@@ -261,6 +264,7 @@ class Core:
     async def shutdown(self) -> None:
         """앱을 닫을 때: 다 같이 듣는 중이면 칼리에게 넘기고(handoff) 끔."""
         self.stop_mp3()
+        self._fit_stop.set()
         if self.tools:
             await self.tools.close()
         self.loudness.close()
@@ -1275,6 +1279,8 @@ class Core:
     def _want_lyrics(self) -> None:
         """지금 곡의 가사를 찾아 화면에 보냄. 꺼 두었으면 묻지 않음."""
         t = self.now_track
+        if self._lyric_track is not t or not self.settings.get("lyrics") or self.video.on:
+            self._fit_stop.set()                            # 견주던 곡이 지나감
         if not self.settings.get("lyrics") or not t or self.video.on:
             self._lyric_track = None
             if self.lyrics["state"] != "off":
@@ -1307,6 +1313,26 @@ class Core:
             return
         if self._lyric_track is t:
             self._show_lyrics(t, "ok" if lines else "none", lines, cut, plain, tune)
+            if self.lyrics["fit"] == "want" and self._fitting is None:
+                self._fitting = asyncio.ensure_future(self._fit_lyrics())
+
+    async def _fit_lyrics(self) -> None:
+        """길이가 다른 영상: 음원의 소리와 견줘 가사 시간을 맞춤(lyrics.by_sound). 한 번에 한 곡, 소리가 나오고 조금 뒤에. 곡을 휙휙 넘기는 동안에는 시작하지 않음."""
+        try:
+            while (t := self._lyric_track) and self.lyric_store.fit_state(t) == "want":
+                await asyncio.sleep(FIT_WAIT_S)
+                if self._lyric_track is not t:
+                    continue
+                self._fit_stop = stop = threading.Event()
+                await asyncio.to_thread(self.lyric_store.fit, t, stop)
+                if self._lyric_track is t:
+                    lines, cut, plain, tune = await asyncio.to_thread(self.lyric_store.load_all, t)
+                    if self._lyric_track is t:
+                        self._show_lyrics(t, "ok" if lines else "none", lines, cut, plain, tune)
+        except Exception as e:
+            log.info("lyric fit failed: %s", type(e).__name__)
+        finally:
+            self._fitting = None
 
     async def find_lyrics_again(self) -> dict:
         """가사 화면의 '다시 찾기'. 못 찾았거나 서비스가 안 됐던 곡만."""
@@ -1321,7 +1347,8 @@ class Core:
         self._lyric_cut = cut_ms
         self.lyrics = {"track_id": t.id if t else None, "state": state, "lines": lines or [],
                        "offset_ms": self.lyric_store.offset(t, cut_ms) if t else 0, "plain": plain or [], "instrumental": instrumental,
-                       "picked": bool(t) and song_key(t) in self.lyric_store.picks, "bent": bool(lines) and bent(lines)}
+                       "picked": bool(t) and song_key(t) in self.lyric_store.picks, "bent": bool(lines) and bent(lines),
+                       "fit": self.lyric_store.fit_state(t) if t and state in ("ok", "none") else ""}
         self.emit("lyrics", self.lyrics)
 
     # ---- 가사 직접 찾기: 곡 이름과 가수를 적어 찾고 하나를 고름. 그 곡은 다음에도 고른 가사로

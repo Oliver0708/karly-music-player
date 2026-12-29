@@ -251,8 +251,8 @@ function bigLyrics() {
   const lines = state === "ok" ? ly.lines : [], plain = state === "none" ? ly.plain || [] : [], n = lines.length || plain.length;
   $("ly-find").hidden = !["ok", "none"].includes(state); $("ly-find").textContent = n ? "다른 가사 찾기" : "직접 찾기"; $("ly-sync-btn").hidden = !lines.length; if (!lines.length) lySync(false); $("ly-sync-num").textContent = `싱크 ${secs(ly.offset_ms || 0)}`;
   $("view-lyrics").classList.toggle("bare", !n);                                       // 가사가 없으면 커버를 크게
-  lySay({empty: "곡을 틀면 여기에 가사가 나와요", off: "가사 보기를 꺼 두었어요", loading: "가사를 찾는 중…", error: "지금은 가사 서비스에 닿지 않아요"}[state] || (lines.length ? ly.bent && !ly.picked ? "뒤로 갈수록 시간이 어긋날 수 있는 가사예요" : "" : plain.length ? "이 곡은 시간이 없는 가사예요" : ly.instrumental ? "연주곡이에요" : "이 곡의 가사를 찾지 못했어요"),
-    state === "off" ? "가사 보기 켜기" : state === "error" || state === "none" && !plain.length && !ly.instrumental ? "다시 찾기" : "");
+  lySay({empty: "곡을 틀면 여기에 가사가 나와요", off: "가사 보기를 꺼 두었어요", loading: "가사를 찾는 중…", error: "지금은 가사 서비스에 닿지 않아요"}[state] || (lines.length ? ly.bent && !ly.picked ? "뒤로 갈수록 시간이 어긋날 수 있는 가사예요" : "" : plain.length ? {want: "이 영상에 시간을 맞추는 중이에요", unfit: "이 영상에 맞는 시간을 몰라서 글만 보여요"}[ly.fit] || "이 곡은 시간이 없는 가사예요" : ly.instrumental ? "연주곡이에요" : ly.fit === "want" ? "가사를 더 찾는 중이에요" : "이 곡의 가사를 찾지 못했어요"),
+    state === "off" ? "가사 보기 켜기" : state === "error" || state === "none" && !plain.length && !ly.instrumental && ly.fit !== "want" ? "다시 찾기" : "");
   const key = n ? [t.id, n, lines[0], lines[n - 1], plain[0]].join("|") : "";
   if (LY.key !== key) { LY.key = key; LY.i = -2; lyFollow(true);
     LY.li = lines.length ? lines.map(([ms, x]) => el("li", {}, el("button", {class: "ly-line", text: x || "♪", "data-ms": String(ms)}))) : plain.map((x) => el("li", {}, el("p", {class: "ly-line", text: x || "\u00a0"})));
@@ -294,7 +294,8 @@ async function lyricFind(title = "", artist = "") {
 $("lf-form").addEventListener("submit", (e) => { e.preventDefault(); const t = $("lf-title").value.trim(); if (!t) { $("lf-note").textContent = "곡 이름을 적어 주세요."; $("lf-title").focus(); return; } lyricFind(t, $("lf-artist").value.trim()); });
 // ---- 곡 메뉴
 const MORE_CHECKS = ["related", "lyrics", "skip_sponsors", "even", "keep_pitch"];
-const LYRIC_NOTE = {ok: "앞, 지금, 다음 줄이 보여요", none: "이 곡은 시간이 맞는 가사를 찾지 못했어요", plain: "시간이 없는 가사만 있어요. 크게 보기에서 볼 수 있어요", loading: "가사를 찾는 중…", error: "지금은 가사 서비스에 닿지 않아요", off: "앞, 지금, 다음 줄이 보여요"};
+const LYRIC_NOTE = {ok: "앞, 지금, 다음 줄이 보여요", none: "이 곡은 시간이 맞는 가사를 찾지 못했어요", plain: "시간이 없는 가사만 있어요. 크게 보기에서 볼 수 있어요", loading: "가사를 찾는 중…", error: "지금은 가사 서비스에 닿지 않아요", off: "앞, 지금, 다음 줄이 보여요", want: "글을 먼저 보여 줄게요. 이 영상에 시간을 맞추는 중이에요", more: "가사를 더 찾는 중이에요", unfit: "이 영상에 맞는 시간을 몰라서 글만 있어요. 크게 보기에서 볼 수 있어요"};
+const lyricNote = (ly) => LYRIC_NOTE[ly.state !== "none" ? ly.state : ly.plain?.length ? {want: "want", unfit: "unfit"}[ly.fit] || "plain" : ly.fit === "want" ? "more" : "none"] || "";
 function secs(ms) { return `${ms > 0 ? "+" : ""}${Math.round(ms / 100) / 10}초`; }
 // 재생 화면의 하트. 누르면 곡 메뉴의 '즐겨찾기에 담기'와 같은 일을 함
 function drawHeart(t) {
@@ -348,7 +349,7 @@ function renderMore() {
   $("more-tool").hidden = !(s.app?.tools && t?.kind === "file" && t.src); $("watch-btn").hidden = !!watching() || !ytId(t?.page_url); $("mp3-btn").hidden = watching() ? !S.mp3?.busy : !(s.app?.mp3 && s.settings.mp3 && t && t.kind === "web") && !S.mp3?.busy; $("mp3-t").textContent = S.mp3?.busy ? "그만두기" : "MP3"; $("mp3-btn").classList.toggle("on", !!S.mp3?.busy); $("mp3-btn").title = S.mp3?.busy ? "MP3로 저장하기 그만두기" : "MP3로 저장"; $("mp3-btn").setAttribute("aria-label", $("mp3-btn").title); $("mp3-say").hidden = !S.mp3?.busy; $("mp3-say").textContent = S.mp3?.busy ? S.mp3.text : ""; $("mp3-row").hidden = !s.app?.mp3;
   $("more-btn").classList.toggle("on", v !== 1 || !!s.settings.related);
   for (const k of MORE_CHECKS) $(`m-${k}`).checked = !!s.settings[k];
-  $("more-lyrics").textContent = t && s.settings.lyrics ? LYRIC_NOTE[ly.state === "none" && ly.plain?.length ? "plain" : ly.state] || "" : LYRIC_NOTE.off; $("more-ly-find").hidden = !t || !s.settings.lyrics || !["ok", "none"].includes(ly.state); $("more-ly-own").textContent = ly.picked ? "직접 고른 가사예요" : "";
+  $("more-lyrics").textContent = t && s.settings.lyrics ? lyricNote(ly) : LYRIC_NOTE.off; $("more-ly-find").hidden = !t || !s.settings.lyrics || !["ok", "none"].includes(ly.state); $("more-ly-own").textContent = ly.picked ? "직접 고른 가사예요" : "";
   $("more-sync").hidden = !(s.settings.lyrics && ly.state === "ok"); $("sync-num").textContent = `싱크 ${secs(ly.offset_ms || 0)}`;
   $("more-ly-sum").textContent = !s.settings.lyrics ? "꺼 둠" : [ly.state === "ok" && ly.offset_ms ? `싱크 ${secs(ly.offset_ms)}` : "", ly.picked ? "직접 고른 가사" : ""].filter(Boolean).join(", ");
   showSpeed(S.speedPick ?? v); $("m-keep_pitch").disabled = guest(); if (guest()) $("m-keep_pitch").checked = s.player.keep_pitch !== false; $("more-so-sum").textContent = soundSum();      // 같이 듣기의 빠르기와 음정은 만든 사람이 정함
