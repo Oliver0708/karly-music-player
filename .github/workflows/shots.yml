@@ -16,5 +16,5 @@ jobs:
       - shell: bash
         run: |
           python -m pip install -q -r requirements.txt pillow; export PATH="$(dirname "$(find /c/ProgramData/chocolatey/lib/ffmpeg* -name ffmpeg.exe | head -1)"):$PATH"
-          all=(edit pace covers login speaker quit look order fade along sound loudness hearts taste speed related plays days years find titles themes moods beside lyrics lyric_tongue fit library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video guest sing presence sturdy links parts wishes tools many theirs resume air); L=(); for i in "${!all[@]}"; do [ $((i % 2)) = ${{ matrix.part }} ] && L+=("${all[$i]}"); done
+          all=(edit rush covers login speaker quit look order fade along sound loudness hearts taste speed related plays days years find titles themes moods beside lyrics lyric_tongue fit library mp3 bar small_covers update swap stop autostart native icon frame output leave tray safety access winready card charts chime front agree names video guest sing presence sturdy links parts wishes tools many theirs resume air); L=(); for i in "${!all[@]}"; do [ $((i % 2)) = ${{ matrix.part }} ] && L+=("${all[$i]}"); done
           python tests/run.py --again "${L[@]}"
