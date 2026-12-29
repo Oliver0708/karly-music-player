@@ -123,6 +123,9 @@ def look(w, c):
     js("(setView('settings'),0)"); time.sleep(.5); step("설정을 열자마자 내 테마가 보임", js("$('themes').querySelectorAll('.tm-go').length") >= 2, js("$('themes').innerHTML.length")); js("(setView('now'),0)")
     soon(begin); time.sleep(1)
 
+    for _ in range(40):                                      # 느린 맥에서는 여섯 서버가 그려지는 데 몇 초 걸림
+        if js("tabsOf().length") == 6: break
+        time.sleep(.25)
     step("0.2.8의 설정으로 켜도 보던 서버와 정한 차례가 그대로", now()[:2] == ["chat", G(1)] and order()[:2] == "30", (now(), order()))
     shot("1-chat")
     js("(setTab('servers'),0)"); time.sleep(.4); step("서버 탭에 여섯 서버", js("tabsOf().length") == 6 and js(vis) == ["tab-servers"], js(vis)); shot("2-servers")

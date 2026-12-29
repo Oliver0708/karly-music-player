@@ -106,7 +106,7 @@ if step("앱의 창이 뜸", wait(lambda: app()[2] > 500, 60), app()):
     TOP = 12                                             # 제목 줄의 가운데쯤
     step("다시 붙음", wait(beside, 20), (app(), me())); wait(lambda: False, 1)
     top(); a = app(); n = drag(a[0] + 150, a[1] + TOP, 9, 6); step("제목 줄을 살짝 건드리면 제자리로", n > 1 and wait(lambda: app() == a, 2) and beside(), (n, app(), a))
-    d = me(); drag(d[0] + 200, d[1] + (10 if WIN else -14), 120, 60); step("디스코드를 마우스로 끌면 따라오고 안 떨어짐", me() != d and wait(beside, 2) and "떨어짐" not in said("떨어짐 1"), (app(), me(), d))
+    d = me(); drag(d[0] + 200, d[1] + (10 if WIN else 14), 120, 60); print("디스코드 자리의 창을 (120, 60)만큼 끌었을 때 옮겨진 칸:", me()[0] - d[0], me()[1] - d[1], flush=True); step("디스코드를 마우스로 끌면 따라오고 안 떨어짐", me() != d and wait(beside, 2) and "떨어짐" not in said("떨어짐 1"), (app(), me(), d))
     a = app(); drag(a[0] + 150, a[1] + TOP, 90, 130); b = app(); step("끌어서 떼면 놓은 자리에 그 크기로", near(b[0], a[0] + 90) and near(b[1], a[1] + 130) and b[2:] == a[2:], (b, a))
     tk.geometry("560x460+60+90"); wait(lambda: False, 1.5); step("떨어진 뒤에는 안 따라감", app() == b, (app(), b))
     step("좁은 채로 떨어짐", wait(lambda: said("떨어짐 1"), 60) and "붙어 있음 False, 좁음 True, 가장 작은 폭 작게" in said("떨어짐 1"), said("떨어짐 1")); step("넓은 창으로: 처음 크기와 자리", wait(lambda: app() == was, 10), (app(), was))
