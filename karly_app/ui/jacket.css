@@ -1,7 +1,7 @@
 /* 재킷: 화면의 여백, 글씨, 아이콘을 정하는 한 겹(0.2.4). app.css가 자리와 동작, 여기가 생김새. 값의 까닭은 이 파일의 주석에.
    굵기와 색이 차례를 만들고, 선과 상자는 되도록 안 씀. 포인트 색은 재생 버튼, 나오는 곡, 진행 막대, 켜진 스위치에만 */
 @font-face{font-family:"Pretendard Variable";src:url(fonts/PretendardVariable.woff2) format("woff2-variations");font-weight:45 920;font-style:normal;font-display:block}
-html,body{font-family:"Pretendard Variable","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}
+html,body{font-family:"Pretendard Variable","Hiragino Sans","Yu Gothic UI","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}      /* 앱에 든 글꼴에는 한자가 없음. 일본 글꼴을 먼저 보아야 일본 곡의 제목이 한 모양(한국 글꼴에는 없는 한자가 있어서 얇은 글씨가 섞였음) */
 /* 옅은 바탕 셋. 창은 밝은 배경에서도 어두우므로 그 안에서 다시 정함 */
 :root{--ink05:color-mix(in srgb,var(--strong) 5%,transparent);--ink08:color-mix(in srgb,var(--strong) 8%,transparent);--ink13:color-mix(in srgb,var(--strong) 13%,transparent)}
 :is(.vd-ctl,body.vd-big #aside,.dialog,.more-panel,.tip,.live-box.float,.invite,.sel-bar){--strong:#fff;--ink05:#ffffff0d;--ink08:#ffffff14;--ink13:#ffffff21}

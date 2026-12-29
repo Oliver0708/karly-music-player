@@ -1,4 +1,4 @@
-"""인기차트: 애플이 공개하는 '많이 듣는 곡' 50곡(한국, 미국). 열쇠나 로그인이 필요 없고 하루에 한 번 바뀜.
+"""인기차트: 애플이 공개하는 '많이 듣는 곡' 50곡(한국, 미국, 일본). 열쇠나 로그인이 필요 없고 하루에 한 번 바뀜.
 
 탭을 열 때만 묻고, 나라마다 6시간에 한 번까지입니다. 나가는 것은 나라 이름뿐입니다. 안 되면 마지막에 받은 목록을 날짜와 함께 보여 줍니다.
 목록에는 유튜브 주소가 없어서, 고른 한 곡만 그때 유튜브에서 찾습니다(찾은 것은 앱을 끄면 잊음). 저장은 캐시 폴더의 charts.json 하나.
@@ -17,7 +17,7 @@ from .net import get_json, host_of
 from .titles import joined
 
 log = logging.getLogger("karly.charts")
-COUNTRIES = ("kr", "us")
+COUNTRIES = ("kr", "us", "jp")
 URL = "https://rss.marketingtools.apple.com/api/v2/{}/music/most-played/50/songs.json"
 FRESH_S, REST_S, AGAIN_S = 6 * 3600, 300, 5     # 새로 받는 간격, 안 된 뒤 저절로는 쉬는 시간, 다시 받기를 눌렀을 때
 SONGS = 50

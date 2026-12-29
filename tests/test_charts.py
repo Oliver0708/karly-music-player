@@ -35,6 +35,9 @@ n = len(asked); clock[0] += 60; c.get("kr"); check("안 된 뒤에는 5분 동�
 clock[0] -= 30 * 3600; n = len(asked); answer["kr"] = A(4); check("PC 시계를 되돌려도 다시 받음", len(c.get("kr")["songs"]) == 4 and len(asked) == n + 1)
 p = paths.cache_dir() / "charts.json"; again = Charts(); check("켤 때 저장해 둔 것을 읽음", again.lists == c.lists and len(asked) == n + 1)
 for text in ("깨짐", "[]", '{"kr": 3}', '{"kr": {"songs": [{"id": "1", "title": "a", "artist": "b", "cover": ""}], "day": "x", "at": 1}}', '{"kr": {"songs": 5, "day": "2026-12-01", "at": 1}}'): p.write_text(text, encoding="utf-8"); check("깨진 저장 파일이어도 켜짐", Charts().lists == {}, text)
+J = {"id": "7", "title": "春が灯り", "artist": "米津玄師", "cover": "https://is1-ssl.mzstatic.com/a.jpg"}
+p.write_text(json.dumps({"kr": {"at": clock[0], "day": "2026-12-28", "songs": [J]}}), encoding="utf-8"); old = Charts(); answer["jp"] = A(3, name="好きすぎて滅！", artistName="M!LK"); n = len(asked); r = old.get("jp"); check("일본이 없던 때(0.2.8까지) 저장한 파일에서도 일본을 받음", r["ok"] and r["songs"][0]["title"] == "好きすぎて滅！" and asked[n:] == ["https://rss.marketingtools.apple.com/api/v2/jp/music/most-played/50/songs.json"] and old.get("kr")["songs"][0]["title"] == "春が灯り")
+again = Charts(); check("껐다 켜도 두 나라 그대로", set(again.lists) == {"kr", "jp"} and again.lists["jp"]["songs"][0]["artist"] == "M!LK"); answer["jp"] = OSError("x"); clock[0] += 7 * 3600; r = again.get("jp"); check("일본만 안 되면 일본만 지난 목록", r["ok"] and r["old"])
 p.unlink(); answer["kr"] = OSError("x"); r = Charts().get("kr"); check("저장한 것도 없으면 한 줄로", not r["ok"] and "받지 못했어요" in r["message"] and "songs" not in r)
 
 finds = []

@@ -700,7 +700,7 @@ const PICKS = {
   chart(box) {
     const c = CHART, r = c.list[c.cc], cc = (v, text) => el("button", {class: c.cc === v ? "on" : "", "aria-pressed": String(c.cc === v), text, "data-fk": `cc|${v}`, onclick: () => { c.cc = v; S.openSong = null; renderPick(); loadChart(); }});
     const [, m, d] = (r?.day || "").split("-").map(Number), again = () => el("button", {class: "btn ghost small chart-again", text: c.busy ? "받는 중…" : "다시 받기", disabled: c.busy ? "" : null, "data-fk": "chart-again", onclick: () => loadChart(true)});
-    box.append(el("div", {class: "seg recent-from", role: "group", "aria-label": "나라"}, cc("kr", "한국"), cc("us", "미국")));
+    box.append(el("div", {class: "seg recent-from", role: "group", "aria-label": "나라"}, cc("kr", "한국"), cc("us", "미국"), cc("jp", "일본")));
     if (!r) return box.append(el("p", {class: "muted small", text: c.busy ? "인기차트를 받는 중이에요…" : "지금은 인기차트를 받지 못했어요. 인터넷을 확인하고 다시 받아 주세요."}), c.busy ? ghostRows(8, asCards()) : again());
     box.append(el("p", {class: "muted small", text: r.old ? `지금은 새 목록을 못 받아서 ${m}월 ${d}일 목록이에요.` : `애플뮤직에서 많이 듣는 곡 · ${m}월 ${d}일`}), r.old ? again() : "", songList(`chart|${c.cc}`, r.songs.map((x) => c.found[x.id] || {chart: x.id, title: x.title, artist: x.artist, duration_ms: 0}), "", (s) => ({rank: r.songs.findIndex((x) => x.id === s.chart) + 1}), pickLook()));
   },
